@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The CodeQL documentation now names the repository's own workflow file (`.github/workflows/codeql.yml`) instead of the workflow name it shares with GitHub's default code-scanning setup, says what it analyzes and when (Actions, Python, JavaScript/TypeScript and C# on every run; Swift monthly or on a manual run with `include_swift`), and tells maintainers to confirm its state before reading its silence as a clean result — the previous wording claimed the workflow was enabled without checking, and GitHub's default entry can show a `CodeQL` state that is not this workflow's (#1287).
+
 - [FIX] The version gate's watchdog now stops every process it can see before it kills any of them, deepest first, and repeats the walk in up to five passes, so a process in the nested tree cannot fork or exit behind the walk and outlive the watchdog. What the walk cannot reach is stated and bounded elsewhere: a process that exits before the walk stops it can leave a child that reparents out of the tree (the child need not have been forked in that instant), and a process that cannot be stopped within five seconds cannot be frozen; either is bounded by its own level's watchdog and the depth marker rather than by the gate. The gate also fails cleanly when `pgrep` or `ps` is missing instead of silently walking one process while the whole-tree claim stood, and a depth marker that is not a plain decimal depth fails with the gate's own failure line instead of a raw shell arithmetic error. These close the findings of the independent reviews of the gate's earlier hardening (#1383).
 
 - [FIX] Align the README contribution policy with the DCO sign-off requirement for pull requests.
