@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [FIX] The version gate's depth-marker check keeps its pattern in a variable, so an unpatched bash 3.2 cannot abort the gate at the check's syntax before the marker is read, and the watchdog pin turns termination signals into exits and sweeps its storm three times with SIGKILL, so its cleanup stops what it started even when a fork slips past one snapshot. These close the two follow-ups the independent reviews of the gate's hardening recorded (#1383).
 - [INTERNAL] The dead tab model is gone from the review workspace: `ReviewWorkspaceTab`, `ReviewWorkspace.availableTabs` and `ReviewWorkspace.clampedTab` had no production caller — the model existed only in its own code and in the tests that covered it, which made it look exercised while it could be changed without anyone noticing. The tests that only covered it are removed with it; the live timeline, summary-group and selected-issue helpers keep their tests (#1277).
 
 - [INTERNAL] The settings screen's single-render decision is now made in one place and pinned: the store exposes the text to render (`aiProviderCompatibilityIssueToRender`), the view renders it with no render decision in its own code, and a test fails if the view consults the raw compatibility issue again — restoring the pre-#1273 condition used to leave the whole suite green (#1291).

@@ -321,8 +321,12 @@ if [[ -e "$depth_file" ]]; then
     depth="$(tr -d '[:space:]' <"$depth_file")"
     # Plain decimal, no leading zeros and no more than two digits: bash
     # arithmetic reads "08" as a malformed octal literal and would abort the
-    # run with a raw shell error instead of this clean failure line.
-    if ! [[ "$depth" =~ ^(0|[1-9][0-9]?)$ ]]; then
+    # run with a raw shell error instead of this clean failure line. The
+    # pattern lives in a variable because an unpatched bash 3.2 parses the "("
+    # of an inline conditional expression as a syntax error and aborts there
+    # instead of checking the marker.
+    depth_pattern='^(0|[1-9][0-9]?)$'
+    if ! [[ "$depth" =~ $depth_pattern ]]; then
         fail "the version-gate depth marker is not a usable depth: '$depth'"
     fi
 fi
