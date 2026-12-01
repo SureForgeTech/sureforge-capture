@@ -49,9 +49,10 @@
 # marker can reset the count, and that too is a committed change. The
 # watchdog on the nested validation is the backstop that holds in every case:
 # the nesting cannot spend the runner's time and disk without limit, because
-# the gate stops the whole tree when the watchdog fires. It walks the
-# descendants of the nested validation and stops each of them, so it does not
-# depend on how the nested levels group their processes.
+# the gate stops the whole tree when the watchdog fires. It stops each process
+# before counting that process's children and kills the tree leaf-first, so a
+# child forked while the tree is being stopped cannot outlive the walk, and it
+# does not depend on how the nested levels group their processes.
 #
 # What the third step proves is that the validation fails when the version
 # check fails. The validation runs under "set -euo pipefail", so a failing
@@ -72,6 +73,11 @@ fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
 }
+
+# The watchdog stops the whole nested tree by walking it, and the walk needs
+# pgrep. Without it the walk would silently stop only one process while the
+# claim above stood, so the gate fails instead of weakening.
+command -v pgrep >/dev/null 2>&1 || fail 'pgrep is required to stop the whole nested tree'
 
 CHECK="$ROOT/scripts/check_version_consistency.sh"
 
@@ -97,13 +103,57 @@ readonly DEPTH_MARKER="artifacts/validation/version-gate-depth"
 # Stops a process and everything it started. A process group is not enough:
 # a nested gate may put its own children in a group of their own, so the
 # descendants are walked and signalled one by one.
+#
+# Every node is stopped (SIGSTOP) and confirmed stopped before its children
+# are counted, and only killed after its children are gone. A stopped process
+# cannot fork, so the walk sees every child that exists and no child can be
+# created behind the walk's back: the earlier snapshot-then-kill walk could
+# miss a fork that was in flight when the snapshot was taken, and the orphan
+# would outlive the watchdog and keep cloning.
 kill_tree() {
     local pid="$1"
     local child
+    local waited=0
+    kill -STOP "$pid" 2>/dev/null || true
+    # The stop has to have taken effect before the children are counted, or a
+    # fork still in flight when the signal was sent would not be visible yet.
+    while kill -0 "$pid" 2>/dev/null; do
+        case "$(ps -o stat= -p "$pid" 2>/dev/null || true)" in
+            T* | t* | Z* | X*) break ;;
+        esac
+        if (( waited >= 50 )); then
+            # A process that cannot be stopped in five seconds is not one this
+            # walk can freeze. Its children are still counted and stopped one
+            # by one; the passes below are what keep the claim true.
+            break
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
     for child in $(pgrep -P "$pid" 2>/dev/null || true); do
         kill_tree "$child"
     done
     kill -KILL "$pid" 2>/dev/null || true
+}
+
+# Stops the tree rooted at pid, repeating the walk until a pass finds nothing
+# left. The freeze-then-count walk already closes the fork race; the repeats
+# are what holds when a stop could not be confirmed above, so a child that
+# attached while an earlier pass was walking is stopped by a later one.
+kill_tree_all() {
+    local pid="$1"
+    local state
+    for _ in 1 2 3 4 5; do
+        kill_tree "$pid"
+        state="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+        if ! pgrep -P "$pid" >/dev/null 2>&1; then
+            case "$state" in
+                '' | Z*) return 0 ;;
+            esac
+        fi
+        sleep 1
+    done
+    return 0
 }
 
 # ── 1. The real tree must agree right now ─────────────────────────────────
@@ -213,7 +263,10 @@ if [[ -e "$depth_file" ]]; then
         fail "the version-gate depth marker is tracked; it must never be committed"
     fi
     depth="$(tr -d '[:space:]' <"$depth_file")"
-    if ! [[ "$depth" =~ ^[0-9]+$ ]] || (( depth > 99 )); then
+    # Plain decimal, no leading zeros and no more than two digits: bash
+    # arithmetic reads "08" as a malformed octal literal and would abort the
+    # run with a raw shell error instead of this clean failure line.
+    if ! [[ "$depth" =~ ^(0|[1-9][0-9]?)$ ]]; then
         fail "the version-gate depth marker is not a usable depth: '$depth'"
     fi
 fi
@@ -262,9 +315,7 @@ nested_status=0
 deadline=$((SECONDS + PROOF_TIMEOUT_SECONDS))
 while kill -0 "$nested_pid" 2>/dev/null; do
     if (( SECONDS >= deadline )); then
-        kill_tree "$nested_pid"
-        sleep 1
-        kill_tree "$nested_pid"
+        kill_tree_all "$nested_pid"
         wait "$nested_pid" 2>/dev/null || true
         fail "the validation did not finish within ${PROOF_TIMEOUT_SECONDS}s; the nesting is not bounded"
     fi

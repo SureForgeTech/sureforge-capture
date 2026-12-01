@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] The version gate's watchdog now stops each process and confirms the stop took effect before counting that process's children, and kills the tree leaf-first in repeated passes, so a child forked while the nested tree is being stopped cannot outlive the watchdog and keep cloning. The gate also fails cleanly when `pgrep` is missing instead of silently walking one process while the whole-tree claim stood, and a depth marker that is not a plain decimal depth fails with the gate's own failure line instead of a raw shell arithmetic error. These close the findings of the independent post-merge review of the gate's earlier hardening (#1383).
+
 - [FIX] Align the README contribution policy with the DCO sign-off requirement for pull requests.
 - [FIX] The classifier's own documentation now says what the code does. A `.local` name is answered over mDNS and a single-label name through the resolver's search list, so both are answered by the network rather than by the app - the wording the user was already given. A parsed address the app does not trust is called a remote host rather than a public address: the special-purpose ranges, the shared address space and the documentation ranges, are not addresses on the public internet either, and the app treats them as remote hosts. The comments on both ports and in their tests were corrected; no behaviour changes.
 - [FIX] The fast Swift parse gate now parses the test sources as well as the product sources. It only walked `Sources/`, so a syntax error in a test file passed the local gate and was only found by the full build, which is slower and runs in CI. A new gate pins that the parse gate covers both trees.
