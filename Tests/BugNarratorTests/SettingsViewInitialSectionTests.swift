@@ -129,7 +129,7 @@ final class SettingsViewInitialSectionTests: XCTestCase {
         )
         XCTAssertFalse(
             withoutRenderProperty.contains("aiProviderCompatibilityIssue"),
-            "The settings screen must render the store's render property and make no render decision of its own (#1291)."
+            "The settings screen must render the store's render property instead of consulting aiProviderCompatibilityIssue directly (#1291)."
         )
     }
 }

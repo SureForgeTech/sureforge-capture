@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [INTERNAL] The settings screen's single-render decision is now made in one place and pinned: the store exposes the text to render (`aiProviderCompatibilityIssueToRender`), the view renders it without a render decision of its own, and a test fails if the view reaches for the raw compatibility issue again — restoring the pre-#1273 condition used to leave the whole suite green (#1291).
+- [INTERNAL] The settings screen's single-render decision is now made in one place and pinned: the store exposes the text to render (`aiProviderCompatibilityIssueToRender`), the view renders it with no render decision in its own code, and a test fails if the view consults the raw compatibility issue again — restoring the pre-#1273 condition used to leave the whole suite green (#1291).
 
 - [INTERNAL] The CodeQL documentation now names the repository's own workflow file (`.github/workflows/codeql.yml`) instead of the workflow name it shares with GitHub's default code-scanning setup, says what it analyzes and when (Actions, Python, JavaScript/TypeScript and C# on every run; Swift monthly or on a manual run with `include_swift`), and tells maintainers to confirm its state before reading its silence as a clean result — the previous wording claimed the workflow was enabled without checking, and GitHub's default entry can show a `CodeQL` state that is not this workflow's (#1287).
 
