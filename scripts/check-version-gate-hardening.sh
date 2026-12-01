@@ -38,10 +38,21 @@ cleanup() {
     if [[ -n "$storm_pid" ]]; then
         kill -KILL "$storm_pid" 2>/dev/null || true
     fi
-    pkill -f "$token" 2>/dev/null || true
+    # Sweep more than once and with SIGKILL: a fork already in flight when the
+    # first sweep runs is caught by a later one, and a caught process gets no
+    # chance to fork again.
+    for _ in 1 2 3; do
+        pkill -KILL -f "$token" 2>/dev/null || true
+        sleep 0.2
+    done
     rm -rf "$workspace"
 }
 trap cleanup EXIT
+# An uncaught signal ends the shell without running the EXIT trap, which would
+# leave the storm forking after the pin died. These turn the signals into exits
+# so the cleanup above always runs.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 # ── 1. the watchdog's walk leaves nothing alive under a forking tree ────────
 # The gate's own helpers are taken verbatim from the gate, so this pins the
