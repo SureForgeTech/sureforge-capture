@@ -106,4 +106,30 @@ final class SettingsViewInitialSectionTests: XCTestCase {
             "A keyless local provider was never blocked by a missing credential, so it should not be redirected."
         )
     }
+
+    // MARK: - The single-render wiring (#1291)
+
+    /// The settings screen shows a refused endpoint's refusal once: the warning
+    /// next to the base URL field says it, and the compatibility issue is
+    /// rendered only when the store hands the screen something to render. The
+    /// decision lives in `SettingsStore.aiProviderCompatibilityIssueToRender`;
+    /// the view has none to make. A store test alone cannot see the view, so
+    /// restoring the pre-#1273 condition would pass a green suite — this pins
+    /// the wiring the same way the pure-mapping tests above pin `initialSection`.
+    func testTheSettingsViewRendersOnlyTheStoresRenderProperty() throws {
+        let viewURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/BugNarrator/Views/AISetupSectionsView.swift")
+        let source = try String(contentsOf: viewURL, encoding: .utf8)
+        let withoutRenderProperty = source.replacingOccurrences(
+            of: "aiProviderCompatibilityIssueToRender",
+            with: ""
+        )
+        XCTAssertFalse(
+            withoutRenderProperty.contains("aiProviderCompatibilityIssue"),
+            "The settings screen must render the store's render property instead of consulting aiProviderCompatibilityIssue directly (#1291)."
+        )
+    }
 }
