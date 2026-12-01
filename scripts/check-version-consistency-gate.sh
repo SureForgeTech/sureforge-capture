@@ -49,10 +49,15 @@
 # marker can reset the count, and that too is a committed change. The
 # watchdog on the nested validation is the backstop that holds in every case:
 # the nesting cannot spend the runner's time and disk without limit, because
-# the gate stops the whole tree when the watchdog fires. It stops each process
-# before counting that process's children and kills the tree leaf-first, so a
-# child forked while the tree is being stopped cannot outlive the walk, and it
-# does not depend on how the nested levels group their processes.
+# the gate stops the whole tree when the watchdog fires. It stops every
+# process it can see before it kills any of them, deepest first, and repeats
+# the walk until a walk finds nothing, so a process in the tree cannot fork or
+# exit behind the walk, and it does not depend on how the nested levels group
+# their processes. Two things stay outside that guarantee and are bounded
+# elsewhere rather than by this gate: a process that forks and exits in the
+# instant before it is stopped can orphan a child the walk never sees, and a
+# process that cannot be stopped within five seconds cannot be frozen. Either
+# is bounded by its own level's watchdog and the depth marker.
 #
 # What the third step proves is that the validation fails when the version
 # check fails. The validation runs under "set -euo pipefail", so a failing
@@ -75,9 +80,11 @@ fail() {
 }
 
 # The watchdog stops the whole nested tree by walking it, and the walk needs
-# pgrep. Without it the walk would silently stop only one process while the
-# claim above stood, so the gate fails instead of weakening.
-command -v pgrep >/dev/null 2>&1 || fail 'pgrep is required to stop the whole nested tree'
+# pgrep and ps. Without them the walk would silently stop only one process
+# while the claim above stood, so the gate fails instead of weakening.
+if ! command -v pgrep >/dev/null 2>&1 || ! command -v ps >/dev/null 2>&1; then
+    fail 'pgrep and ps are required to stop the whole nested tree'
+fi
 
 CHECK="$ROOT/scripts/check_version_consistency.sh"
 
@@ -100,46 +107,87 @@ readonly DEPTH_MARKER="artifacts/validation/version-gate-depth"
 
 
 
-# Stops a process and everything it started. A process group is not enough:
-# a nested gate may put its own children in a group of their own, so the
-# descendants are walked and signalled one by one.
-#
-# Every node is stopped (SIGSTOP) and confirmed stopped before its children
-# are counted, and only killed after its children are gone. A stopped process
-# cannot fork, so the walk sees every child that exists and no child can be
-# created behind the walk's back: the earlier snapshot-then-kill walk could
-# miss a fork that was in flight when the snapshot was taken, and the orphan
-# would outlive the watchdog and keep cloning.
-kill_tree() {
+# Confirms that a signalled process has actually stopped. The stop has to
+# have taken effect before the process's children are counted, or a fork
+# still in flight when the signal was sent would not be visible yet. A
+# process that cannot be stopped within five seconds is not one this walk
+# can freeze; that limit is stated in the watchdog's claim below.
+confirm_stopped() {
     local pid="$1"
-    local child
     local waited=0
-    kill -STOP "$pid" 2>/dev/null || true
-    # The stop has to have taken effect before the children are counted, or a
-    # fork still in flight when the signal was sent would not be visible yet.
+    local stat
     while kill -0 "$pid" 2>/dev/null; do
-        case "$(ps -o stat= -p "$pid" 2>/dev/null || true)" in
+        stat="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+        case "$stat" in
             T* | t* | Z* | X*) break ;;
         esac
         if (( waited >= 50 )); then
-            # A process that cannot be stopped in five seconds is not one this
-            # walk can freeze. Its children are still counted and stopped one
-            # by one; the passes below are what keep the claim true.
             break
         fi
         sleep 0.1
         waited=$((waited + 1))
     done
-    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
-        kill_tree "$child"
+}
+
+# Stops a process and everything it started. A process group is not enough:
+# a nested gate may put its own children in a group of their own, so the
+# descendants are walked and signalled one by one.
+#
+# The walk is breadth-first and stops a whole level before it confirms any of
+# it, so a process in the tree cannot fork or exit behind the walk while the
+# walk is deep in a subtree it has not reached yet: the earlier
+# snapshot-then-kill walk missed a fork in flight when the snapshot was
+# taken, and the orphan outlived the watchdog and kept cloning.
+#
+# What stays outside this guarantee, and is bounded elsewhere: a process that
+# forks and exits in the instant before it is stopped can orphan a child the
+# walk never sees. Such a child is bounded by its own level's watchdog and the
+# depth marker, not by this gate.
+kill_tree() {
+    local root="$1"
+    local -a level
+    local -a order
+    local -a children
+    local node child i
+
+    level=("$root")
+    order=()
+
+    kill -STOP "$root" 2>/dev/null || true
+    confirm_stopped "$root"
+    order+=("$root")
+
+    while (( ${#level[@]} > 0 )); do
+        children=()
+        for node in "${level[@]}"; do
+            for child in $(pgrep -P "$node" 2>/dev/null || true); do
+                children+=("$child")
+            done
+        done
+        # The whole level is stopped in one pass before any of it is
+        # confirmed, so none of these processes forks or exits while its
+        # siblings are being processed.
+        if (( ${#children[@]} > 0 )); then
+            for child in "${children[@]}"; do
+                kill -STOP "$child" 2>/dev/null || true
+            done
+            for child in "${children[@]}"; do
+                confirm_stopped "$child"
+                order+=("$child")
+            done
+        fi
+        level=("${children[@]}")
     done
-    kill -KILL "$pid" 2>/dev/null || true
+
+    # Leaf-first: the order lists parents before their children.
+    for (( i = ${#order[@]} - 1; i >= 0; i-- )); do
+        kill -KILL "${order[i]}" 2>/dev/null || true
+    done
 }
 
 # Stops the tree rooted at pid, repeating the walk until a pass finds nothing
-# left. The freeze-then-count walk already closes the fork race; the repeats
-# are what holds when a stop could not be confirmed above, so a child that
-# attached while an earlier pass was walking is stopped by a later one.
+# left. The repeats hold for a node whose stop could not be confirmed: a later
+# pass walks its children once it can be walked again.
 kill_tree_all() {
     local pid="$1"
     local state
