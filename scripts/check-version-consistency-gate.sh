@@ -49,9 +49,16 @@
 # marker can reset the count, and that too is a committed change. The
 # watchdog on the nested validation is the backstop that holds in every case:
 # the nesting cannot spend the runner's time and disk without limit, because
-# the gate stops the whole tree when the watchdog fires. It walks the
-# descendants of the nested validation and stops each of them, so it does not
-# depend on how the nested levels group their processes.
+# the gate stops the whole tree when the watchdog fires. It stops every
+# process it can see before it kills any of them, deepest first, and repeats
+# the walk in up to five passes, so a process in the tree cannot fork or exit
+# behind the walk, and it does not depend on how the nested levels group
+# their processes. Two process cases stay outside that guarantee and are
+# bounded elsewhere rather than by this gate: a process that exits before the
+# walk stops it can leave a child that reparents out of the tree — the child
+# need not have been forked in that instant — and a process that cannot be
+# stopped within five seconds cannot be frozen. Both are bounded by its own
+# level's watchdog and the depth marker.
 #
 # What the third step proves is that the validation fails when the version
 # check fails. The validation runs under "set -euo pipefail", so a failing
@@ -72,6 +79,13 @@ fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
 }
+
+# The watchdog stops the whole nested tree by walking it, and the walk needs
+# pgrep and ps. Without them the walk would silently stop only one process
+# while the claim above stood, so the gate fails instead of weakening.
+if ! command -v pgrep >/dev/null 2>&1 || ! command -v ps >/dev/null 2>&1; then
+    fail 'pgrep and ps are required to stop the whole nested tree'
+fi
 
 CHECK="$ROOT/scripts/check_version_consistency.sh"
 
@@ -94,16 +108,108 @@ readonly DEPTH_MARKER="artifacts/validation/version-gate-depth"
 
 
 
+# Confirms that a signalled process has actually stopped. The stop has to
+# have taken effect before the process's children are counted, or a fork
+# still in flight when the signal was sent would not be visible yet. A
+# process that cannot be stopped within five seconds is not one this walk
+# can freeze; that limit is stated in the watchdog's claim below.
+confirm_stopped() {
+    local pid="$1"
+    local waited=0
+    local stat
+    while kill -0 "$pid" 2>/dev/null; do
+        stat="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+        case "$stat" in
+            T* | t* | Z* | X*) break ;;
+        esac
+        if (( waited >= 50 )); then
+            break
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+}
+
 # Stops a process and everything it started. A process group is not enough:
 # a nested gate may put its own children in a group of their own, so the
 # descendants are walked and signalled one by one.
+#
+# The walk is breadth-first and stops a whole level before it confirms any of
+# it, so a process in the tree cannot fork or exit behind the walk while the
+# walk is deep in a subtree it has not reached yet: the earlier
+# snapshot-then-kill walk missed a fork in flight when the snapshot was
+# taken, and the orphan outlived the watchdog and kept cloning.
+#
+# What stays outside this guarantee, and is bounded elsewhere: a process that
+# exits before the walk stops it can leave a child that reparents out of the
+# tree — the child need not have been forked in that instant. Such a child is
+# bounded by its own level's watchdog and the depth marker, not by this gate.
 kill_tree() {
-    local pid="$1"
-    local child
-    for child in $(pgrep -P "$pid" 2>/dev/null || true); do
-        kill_tree "$child"
+    local root="$1"
+    local -a level
+    local -a order
+    local -a children
+    local node child i
+
+    level=("$root")
+    order=()
+
+    kill -STOP "$root" 2>/dev/null || true
+    confirm_stopped "$root"
+    order+=("$root")
+
+    while (( ${#level[@]} > 0 )); do
+        children=()
+        for node in "${level[@]}"; do
+            for child in $(pgrep -P "$node" 2>/dev/null || true); do
+                children+=("$child")
+            done
+        done
+        # The whole level is stopped in one pass before any of it is
+        # confirmed, so none of these processes forks or exits while its
+        # siblings are being processed.
+        if (( ${#children[@]} > 0 )); then
+            for child in "${children[@]}"; do
+                kill -STOP "$child" 2>/dev/null || true
+            done
+            for child in "${children[@]}"; do
+                confirm_stopped "$child"
+                order+=("$child")
+            done
+            level=("${children[@]}")
+        else
+            # Never expand an empty array here: under "set -u" an empty
+            # expansion aborts bash before 4.4 (the /bin/bash of macOS), which
+            # would kill this walk before it killed the tree it stopped.
+            level=()
+        fi
     done
-    kill -KILL "$pid" 2>/dev/null || true
+
+    # Leaf-first: the order lists parents before their children.
+    for (( i = ${#order[@]} - 1; i >= 0; i-- )); do
+        kill -KILL "${order[i]}" 2>/dev/null || true
+    done
+}
+
+# Stops the tree rooted at pid, repeating the walk in up to five passes. A
+# pass that finds nothing left is the clean stop; the repeats hold for a node
+# whose stop could not be confirmed, since a later pass walks its children
+# once it can be walked again. When every pass still finds something, the
+# stated residual cases apply, and the caller fails the run regardless.
+kill_tree_all() {
+    local pid="$1"
+    local state
+    for _ in 1 2 3 4 5; do
+        kill_tree "$pid"
+        state="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+        if ! pgrep -P "$pid" >/dev/null 2>&1; then
+            case "$state" in
+                '' | Z*) return 0 ;;
+            esac
+        fi
+        sleep 1
+    done
+    return 0
 }
 
 # ── 1. The real tree must agree right now ─────────────────────────────────
@@ -213,7 +319,10 @@ if [[ -e "$depth_file" ]]; then
         fail "the version-gate depth marker is tracked; it must never be committed"
     fi
     depth="$(tr -d '[:space:]' <"$depth_file")"
-    if ! [[ "$depth" =~ ^[0-9]+$ ]] || (( depth > 99 )); then
+    # Plain decimal, no leading zeros and no more than two digits: bash
+    # arithmetic reads "08" as a malformed octal literal and would abort the
+    # run with a raw shell error instead of this clean failure line.
+    if ! [[ "$depth" =~ ^(0|[1-9][0-9]?)$ ]]; then
         fail "the version-gate depth marker is not a usable depth: '$depth'"
     fi
 fi
@@ -262,9 +371,7 @@ nested_status=0
 deadline=$((SECONDS + PROOF_TIMEOUT_SECONDS))
 while kill -0 "$nested_pid" 2>/dev/null; do
     if (( SECONDS >= deadline )); then
-        kill_tree "$nested_pid"
-        sleep 1
-        kill_tree "$nested_pid"
+        kill_tree_all "$nested_pid"
         wait "$nested_pid" 2>/dev/null || true
         fail "the validation did not finish within ${PROOF_TIMEOUT_SECONDS}s; the nesting is not bounded"
     fi
