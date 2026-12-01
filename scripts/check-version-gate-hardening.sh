@@ -71,7 +71,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     # and the shell's "Killed" job notice would read like a failure in the log.
     disown "$storm_pid" 2>/dev/null || true
     sleep 0.4
-    bash -c 'source "$1"; kill_tree_all "$2"' walk "$workspace/kill_tree.sh" "$storm_pid"
+    bash -c 'set -euo pipefail; source "$1"; kill_tree_all "$2"' walk "$workspace/kill_tree.sh" "$storm_pid"
     sleep 0.5
     survivors="$(pgrep -f "$token" 2>/dev/null | wc -l | tr -d '[:space:]' || true)"
     if [[ "$survivors" != "0" ]]; then

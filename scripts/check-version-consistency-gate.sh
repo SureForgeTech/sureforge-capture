@@ -51,13 +51,14 @@
 # the nesting cannot spend the runner's time and disk without limit, because
 # the gate stops the whole tree when the watchdog fires. It stops every
 # process it can see before it kills any of them, deepest first, and repeats
-# the walk until a walk finds nothing, so a process in the tree cannot fork or
-# exit behind the walk, and it does not depend on how the nested levels group
-# their processes. Two things stay outside that guarantee and are bounded
-# elsewhere rather than by this gate: a process that forks and exits in the
-# instant before it is stopped can orphan a child the walk never sees, and a
-# process that cannot be stopped within five seconds cannot be frozen. Either
-# is bounded by its own level's watchdog and the depth marker.
+# the walk in up to five passes, so a process in the tree cannot fork or exit
+# behind the walk, and it does not depend on how the nested levels group
+# their processes. Two process cases stay outside that guarantee and are
+# bounded elsewhere rather than by this gate: a process that exits before the
+# walk stops it can leave a child that reparents out of the tree — the child
+# need not have been forked in that instant — and a process that cannot be
+# stopped within five seconds cannot be frozen. Both are bounded by its own
+# level's watchdog and the depth marker.
 #
 # What the third step proves is that the validation fails when the version
 # check fails. The validation runs under "set -euo pipefail", so a failing
@@ -140,9 +141,9 @@ confirm_stopped() {
 # taken, and the orphan outlived the watchdog and kept cloning.
 #
 # What stays outside this guarantee, and is bounded elsewhere: a process that
-# forks and exits in the instant before it is stopped can orphan a child the
-# walk never sees. Such a child is bounded by its own level's watchdog and the
-# depth marker, not by this gate.
+# exits before the walk stops it can leave a child that reparents out of the
+# tree — the child need not have been forked in that instant. Such a child is
+# bounded by its own level's watchdog and the depth marker, not by this gate.
 kill_tree() {
     local root="$1"
     local -a level
@@ -175,8 +176,13 @@ kill_tree() {
                 confirm_stopped "$child"
                 order+=("$child")
             done
+            level=("${children[@]}")
+        else
+            # Never expand an empty array here: under "set -u" an empty
+            # expansion aborts bash before 4.4 (the /bin/bash of macOS), which
+            # would kill this walk before it killed the tree it stopped.
+            level=()
         fi
-        level=("${children[@]}")
     done
 
     # Leaf-first: the order lists parents before their children.
@@ -185,9 +191,11 @@ kill_tree() {
     done
 }
 
-# Stops the tree rooted at pid, repeating the walk until a pass finds nothing
-# left. The repeats hold for a node whose stop could not be confirmed: a later
-# pass walks its children once it can be walked again.
+# Stops the tree rooted at pid, repeating the walk in up to five passes. A
+# pass that finds nothing left is the clean stop; the repeats hold for a node
+# whose stop could not be confirmed, since a later pass walks its children
+# once it can be walked again. When every pass still finds something, the
+# stated residual cases apply, and the caller fails the run regardless.
 kill_tree_all() {
     local pid="$1"
     local state
