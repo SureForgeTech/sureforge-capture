@@ -146,9 +146,9 @@ struct AISetupSectionsView: View {
 
                 // The warning next to the field and this issue are the same
                 // sentence for a refused endpoint, so only one of them is
-                // rendered.
-                if settingsStore.shouldRenderCompatibilityIssue,
-                   let compatibilityIssue = settingsStore.aiProviderCompatibilityIssue {
+                // rendered. The decision lives in the store: this view renders
+                // the property and makes none of its own (#1291).
+                if let compatibilityIssue = settingsStore.aiProviderCompatibilityIssueToRender {
                     Text(compatibilityIssue)
                         .font(.footnote)
                         .foregroundStyle(.orange)

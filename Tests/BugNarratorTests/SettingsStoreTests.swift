@@ -821,6 +821,10 @@ final class SettingsStoreTests: XCTestCase {
             store.shouldRenderCompatibilityIssue,
             "the warning next to the field already says it"
         )
+        XCTAssertNil(
+            store.aiProviderCompatibilityIssueToRender,
+            "the screen renders nothing there: the warning next to the field says it"
+        )
 
         // A different compatibility issue is a different sentence, so it is
         // shown.
@@ -831,6 +835,11 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertTrue(
             store.shouldRenderCompatibilityIssue,
             "a missing base URL is not the same sentence as the warning"
+        )
+        XCTAssertEqual(
+            store.aiProviderCompatibilityIssueToRender,
+            store.aiProviderCompatibilityIssue,
+            "the screen renders the sentence the store hands it"
         )
     }
 

@@ -953,6 +953,20 @@ final class SettingsStore: ObservableObject {
         return compatibilityIssue != aiBaseURLPlaintextWarning
     }
 
+    /// The compatibility issue the settings screen renders there, or nil when
+    /// the screen renders nothing.
+    ///
+    /// The render decision is made here and not in the view: for a refused
+    /// plaintext endpoint the warning next to the base URL field is the same
+    /// sentence, so the screen shows it once (#1273). The view renders this
+    /// property and has no decision to make — consulting
+    /// `aiProviderCompatibilityIssue` directly instead of it is a deliberate
+    /// change, and the settings-screen pin in the tests notices it (#1291).
+    var aiProviderCompatibilityIssueToRender: String? {
+        guard shouldRenderCompatibilityIssue else { return nil }
+        return aiProviderCompatibilityIssue
+    }
+
     /// The message for an endpoint that is refused over plaintext HTTP because
     /// its name is answered by the network rather than by the app. It names the
     /// fix, because the user is looking at a field they believe is correct.
