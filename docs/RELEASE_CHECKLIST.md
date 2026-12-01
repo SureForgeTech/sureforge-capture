@@ -8,7 +8,7 @@ Use this checklist before cutting a public test build or release candidate.
 
 - Regenerate the project with `xcodegen generate` if `project.yml` changed.
 - Run `./scripts/release_smoke_test.sh` and confirm its headless unit-test and Release-build checks pass before packaging a candidate build. Run the separately gated UI-test target only from a usable interactive window-server session or CI.
-- Review open Dependabot, CodeQL, and secret-scanning alerts. Fix patched findings and formally document any accepted exception with its exposure evidence before publishing.
+- Review open Dependabot, CodeQL, and secret-scanning alerts. Fix patched findings and formally document any accepted exception with its exposure evidence before publishing. Name the file rather than the workflow when checking code scanning: the Actions tab also lists a `CodeQL` entry that is GitHub's default code-scanning setup, a different workflow with its own runs and state. The repository's own workflow is `.github/workflows/codeql.yml`; confirm it is `active` (`gh api repos/SureForgeTech/sureforge-capture/actions/workflows/codeql.yml --jq .state`) before reading the absence of new alerts as a clean result — a workflow that is `disabled_manually` produces no runs and no new alerts.
 - Build the app in the intended configuration and confirm the build succeeds.
 - Run `./scripts/build_dmg.sh` and confirm the DMG packaging step succeeds.
 - If the local Parakeet server changed, run `local-transcription/build_standalone.sh`; confirm its packaged generated-speech transcription succeeds and the command reaches `PUBLIC_RELEASE checks passed` before treating the artifact as publishable.
