@@ -51,7 +51,7 @@ The app DMGs are produced by `scripts/build_dmg.sh`; the server DMGs are produce
 The repo now includes lightweight GitHub workflow support for non-release automation:
 
 - `.github/workflows/ci.yml`
-- `.github/workflows/codeql.yml` (code scanning, enabled; weekly and monthly schedules plus an on-demand run)
+- `.github/workflows/codeql.yml` (code scanning; weekly and monthly schedules plus a manual run with `include_swift`. Whether it is running is a state to confirm, not an assumption — see step 3 above)
 
 The production release path remains locally controlled and documented. GitHub Actions do not compile, sign, notarize, or package the macOS app.
 
