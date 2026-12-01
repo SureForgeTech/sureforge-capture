@@ -312,6 +312,19 @@ if ! "$ROOT/scripts/check-version-consistency-gate.sh"; then
   exit 1
 fi
 
+# The watchdog's tree walk and the depth marker's parsing are what make the
+# gate's own claims true, so their hardening is pinned here: the walk leaves
+# nothing alive even under a forking tree, a missing pgrep fails the gate
+# instead of weakening the walk, and a malformed depth marker fails with the
+# gate's own failure line.
+if [[ ! -x "$ROOT/scripts/check-version-gate-hardening.sh" ]]; then
+  printf 'FAIL: scripts/check-version-gate-hardening.sh is missing or not executable\n' >&2
+  exit 1
+fi
+if ! "$ROOT/scripts/check-version-gate-hardening.sh"; then
+  exit 1
+fi
+
 # The Swift parse gate has to parse the test sources as well as the product
 # sources. It is the fast feedback loop, and a syntax error in a test file
 # used to pass it and was only found by the full build, which is slower and

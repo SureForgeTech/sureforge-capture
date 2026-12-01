@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+#
+# Pins the hardening the independent post-merge review of the version gate
+# asked for:
+#
+#   - the watchdog's tree walk stops a process before counting that process's
+#     children and leaves nothing alive, even under a process tree that forks
+#     continuously while it is being stopped;
+#   - the gate fails cleanly when pgrep is missing instead of silently walking
+#     only one process while the whole-tree claim stood;
+#   - a depth marker that is not a plain decimal depth (leading zeros, too many
+#     digits) fails with the gate's own failure line instead of a raw shell
+#     arithmetic error.
+#
+# The tests run the real gate and its real helpers, not a copy of their logic.
+
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+fail() {
+    printf 'FAIL: %s\n' "$*" >&2
+    exit 1
+}
+
+GATE="$ROOT_DIR/scripts/check-version-consistency-gate.sh"
+[[ -x "$GATE" ]] || fail 'scripts/check-version-consistency-gate.sh is missing or not executable'
+
+workspace="$(mktemp -d)"
+trap 'rm -rf "$workspace"' EXIT
+
+# ── 1. the watchdog's walk leaves nothing alive under a forking tree ────────
+# kill_tree and kill_tree_all are taken verbatim from the gate, so this pins
+# the code the gate runs rather than a copy of its logic.
+awk '/^kill_tree\(\) \{/,/^\}/' "$GATE" >"$workspace/kill_tree.sh"
+awk '/^kill_tree_all\(\) \{/,/^\}/' "$GATE" >>"$workspace/kill_tree.sh"
+grep -q '^kill_tree()' "$workspace/kill_tree.sh" || fail 'could not take kill_tree from the gate'
+grep -q '^kill_tree_all()' "$workspace/kill_tree.sh" || fail 'could not take kill_tree_all from the gate'
+
+cat >"$workspace/storm-child.sh" <<'SH'
+#!/usr/bin/env bash
+# Every process in the storm carries the distinctive sleep marker in its
+# command line, so the survivor count sees grandchildren as well as children.
+sleep 3.10101010 &
+exec sleep 3.10101010
+SH
+chmod +x "$workspace/storm-child.sh"
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # A tree that forks a new child every ten milliseconds, so forks are in
+    # flight exactly while the walk is stopping it.
+    bash -c 'while :; do bash "$1" & sleep 0.01; done' storm "$workspace/storm-child.sh" \
+        >/dev/null 2>&1 &
+    storm_pid=$!
+    # Detach the storm from the job table: its SIGKILL is the test's success,
+    # and the shell's "Killed" job notice would read like a failure in the log.
+    disown "$storm_pid" 2>/dev/null || true
+    sleep 0.4
+    bash -c 'source "$1"; kill_tree_all "$2"' walk "$workspace/kill_tree.sh" "$storm_pid"
+    sleep 0.5
+    survivors="$(pgrep -f 'storm-child|3\.10101010' 2>/dev/null | wc -l | tr -d '[:space:]' || true)"
+    if [[ "$survivors" != "0" ]]; then
+        pkill -f 'storm-child|3\.10101010' 2>/dev/null || true
+        fail "the watchdog's tree walk left $survivors process(es) alive under a forking tree"
+    fi
+    kill -KILL "$storm_pid" 2>/dev/null || true
+    wait "$storm_pid" 2>/dev/null || true
+done
+printf 'PASS: the watchdog stops the whole tree, nothing survives the walk\n'
+
+# ── 2. a missing pgrep fails the gate instead of weakening the walk ─────────
+shim="$workspace/shim"
+mkdir -p "$shim"
+ln -s "$(command -v dirname)" "$shim/dirname"
+BASH_BIN="$(command -v bash)"
+if PATH="$shim" "$BASH_BIN" "$GATE" >"$workspace/no-pgrep.out" 2>&1; then
+    fail 'the gate passed although pgrep was missing'
+fi
+if ! grep -q '^FAIL: pgrep is required to stop the whole nested tree$' "$workspace/no-pgrep.out"; then
+    cat "$workspace/no-pgrep.out" >&2
+    fail 'a missing pgrep did not fail the gate with its own failure line'
+fi
+printf 'PASS: the gate fails cleanly when pgrep is missing\n'
+
+# ── 3. a depth marker that is not a plain decimal depth fails cleanly ───────
+# Each run uses a throwaway tree with a consistent set of version sources and
+# the tampered marker, so the gate reaches the marker and fails there before
+# any clone is made. "2" is the control: it parses, and fails with the
+# nesting-limit line rather than the parsing line.
+make_tree() {
+    local tree="$1"
+    mkdir -p "$tree/scripts" "$tree/artifacts/validation"
+    cp "$GATE" "$tree/scripts/check-version-consistency-gate.sh"
+    cp "$ROOT_DIR/scripts/check_version_consistency.sh" "$tree/scripts/check_version_consistency.sh"
+    chmod +x "$tree/scripts/check-version-consistency-gate.sh" "$tree/scripts/check_version_consistency.sh"
+    printf '1.1.0\n' >"$tree/VERSION"
+    printf 'options:\n  bundleIdPrefix: com.example\nsettings:\n  base:\n    MARKETING_VERSION: 1.1.0\n    CURRENT_PROJECT_VERSION: 47\n' >"$tree/project.yml"
+    printf '# Changelog archive\n\n## 1.1.0\n\n- The released version.\n' >"$tree/CHANGELOG-archive.md"
+}
+
+for marker in 08 007 100 0000000000000000000000009; do
+    tree="$workspace/marker-$marker"
+    make_tree "$tree"
+    printf '%s\n' "$marker" >"$tree/artifacts/validation/version-gate-depth"
+    if "$tree/scripts/check-version-consistency-gate.sh" >"$workspace/marker-$marker.out" 2>&1; then
+        fail "the gate accepted a depth marker of '$marker'"
+    fi
+    if ! grep -q "^FAIL: the version-gate depth marker is not a usable depth: '$marker'\$" "$workspace/marker-$marker.out"; then
+        cat "$workspace/marker-$marker.out" >&2
+        fail "a depth marker of '$marker' did not fail the gate with its own failure line"
+    fi
+done
+
+tree="$workspace/marker-control"
+make_tree "$tree"
+printf '2\n' >"$tree/artifacts/validation/version-gate-depth"
+if "$tree/scripts/check-version-consistency-gate.sh" >"$workspace/marker-control.out" 2>&1; then
+    fail 'the gate passed at the nesting limit'
+fi
+if ! grep -q 'the nesting limit was reached' "$workspace/marker-control.out"; then
+    cat "$workspace/marker-control.out" >&2
+    fail 'a usable depth marker did not reach the nesting limit cleanly'
+fi
+printf 'PASS: a depth marker that is not a plain decimal depth fails the gate cleanly\n'
