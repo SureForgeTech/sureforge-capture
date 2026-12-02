@@ -1,6 +1,6 @@
 # WIN-014: Real-Desktop Validation of the Windows Parity Rows
 
-Owner ticket: #1133. This checklist is the Windows counterpart of [QA_CHECKLIST.md](../QA_CHECKLIST.md), scoped to the fourteen rows in [parity-matrix.md](../architecture/parity-matrix.md) that are still `In Progress` for Windows.
+Owner ticket: #1133. This checklist is the Windows counterpart of [QA_CHECKLIST.md](../QA_CHECKLIST.md). The fourteen rows detailed below are the hardware-heavy ones from [parity-matrix.md](../architecture/parity-matrix.md); the matrix's other `In Progress` Windows rows also name #1133 as their validation owner and are listed in the appendix at the end.
 
 Those rows used to cite #44 (`RR-002`) as the home of their remaining validation. #44 was closed as completed on 2026-05-13 on the strength of a packaged launch probe — the app stayed alive through initialization with one process running. That is a liveness check, not feature validation, and the ticket's own closing comment deferred the rest to #75, which is also closed. Nothing below is therefore assumed done because #44 is closed.
 
@@ -65,6 +65,7 @@ Windows captures a *dragged region*, not a whole monitor: `ScreenshotSelectionOv
 - `[human]` On a machine with two monitors where the secondary runs at a non-100 % scale (125 % or 150 %), drag a region entirely on the secondary monitor during recording. The saved PNG's pixel dimensions equal the dragged region in *physical* pixels — the logical size the overlay showed multiplied by the scale factor — and the content is what was under the region, not a blurred or offset capture. Evidence: the PNG's dimensions (Explorer properties or `magick identify`), the overlay's reported region size if it shows one, the display settings screenshot showing the scale factor, and the capture itself.
 - `[human]` The same on the primary monitor at 100 %: PNG dimensions equal the dragged region exactly. Evidence: as above.
 - `[human]` The overlay covers every monitor at once, and a region dragged *across* the boundary between two monitors of different scale captures both halves correctly aligned. Evidence: the capture and a screenshot of the overlay spanning both displays.
+- `[human]` **PerMonitorV2 regression baseline (WIN-042 / #1192).** On the *current* app — before any PerMonitorV2 change lands — capture the `secondary-monitor 150 percent layout, cross-boundary interaction, native-pixel screenshot correctness` evidence on one machine whose secondary monitor runs at 150 %: the 150 % layout as the overlay presents it, a drag that crosses the boundary between the two scales, and PNG pixel dimensions equal to the region's native physical resolution. This baseline exists so a regression from PerMonitorV2 is detectable by the same person on the same hardware afterwards; the PerMonitorV2 build must be compared against it, not judged alone. Evidence: the same artifacts as the items above, on a named commit SHA.
 - `[automation]` The overlay and capture plumbing under emulated DPI — **partially closed** by #1134 (WIN-015). Covered: `ScreenshotCaptureGeometryTests.Overlay_UnderEmulatedScale_ReportsTheDraggedRegionInPhysicalPixels` drives the production overlay with its DIP → device transform emulated at 1.25 and 1.5 and asserts the physical-pixel selection the capture service receives (the overlay previously passed DIPs straight to `CopyFromScreen`); `OverlaySpansTheFullVirtualScreen_AndARegionAcrossTheBoundaryMapsConsistentlyOnBothSides` constructs the overlay over an emulated two-monitor virtual screen and drags across the boundary under the app's single system scale. **Still open:** a secondary monitor whose native scale differs from the primary — the app is system-DPI-aware, so that case is virtualized rather than captured in native pixels; automation for it lands with per-monitor V2 awareness in #1186 (WIN-041). Do not close this item on the human evidence alone.
 
 ### 6. Session Library archive
@@ -164,3 +165,50 @@ Checked on the commit this file landed in, by searching `windows/tests` for the 
 - **Row 10** — no retry-transcription action exists. Filed as #1146 (WIN-025).
 - **Row 12** — no experimental system-audio flag; the gate is two of three. Filed as #1147 (WIN-026).
 - **Row 10 (401/403/500)** — was a gap; closed by #1135, see the row.
+
+
+## Appendix: rows that joined the matrix after the fourteen
+
+The matrix grew after this checklist was written. These rows also name #1133 as their validation owner; their automation work is tracked on their own implementation tickets first, and their items here state only what real-hardware evidence flips them. Numbering continues the rows above.
+
+### 15. Automatic issue extraction after transcription (#1172)
+
+- `[human]` With a real provider key and automatic extraction on, transcribe a recording and confirm extraction follows the saved transcript; then make extraction fail (an unreachable endpoint) and confirm the transcribed session is kept. Evidence: the session listing before and after, the masked provider status text, and the HTTP status observed.
+- `[automation]` Tracked on #1172's own test scope; nothing is claimed here until a test name exists on `main`.
+
+### 16. Issue extraction offer (once) (#1166)
+
+- `[human]` On a fresh profile, the one-time offer appears once; answering either way makes it permanent and it never reappears. Evidence: the two screenshots (offer shown, offer gone after answering) on a named SHA.
+- `[automation]` The policy rule is pinned on macOS (`IssueExtractionOfferPolicy`); the Windows parity copy is pinned by the profile tests. Real first-run behavior is the human item.
+
+### 17. Transcription-only provider rule (Local Parakeet) (#1168)
+
+- `[human]` With Local (Parakeet) selected, manual extraction, automatic extraction and the one-time offer are each refused before any request with the guidance sentence; transcription of the same recording still works. Evidence: the UI state, and the server log showing no extraction request arrived.
+- `[automation]` `WindowsAiProviderProfile.SupportsIssueExtraction` is pinned to the Swift source by a test; the end-to-end refusal is the human item.
+
+### 18. First-run welcome tour (#1167)
+
+- `[human]` On a fresh profile the tour opens at the first incomplete step; Skip Setup confirms with the provider step named; the close box counts as a skip; Show Welcome Tour reopens it. Evidence: one screenshot per state on a named SHA.
+- `[automation]` Step titles and the pure rule are pinned by tests (`FirstRunFunnel`); the rendered tour is the human item.
+
+### 19. Recovery guidance from the launch surface (#1160)
+
+- `[human]` Put the app in each blocked state (mic denied, provider unusable, storage full) and confirm the tray shows a `Fix: …` entry that routes to the right surface, and that none shows while Idle or Recording. Evidence: the tray screenshots per state.
+- `[automation]` `RecordingControlState.Blocker` mapping is Core-side; the rendered menu entry is the human item.
+
+### 20. Check for Updates (#1161, #1256)
+
+- `[human]` Against a repository carrying mixed releases, run Check for Updates on real hardware and confirm the three outcomes (up to date opens nothing, an update opens its release, a failed check opens the releases page) and that only the app's own package qualifies. Evidence: the three screenshots and the masked HTTP status.
+- `[automation]` The release-selection rules are unit-tested on both ports; the live-network run is the human item.
+
+### 21. Managed local transcription server (Parakeet) (#1178–#1181)
+
+- `[human]` On real hardware: install the signed asset (#1178 must land first), confirm publisher verification passes at install and again at launch, the health probe reaches green, a recording transcribes locally, and stop/exit leaves no process behind. Evidence: the Settings section screenshots, the health-probe log lines, and a process-list line after exit.
+- `[automation]` Selection rules, manifest checks and the state machine are unit-tested; the real Authenticode chain and real inference are the human item.
+
+### 22. Long-recording transcription (chunked upload) (#1202)
+
+- `[human]` Record past 15 minutes and confirm the chunks upload in order and the joined transcript reads continuously across the chunk boundaries. Evidence: the transcript and the upload log lines with chunk sizes.
+- `[automation]` `WavUploadChunking` is unit-tested for span planning and sample-count cuts; the long real recording is the human item.
+
+The human items above draw from the same Blocked on a human inputs table; the two rows that add to it are: a Local (Parakeet) server install on real hardware (21) and a recording longer than fifteen minutes (22).
