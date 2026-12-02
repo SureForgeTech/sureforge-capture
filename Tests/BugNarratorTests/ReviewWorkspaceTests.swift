@@ -164,4 +164,29 @@ final class ReviewWorkspaceTests: XCTestCase {
             issueExtraction: extraction ?? (summary.isEmpty ? nil : IssueExtractionResult(summary: summary, issues: []))
         )
     }
+
+    // MARK: - The screenshots render wiring (#1264)
+
+    /// The Screenshots card renders unconditionally: it used to appear only
+    /// before issue extraction ran, so the section vanished the moment the
+    /// extraction results arrived and took the user's captured evidence with
+    /// it. The shell's render condition is not reachable from a unit test,
+    /// so this pins its source the way the settings screen's render pin does
+    /// (#1291): restoring the gate fails the suite instead of passing it.
+    func testTheScreenshotsCardIsNotGatedOnExtractionState() throws {
+        let shellURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/BugNarrator/Views/Transcript/ReviewWorkspaceShell.swift")
+        let source = try String(contentsOf: shellURL, encoding: .utf8)
+        XCTAssertTrue(
+            source.contains("screenshotsSection()"),
+            "the review workspace must keep rendering the screenshots section"
+        )
+        XCTAssertFalse(
+            source.contains("issueExtraction"),
+            "the Screenshots card must not be conditional on issue extraction (#1264)."
+        )
+    }
 }
