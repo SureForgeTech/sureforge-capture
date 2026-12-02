@@ -149,9 +149,9 @@ struct GitHubAssetPayload: Codable, Equatable {
 /// exists — and an incomplete search answers "could not check", never
 /// "up to date".
 struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
-    static let pageSize = 30
-    static let maxPages = 20
-    static let searchDeadline: TimeInterval = 10
+    static let defaultPageSize = 30
+    static let defaultMaxPages = 20
+    static let defaultSearchDeadline: TimeInterval = 10
 
     /// The app's macOS package: the stable alias and the versioned build both
     /// start with `BugNarrator-` and end in `-macOS.dmg`. The checksum and
@@ -166,14 +166,23 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
     /// page passes the link policy. The trust list for asset URLs is the one
     /// the transcription-server discovery already enforces, so both download
     /// paths agree on what this repository's release assets look like.
+    /// The uploaded app package of a sane size behind a trusted download
+    /// link — the transcription discovery's trust list, so both download
+    /// paths agree on what this repository's release assets look like.
+    static func isAppPackageAsset(_ asset: GitHubAssetPayload) -> Bool {
+        guard isAppPackageAssetName(asset.name),
+              asset.state == "uploaded",
+              asset.size > 0,
+              asset.size < 1_000_000_000,
+              let url = asset.downloadURL else {
+            return false
+        }
+        return LocalTranscriptionManager.trustedAssetURL(url)
+    }
+
     static func qualifiesAsAppRelease(_ payload: GitHubReleasePayload) -> Bool {
         guard !payload.draft, !payload.prerelease else { return false }
-        guard payload.assets.contains(where: {
-            isAppPackageAssetName($0.name) &&
-                $0.state == "uploaded" &&
-                $0.size > 0 && $0.size < 1_000_000_000 &&
-                ($0.downloadURL).map(LocalTranscriptionManager.trustedAssetURL) == true
-        }) else { return false }
+        guard payload.assets.contains(where: isAppPackageAsset) else { return false }
         return ExternalWebLinkPolicy.allowedURL(URL(string: payload.htmlURL)) != nil
     }
 
@@ -208,9 +217,9 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
     init(
         endpoint: URL = URL(string: "https://api.github.com/repos/SureForgeTech/sureforge-capture/releases")!,
         session: URLSession? = nil,
-        pageSize: Int = GitHubLatestReleaseFeed.pageSize,
-        maxPages: Int = GitHubLatestReleaseFeed.maxPages,
-        searchDeadline: TimeInterval = GitHubLatestReleaseFeed.searchDeadline
+        pageSize: Int = GitHubLatestReleaseFeed.defaultPageSize,
+        maxPages: Int = GitHubLatestReleaseFeed.defaultMaxPages,
+        searchDeadline: TimeInterval = GitHubLatestReleaseFeed.defaultSearchDeadline
     ) {
         self.endpoint = endpoint
         if let session {
@@ -241,7 +250,7 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
             // remaining time and is cancelled when the time runs out.
             let batch = try await withThrowingTaskGroup(of: [GitHubReleasePayload].self) { group in
                 group.addTask { try await self.releasesPage(page: page) }
-                group.addTask {
+                group.addTask { () async throws -> [GitHubReleasePayload] in
                     try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
                     throw AppError.networkFailure
                         .asUpdateCheckFailure("the releases feed search reached its time limit")

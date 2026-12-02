@@ -286,41 +286,7 @@ final class ReleaseUpdateCheckTests: XCTestCase {
 
     // MARK: - The bounded release search (#1265)
 
-    private final class ReleaseFeedStubProtocol: URLProtocol {
-        nonisolated(unsafe) static var pages: [Int: Data] = [:]
-        nonisolated(unsafe) static var statusCode = 200
-        nonisolated(unsafe) static var delaySeconds: TimeInterval = 0
-
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-        override func startLoading() {
-            if Self.delaySeconds > 0 {
-                Thread.sleep(forTimeInterval: Self.delaySeconds)
-            }
-            let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-                .queryItems?
-                .first(where: { $0.name == "page" })?
-                .value
-                .flatMap(Int.init) ?? 1
-            let body = Self.pages[page] ?? Data("[]".utf8)
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: Self.statusCode,
-                httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Length": "\(body.count)"]
-            )!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if (200...299).contains(Self.statusCode) {
-                client?.urlProtocol(self, didLoad: body)
-            }
-            client?.urlProtocolDidFinishLoading(self)
-        }
-
-        override func stopLoading() {}
-    }
-
-    private func stubbedFeed(pageSize: Int, maxPages: Int) throws -> GitHubLatestReleaseFeed {
+    private func stubbedFeed(pageSize: Int, maxPages: Int) -> GitHubLatestReleaseFeed {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ReleaseFeedStubProtocol.self]
         return GitHubLatestReleaseFeed(
@@ -336,67 +302,60 @@ final class ReleaseUpdateCheckTests: XCTestCase {
     }
 
     func testTheSearchPagesPastFullPagesOfUnrelatedReleases() async throws {
+        let pageOne = try pageJSON([
+            payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")]),
+            payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")]),
+        ])
+        let pageTwo = try pageJSON([
+            payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")]),
+        ])
         ReleaseFeedStubProtocol.statusCode = 200
-        ReleaseFeedStubProtocol.pages = [
-            1: try pageJSON([
-                payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")]),
-                payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")]),
-            ]),
-            2: try pageJSON([
-                payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")]),
-            ]),
-        ]
+        ReleaseFeedStubProtocol.pages = [1: pageOne, 2: pageTwo]
 
         let release = try await stubbedFeed(pageSize: 2, maxPages: 2).latestRelease()
         XCTAssertEqual(release.tag, "v1.1.2")
     }
 
-    func testACompletedSearchWithNoAppPackageIsUndeterminedNotUpToDate() async throws {
+    func testACompletedSearchWithNoAppPackageIsUndeterminedNotUpToDate() async {
         ReleaseFeedStubProtocol.statusCode = 200
-        ReleaseFeedStubProtocol.pages = [
-            1: try pageJSON([
-                payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")]),
-            ]),
-        ]
+        ReleaseFeedStubProtocol.pages = [:]
 
-        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 2, maxPages: 2))
-            .check(currentVersion: "1.1.2")
+        let feed = stubbedFeed(pageSize: 2, maxPages: 2)
+        let outcome = await ReleaseUpdateChecker(feed: feed).check(currentVersion: "1.1.2")
         guard case .undetermined = outcome else {
             return XCTFail("Expected undetermined, got \(outcome)")
         }
     }
 
     func testASearchThatReachesItsPageLimitIsUndeterminedNotUpToDate() async throws {
+        let pageOne = try pageJSON([payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")])])
+        let pageTwo = try pageJSON([payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")])])
         ReleaseFeedStubProtocol.statusCode = 200
-        ReleaseFeedStubProtocol.pages = [
-            1: try pageJSON([payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")])]),
-            2: try pageJSON([payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")])]),
-        ]
+        ReleaseFeedStubProtocol.pages = [1: pageOne, 2: pageTwo]
 
-        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 1, maxPages: 2))
-            .check(currentVersion: "1.1.2")
+        let feed = stubbedFeed(pageSize: 1, maxPages: 2)
+        let outcome = await ReleaseUpdateChecker(feed: feed).check(currentVersion: "1.1.2")
         guard case .undetermined = outcome else {
             return XCTFail("Expected undetermined, got \(outcome)")
         }
     }
 
-    func testAFeedFailureIsUndeterminedNotUpToDate() async throws {
+    func testAFeedFailureIsUndeterminedNotUpToDate() async {
         ReleaseFeedStubProtocol.statusCode = 500
         ReleaseFeedStubProtocol.pages = [:]
 
-        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 2, maxPages: 2))
-            .check(currentVersion: "1.1.2")
+        let feed = stubbedFeed(pageSize: 2, maxPages: 2)
+        let outcome = await ReleaseUpdateChecker(feed: feed).check(currentVersion: "1.1.2")
         guard case .undetermined = outcome else {
             return XCTFail("Expected undetermined, got \(outcome)")
         }
     }
 
     func testASearchThatRunsOutOfTimeIsUndeterminedNotUpToDate() async throws {
+        let pageOne = try pageJSON([payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")])])
         ReleaseFeedStubProtocol.statusCode = 200
         ReleaseFeedStubProtocol.delaySeconds = 0.5
-        ReleaseFeedStubProtocol.pages = [
-            1: try pageJSON([payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")])]),
-        ]
+        ReleaseFeedStubProtocol.pages = [1: pageOne]
         defer { ReleaseFeedStubProtocol.delaySeconds = 0 }
 
         let configuration = URLSessionConfiguration.ephemeral
@@ -412,4 +371,41 @@ final class ReleaseUpdateCheckTests: XCTestCase {
             return XCTFail("Expected undetermined when the search runs out of time, got \(outcome)")
         }
     }
+}
+
+/// Serves canned release pages per requested page number. The static state is
+/// marked the way `MockURLProtocol` marks its own: Swift 6 rejects bare shared
+/// mutable statics.
+private final class ReleaseFeedStubProtocol: URLProtocol {
+    nonisolated(unsafe) static var pages: [Int: Data] = [:]
+    nonisolated(unsafe) static var statusCode = 200
+    nonisolated(unsafe) static var delaySeconds: TimeInterval = 0
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        if Self.delaySeconds > 0 {
+            Thread.sleep(forTimeInterval: Self.delaySeconds)
+        }
+        let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+            .queryItems?
+            .first(where: { $0.name == "page" })?
+            .value
+            .flatMap(Int.init) ?? 1
+        let body = Self.pages[page] ?? Data("[]".utf8)
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: Self.statusCode,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Length": "\(body.count)"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if (200...299).contains(Self.statusCode) {
+            client?.urlProtocol(self, didLoad: body)
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
