@@ -108,22 +108,32 @@ final class SettingsReadinessTests: XCTestCase {
         store.aiProvider = .parakeetLocal
 
         XCTAssertEqual(
+            store.currentLocalProviderReachability(),
+            .unknown,
+            "precondition: the server is still warming up"
+        )
+        XCTAssertEqual(
             SettingsReadiness.openAIReadiness(store),
             .starting,
             "a warming-up local server must never read as 'Needs setup'"
         )
     }
 
-    /// A keyless provider with a real compatibility issue is setup work even
-    /// while the server warms up.
+    /// A configuration problem is setup work even while the server warms up:
+    /// the starting state must not paper over it.
     func testLocalProviderCompatibilityIssueIsNeedsSetupEvenWhileStarting() {
         let (store, cleanup) = makeStoreWithoutProbe()
         defer { cleanup() }
         store.aiProvider = .parakeetLocal
         // Parakeet is transcription-only: automatic issue extraction on a
-        // provider that cannot extract is a real compatibility issue.
+        // provider that cannot extract is a real configuration issue.
         store.autoExtractIssues = true
 
+        XCTAssertEqual(
+            store.currentLocalProviderReachability(),
+            .unknown,
+            "precondition: the server is still warming up"
+        )
         XCTAssertEqual(SettingsReadiness.openAIReadiness(store), .needsSetup)
     }
 
@@ -295,10 +305,13 @@ final class SettingsReadinessTests: XCTestCase {
         let suiteName = "BugNarrator-SettingsReadinessTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
+        // The factory's default probe refuses every host; the store's own
+        // probe is the one that has not answered yet, which is the warming-up
+        // state this test is about.
         let store = makeIsolatedSettingsStore(
             defaults: defaults,
             keychainService: MockKeychainService(),
-            localProviderReachabilityProbe: nil
+            usesTheStoresOwnReachabilityProbe: true
         )
         return (store, { defaults.removePersistentDomain(forName: suiteName) })
     }
