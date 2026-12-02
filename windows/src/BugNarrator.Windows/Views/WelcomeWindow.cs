@@ -256,7 +256,7 @@ public sealed class WelcomeWindow : Window
         open.ToolTip = "Settings opens on the AI provider section while a provider still needs configuring.";
         open.Click += (_, _) => openSettings();
         bodyPanel.Children.Add(open);
-        bodyPanel.Children.Add(BuildBody("This is the only step that gates recording. The other two make SureForge Capture nicer to use, and you can skip them."));
+        bodyPanel.Children.Add(BuildBody("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them."));
     }
 
     private void RenderMicrophoneStep(OnboardingSnapshot snapshot)
@@ -432,14 +432,14 @@ public sealed class WelcomeWindow : Window
 
     private async Task SkipAsync()
     {
-        var blocking = FirstRunFunnel.BlockingIncompleteSteps(Snapshot);
+        var blocking = FirstRunFunnel.TranscriptionBlockingIncompleteSteps(Snapshot);
         if (blocking.Count == 0)
         {
             await FinishAsync();
             return;
         }
 
-        // Names only the steps that actually block recording — skipping the hotkey step costs nothing.
+        // Names only the steps that actually block transcription — skipping the hotkey step costs nothing.
         var names = string.Join(", ", blocking.Select(FirstRunFunnel.Title));
         var message = $"SureForge Capture cannot transcribe a recording until this is done: {names}. "
             + "You can finish it later in Settings, or reopen this tour from the tray menu's Show Welcome Tour.";

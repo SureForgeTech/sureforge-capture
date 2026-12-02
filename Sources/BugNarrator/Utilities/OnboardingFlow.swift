@@ -3,9 +3,10 @@ import Foundation
 /// The steps a first-run user is walked through (#357).
 ///
 /// Order is the order they are presented in, and it is deliberate: the provider
-/// step comes first because it is the only one that actually gates recording
+/// step comes first because it is the only one that gates transcription
 /// (`AppState.needsAPIKeySetup`). Microphone and hotkeys improve the experience
-/// but never block it.
+/// and do not block transcription — the microphone still gates the recording
+/// start itself, on both ports (#1270, recorded in the parity matrix).
 enum OnboardingStep: String, CaseIterable, Identifiable, Sendable {
     case provider
     case microphone
@@ -21,11 +22,13 @@ enum OnboardingStep: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether skipping this step leaves the user unable to record.
+    /// Whether skipping this step leaves the user unable to transcribe.
     ///
     /// Only the provider step does. This is what keeps the flow honest about
-    /// which steps are genuinely required versus merely recommended.
-    var blocksRecording: Bool {
+    /// which steps are genuinely required versus merely recommended — this
+    /// rule gates transcription only (#1270). What gates the recording start
+    /// is a separate decision, recorded in the parity matrix's first-run row.
+    var blocksTranscription: Bool {
         self == .provider
     }
 }
@@ -148,9 +151,9 @@ enum OnboardingFlow {
         return shouldAutoShowChangelog ? .changelog : .none
     }
 
-    /// Steps that still block recording if left undone — what a skip warning
-    /// should name, rather than warning about every incomplete step.
-    static func blockingIncompleteSteps(in snapshot: OnboardingSnapshot) -> [OnboardingStep] {
-        OnboardingStep.allCases.filter { $0.blocksRecording && !isComplete($0, in: snapshot) }
+    /// Steps that still block transcription if left undone — what a skip
+    /// warning should name, rather than warning about every incomplete step.
+    static func transcriptionBlockingIncompleteSteps(in snapshot: OnboardingSnapshot) -> [OnboardingStep] {
+        OnboardingStep.allCases.filter { $0.blocksTranscription && !isComplete($0, in: snapshot) }
     }
 }

@@ -3,7 +3,9 @@ namespace BugNarrator.Core.Workflow;
 /// <summary>
 /// The steps a first-run user is walked through, in presentation order. Mirrors the macOS
 /// OnboardingStep enum (Utilities/OnboardingFlow.swift): the provider step comes first because it is
-/// the only one that gates recording; microphone and hotkeys improve the experience but never block it.
+/// the only one that gates transcription; microphone and hotkeys improve the experience and do not
+/// block transcription — the microphone still gates the recording start itself, on both ports
+/// (#1270, recorded in the parity matrix).
 /// </summary>
 public enum OnboardingStep
 {
@@ -44,8 +46,8 @@ public static class FirstRunFunnel
         _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
     };
 
-    /// <summary>Whether skipping this step leaves the user unable to record. Only the provider step does.</summary>
-    public static bool BlocksRecording(OnboardingStep step) => step == OnboardingStep.Provider;
+    /// <summary>Whether skipping this step leaves the user unable to transcribe. Only the provider step does.</summary>
+    public static bool BlocksTranscription(OnboardingStep step) => step == OnboardingStep.Provider;
 
     public static bool IsComplete(OnboardingStep step, OnboardingSnapshot snapshot) => step switch
     {
@@ -74,11 +76,12 @@ public static class FirstRunFunnel
     public static bool IsFullyConfigured(OnboardingSnapshot snapshot) => FirstIncompleteStep(snapshot) is null;
 
     /// <summary>
-    /// Steps that still block recording if left undone — what a skip warning should name, rather
-    /// than warning about every incomplete step.
+    /// Steps that still block transcription if left undone — what a skip warning should name, rather
+    /// than warning about every incomplete step. The provider gates transcription (#1270); what
+    /// gates the recording start is recorded in the parity matrix's first-run row.
     /// </summary>
-    public static IReadOnlyList<OnboardingStep> BlockingIncompleteSteps(OnboardingSnapshot snapshot) =>
-        Steps.Where(step => BlocksRecording(step) && !IsComplete(step, snapshot)).ToList();
+    public static IReadOnlyList<OnboardingStep> TranscriptionBlockingIncompleteSteps(OnboardingSnapshot snapshot) =>
+        Steps.Where(step => BlocksTranscription(step) && !IsComplete(step, snapshot)).ToList();
 
     /// <summary>
     /// Whether to present the welcome flow unprompted at startup. Three independent reasons not
