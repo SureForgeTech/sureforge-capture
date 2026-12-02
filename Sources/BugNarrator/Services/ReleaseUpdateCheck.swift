@@ -143,9 +143,11 @@ struct GitHubAssetPayload: Codable, Equatable {
 /// app update (#1265). A release now qualifies by carrying this app's own
 /// macOS package — the same shape as the Windows port's checker (#1257) and
 /// the transcription-server discovery: no drafts, no prereleases, an uploaded
-/// package asset of a sane size behind a trusted link, and a tag that is a
-/// version. The highest version across the bounded search is selected, and
-/// an incomplete search answers "could not check", never "up to date".
+/// package asset of a sane size behind a trusted download link. The highest
+/// version among the qualifying releases is selected — a qualifying release
+/// whose tag does not parse as a version is only taken when no parseable one
+/// exists — and an incomplete search answers "could not check", never
+/// "up to date".
 struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
     static let pageSize = 30
     static let maxPages = 20
@@ -227,13 +229,30 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
         let deadline = Date().addingTimeInterval(searchDeadline)
         var seen: [GitHubReleasePayload] = []
         for page in 1...maxPages {
-            guard Date() < deadline else {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else {
                 // Bound the whole search, not just each request: never answer
                 // "up to date" from a search that did not finish.
                 throw AppError.networkFailure
                     .asUpdateCheckFailure("the releases feed search reached its time limit")
             }
-            let batch = try await releasesPage(page: page)
+            // The deadline applies to the request in flight too, the way the
+            // Windows port cancels its search: the page fetch races the
+            // remaining time and is cancelled when the time runs out.
+            let batch = try await withThrowingTaskGroup(of: [GitHubReleasePayload].self) { group in
+                group.addTask { try await self.releasesPage(page: page) }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                    throw AppError.networkFailure
+                        .asUpdateCheckFailure("the releases feed search reached its time limit")
+                }
+                guard let first = try await group.next() else {
+                    throw AppError.networkFailure
+                        .asUpdateCheckFailure("the releases feed search reached its time limit")
+                }
+                group.cancelAll()
+                return first
+            }
             seen.append(contentsOf: batch)
             if batch.count < pageSize {
                 guard let release = Self.selectAppRelease(from: seen) else {

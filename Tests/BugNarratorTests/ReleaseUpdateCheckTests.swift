@@ -272,7 +272,7 @@ final class ReleaseUpdateCheckTests: XCTestCase {
         XCTAssertEqual(
             GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag,
             "mystery-build",
-            "the checker turns the unreadable tag into 'could not check', not into silence"
+            "the selection must not hide the release; the checker reports its unreadable tag as 'could not check' (pinned at the checker level by testUnparseableTagIsUndetermined)"
         )
     }
 
@@ -287,13 +287,17 @@ final class ReleaseUpdateCheckTests: XCTestCase {
     // MARK: - The bounded release search (#1265)
 
     private final class ReleaseFeedStubProtocol: URLProtocol {
-        static var pages: [Int: Data] = [:]
-        static var statusCode = 200
+        nonisolated(unsafe) static var pages: [Int: Data] = [:]
+        nonisolated(unsafe) static var statusCode = 200
+        nonisolated(unsafe) static var delaySeconds: TimeInterval = 0
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
         override func startLoading() {
+            if Self.delaySeconds > 0 {
+                Thread.sleep(forTimeInterval: Self.delaySeconds)
+            }
             let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
                 .queryItems?
                 .first(where: { $0.name == "page" })?
@@ -384,6 +388,28 @@ final class ReleaseUpdateCheckTests: XCTestCase {
             .check(currentVersion: "1.1.2")
         guard case .undetermined = outcome else {
             return XCTFail("Expected undetermined, got \(outcome)")
+        }
+    }
+
+    func testASearchThatRunsOutOfTimeIsUndeterminedNotUpToDate() async throws {
+        ReleaseFeedStubProtocol.statusCode = 200
+        ReleaseFeedStubProtocol.delaySeconds = 0.5
+        ReleaseFeedStubProtocol.pages = [
+            1: try pageJSON([payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")])]),
+        ]
+        defer { ReleaseFeedStubProtocol.delaySeconds = 0 }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ReleaseFeedStubProtocol.self]
+        let feed = GitHubLatestReleaseFeed(
+            session: URLSession(configuration: configuration),
+            pageSize: 2,
+            maxPages: 2,
+            searchDeadline: 0.1
+        )
+        let outcome = await ReleaseUpdateChecker(feed: feed).check(currentVersion: "1.1.2")
+        guard case .undetermined = outcome else {
+            return XCTFail("Expected undetermined when the search runs out of time, got \(outcome)")
         }
     }
 }
