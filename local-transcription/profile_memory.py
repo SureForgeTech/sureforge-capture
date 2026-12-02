@@ -17,6 +17,8 @@ the documentation alongside the measured bound.
 """
 
 import argparse
+import contextlib
+import os
 import struct
 import subprocess
 import sys
@@ -52,6 +54,8 @@ def write_synthetic_wav(path: str, minutes: float) -> int:
 def resident_bytes(pid: int) -> int:
     """The server process's current resident set, or 0 when it cannot be read."""
     try:
+        # Fixed executable and separate argv values; no shell interprets them.
+        # nosemgrep: security.semgrep.python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
         result = subprocess.run(
             ["ps", "-o", "rss=", "-p", str(pid)],
             capture_output=True,
@@ -104,6 +108,8 @@ def transcribe(url: str, wav_path: str, token: str, timeout: int) -> tuple:
         "-F",
         "response_format=verbose_json",
     ]
+    # Fixed executable and separate argv values; no shell interprets the path.
+    # nosemgrep: security.semgrep.python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
     result = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 30)
     return result.returncode, (result.stdout or result.stderr)[-2000:]
 
@@ -130,8 +136,10 @@ def main() -> int:
             print(f"cannot read the token file: {error}", file=sys.stderr)
             return 2
 
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp:
-        wav_path = tmp.name
+    tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    tmp.close()
+    wav_path = tmp.name
+    try:
         written = write_synthetic_wav(wav_path, args.minutes)
         print(f"synthetic recording: {args.minutes:.0f} min, {written // (1024 * 1024)} MB")
 
@@ -144,6 +152,9 @@ def main() -> int:
             print(f"transcription failed (curl exit {code}):", file=sys.stderr)
             print(tail, file=sys.stderr)
             return 1
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(wav_path)
 
     time.sleep(args.settle_seconds)
     post = resident_bytes(args.server_pid)
