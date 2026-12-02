@@ -139,13 +139,13 @@ Every `[human]` item above. The specific inputs a person must bring:
 | A real Windows desktop with the app built from a named SHA | all |
 | Narrator (built in) and, ideally, Accessibility Insights for Windows | 14 |
 | Two monitors, one at 125 % or 150 % scale | 5 |
-| A microphone and an active audio output | 12 |
-| A real OpenAI key, one compatible hosted endpoint, one local endpoint | 11, 17, 18, 19 |
+| A microphone and an active audio output | 12, 21 |
+| A real OpenAI key, one compatible hosted endpoint, one local endpoint | 11, 17, 18, 19, 21 |
 | A previously recorded session on disk, with no provider configured | 10 |
 | A GitHub token and a scratch repository | 13, 22 |
 | A Jira token and a scratch project | 13, 22 |
 | A sign-out and back-in cycle (or a reboot) | 15 |
-| A fresh user profile | 16 |
+| A fresh user profile | 16, 18, 20 |
 | A machine whose storage can be filled | 21 |
 | A Local (Parakeet) server install on real hardware | 23 |
 | A recording longer than fifteen minutes | 24 |
