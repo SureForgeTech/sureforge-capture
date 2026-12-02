@@ -40,7 +40,8 @@ public static class ScreenMonitorGeometry
             return true;
         };
 
-        if (!EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, callback, IntPtr.Zero) && monitors.Count == 0)
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, callback, IntPtr.Zero);
+        if (monitors.Count == 0)
         {
             // One monitor at the system scale is the honest fallback: a desktop the API refuses
             // to describe is still a desktop the user can drag on.
@@ -60,9 +61,15 @@ public static class ScreenMonitorGeometry
         return monitors;
     }
 
-    /// <summary>The window's DIP space for a monitor: its physical bounds at its own scale.</summary>
+    /// <summary>
+    /// The window's DIP space for a monitor, in the shared logical frame the overlay measures
+    /// drags in. The ORIGIN stays in the shared frame — the physical origin — so the monitors
+    /// tile the shared space exactly; only the SIZE is converted to the monitor's own DIPs
+    /// (physical ÷ its scale). Dividing the origin by the monitor's own scale would pull a
+    /// scaled monitor's logical rectangle over its neighbour's and a drag would clip to both.
+    /// </summary>
     internal static LogicalRect LogicalBoundsFor(PhysicalRect physical, double scale) =>
-        new(physical.X / scale, physical.Y / scale, physical.Width / scale, physical.Height / scale);
+        new(physical.X, physical.Y, physical.Width / scale, physical.Height / scale);
 
     private static double ScaleFor(IntPtr monitorHandle)
     {

@@ -178,6 +178,37 @@ public sealed class ScreenshotCaptureGeometryTests
     }
 
     [Fact]
+    public void MonitorLogicalBounds_TileTheSharedSpace()
+    {
+        // The shared logical frame keeps origins in the virtual screen's own coordinates and
+        // converts only sizes to each monitor's DIPs. The monitors must tile it exactly, or a
+        // drag clips to two monitors at once and the capture gains phantom pieces (#1192).
+        var primaryPhysical = new PhysicalRect(0, 0, 1920, 1080);
+        var secondaryPhysical = new PhysicalRect(1920, 0, 1920, 1080);
+
+        var first = ScreenMonitorGeometry.LogicalBoundsFor(primaryPhysical, 1.0);
+        var second = ScreenMonitorGeometry.LogicalBoundsFor(secondaryPhysical, 1.5);
+
+        Assert.Equal(new LogicalRect(0, 0, 1920, 1080), first);
+        Assert.Equal(new LogicalRect(1920, 0, 1280, 720), second);
+        // Exactly adjacent: no overlap and no gap.
+        Assert.Equal(first.X + first.Width, second.X);
+
+        // A drag entirely on the scaled monitor clips to that monitor alone, and lands in its
+        // native pixels at its physical origin.
+        var parts = ScreenshotCaptureGeometry.ToPhysicalPerMonitor(
+            new LogicalRect(2000, 100, 200, 100),
+            new[]
+            {
+                new MonitorGeometry(first, primaryPhysical, 1.0),
+                new MonitorGeometry(second, secondaryPhysical, 1.5),
+            });
+
+        var part = Assert.Single(parts);
+        Assert.Equal(new PhysicalRect(2040, 150, 300, 150), part.Physical);
+    }
+
+    [Fact]
     public void ToPhysical_RejectsANonPositiveScale()
     {
         var x = Assert.Throws<ArgumentOutOfRangeException>(() => ScreenshotCaptureGeometry.ToPhysical(new LogicalRect(0, 0, 10, 10), 0, 1));
