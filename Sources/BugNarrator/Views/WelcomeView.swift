@@ -310,7 +310,7 @@ struct WelcomeView: View {
         "Skip setup?"
     }
 
-    /// Names only the steps that actually block recording, rather than warning
+    /// Names only the steps that actually block transcription, rather than warning
     /// about every incomplete one — skipping the hotkey step costs nothing.
     private var skipConfirmationMessage: String {
         let blocking = OnboardingFlow.transcriptionBlockingIncompleteSteps(in: snapshot)

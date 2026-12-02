@@ -250,7 +250,7 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertFalse(OnboardingStep.microphone.blocksTranscription)
         XCTAssertFalse(
             OnboardingStep.hotkeys.blocksTranscription,
-            "Hotkeys are opt-in by the 1.0.11 decision; not assigning them must never block recording."
+            "Hotkeys are opt-in by the 1.0.11 decision; not assigning them must never block transcription."
         )
     }
 
@@ -260,7 +260,7 @@ final class OnboardingFlowTests: XCTestCase {
         let providerDone = snapshot(credential: true)
         XCTAssertTrue(
             OnboardingFlow.transcriptionBlockingIncompleteSteps(in: providerDone).isEmpty,
-            "With a usable provider, skipping the rest leaves recording available."
+            "With a usable provider, skipping the rest leaves transcription unblocked."
         )
     }
 
