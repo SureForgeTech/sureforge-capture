@@ -115,7 +115,7 @@ final class BugNarratorSettingsUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Local transcription is selected."].waitForExistence(timeout: 5))
         XCTAssertTrue(
-            app.staticTexts.matching(NSPredicate(format: "value == %@", "SureForge Capture will transcribe recordings on this Mac using Parakeet. No API key, no cloud upload, no cost. Install and start the local server below before recording.")).firstMatch
+            app.staticTexts.matching(NSPredicate(format: "value == %@", "SureForge Capture will transcribe recordings on this Mac using Parakeet. No API key, no cloud upload, no cost. Install and start the local server below — recordings wait for transcription until it is running.")).firstMatch
                 .waitForExistence(timeout: 5)
         )
         XCTAssertTrue(
