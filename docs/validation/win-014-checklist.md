@@ -140,10 +140,15 @@ Every `[human]` item above. The specific inputs a person must bring:
 | Narrator (built in) and, ideally, Accessibility Insights for Windows | 14 |
 | Two monitors, one at 125 % or 150 % scale | 5 |
 | A microphone and an active audio output | 12 |
-| A real OpenAI key, one compatible hosted endpoint, one local endpoint | 11 |
+| A real OpenAI key, one compatible hosted endpoint, one local endpoint | 11, 17, 18, 19 |
 | A previously recorded session on disk, with no provider configured | 10 |
-| A GitHub token and a scratch repository | 13 |
-| A Jira token and a scratch project | 13 |
+| A GitHub token and a scratch repository | 13, 22 |
+| A Jira token and a scratch project | 13, 22 |
+| A sign-out and back-in cycle (or a reboot) | 15 |
+| A fresh user profile | 16 |
+| A machine whose storage can be filled | 21 |
+| A Local (Parakeet) server install on real hardware | 23 |
+| A recording longer than fifteen minutes | 24 |
 
 This table is the stated missing input; the ticket state that reflects it lives on #1133. Automation is not permitted to satisfy a `[human]` item.
 
@@ -171,44 +176,54 @@ Checked on the commit this file landed in, by searching `windows/tests` for the 
 
 The matrix grew after this checklist was written. These rows also name #1133 as their validation owner; their automation work is tracked on their own implementation tickets first, and their items here state only what real-hardware evidence flips them. Numbering continues the rows above.
 
-### 15. Automatic issue extraction after transcription (#1172)
+### 15. Launch at login (#1164)
+
+- `[human]` Enable Launch at login, sign out and back in once (or reboot), and confirm the app appears on the Windows Settings Startup page and launches at the next sign-in. Evidence: the Startup-page screenshot and the app window after sign-in, on a named SHA.
+- `[automation]` Covered by `LaunchAtLoginServiceTests`, which drives the registry seam. The real Startup page and the real sign-in are the human item.
+
+### 16. Bundled Sample session (#1165)
+
+- `[human]` On a fresh profile the sample session appears in the library and is offered from the tray only while the library is empty; the row shows the `Sample  •` prefix; deleting it removes it like any session; the offers stop once a real session exists. Evidence: the library screenshot, the tray screenshot while empty, and the library again after recording a real session.
+- `[automation]` The sample's contents are pinned to the Swift source by a test; the rendered offers are the human item.
+
+### 17. Automatic issue extraction after transcription (#1172)
 
 - `[human]` With a real provider key and automatic extraction on, transcribe a recording and confirm extraction follows the saved transcript; then make extraction fail (an unreachable endpoint) and confirm the transcribed session is kept. Evidence: the session listing before and after, the masked provider status text, and the HTTP status observed.
 - `[automation]` Tracked on #1172's own test scope; nothing is claimed here until a test name exists on `main`.
 
-### 16. Issue extraction offer (once) (#1166)
+### 18. Issue extraction offer (once) (#1166)
 
 - `[human]` On a fresh profile, the one-time offer appears once; answering either way makes it permanent and it never reappears. Evidence: the two screenshots (offer shown, offer gone after answering) on a named SHA.
-- `[automation]` The policy rule is pinned on macOS (`IssueExtractionOfferPolicy`); the Windows parity copy is pinned by the profile tests. Real first-run behavior is the human item.
+- `[automation]` The offer rule is pinned on both ports: Windows by `IssueExtractionOfferPolicyTests` (BugNarrator.Core.Tests) against `IssueExtractionOfferPolicy`, macOS by `IssueExtractionOfferTests` against `SettingsStore.shouldShowIssueExtractionOfferBanner`. The rendered offer and its permanence are the human item.
 
-### 17. Transcription-only provider rule (Local Parakeet) (#1168)
+### 19. Transcription-only provider rule (Local Parakeet) (#1168)
 
 - `[human]` With Local (Parakeet) selected, manual extraction, automatic extraction and the one-time offer are each refused before any request with the guidance sentence; transcription of the same recording still works. Evidence: the UI state, and the server log showing no extraction request arrived.
 - `[automation]` `WindowsAiProviderProfile.SupportsIssueExtraction` is pinned to the Swift source by a test; the end-to-end refusal is the human item.
 
-### 18. First-run welcome tour (#1167)
+### 20. First-run welcome tour (#1167)
 
 - `[human]` On a fresh profile the tour opens at the first incomplete step; Skip Setup confirms with the provider step named; the close box counts as a skip; Show Welcome Tour reopens it. Evidence: one screenshot per state on a named SHA.
 - `[automation]` Step titles and the pure rule are pinned by tests (`FirstRunFunnel`); the rendered tour is the human item.
 
-### 19. Recovery guidance from the launch surface (#1160)
+### 21. Recovery guidance from the launch surface (#1160)
 
 - `[human]` Put the app in each blocked state (mic denied, provider unusable, storage full) and confirm the tray shows a `Fix: …` entry that routes to the right surface, and that none shows while Idle or Recording. Evidence: the tray screenshots per state.
 - `[automation]` `RecordingControlState.Blocker` mapping is Core-side; the rendered menu entry is the human item.
 
-### 20. Check for Updates (#1161, #1256)
+### 22. Check for Updates (#1161, #1256)
 
 - `[human]` Against a repository carrying mixed releases, run Check for Updates on real hardware and confirm the three outcomes (up to date opens nothing, an update opens its release, a failed check opens the releases page) and that only the app's own package qualifies. Evidence: the three screenshots and the masked HTTP status.
 - `[automation]` The release-selection rules are unit-tested on both ports; the live-network run is the human item.
 
-### 21. Managed local transcription server (Parakeet) (#1178–#1181)
+### 23. Managed local transcription server (Parakeet) (#1178–#1181)
 
 - `[human]` On real hardware: install the signed asset (#1178 must land first), confirm publisher verification passes at install and again at launch, the health probe reaches green, a recording transcribes locally, and stop/exit leaves no process behind. Evidence: the Settings section screenshots, the health-probe log lines, and a process-list line after exit.
 - `[automation]` Selection rules, manifest checks and the state machine are unit-tested; the real Authenticode chain and real inference are the human item.
 
-### 22. Long-recording transcription (chunked upload) (#1202)
+### 24. Long-recording transcription (chunked upload) (#1202)
 
 - `[human]` Record past 15 minutes and confirm the chunks upload in order and the joined transcript reads continuously across the chunk boundaries. Evidence: the transcript and the upload log lines with chunk sizes.
 - `[automation]` `WavUploadChunking` is unit-tested for span planning and sample-count cuts; the long real recording is the human item.
 
-The human items above draw from the same Blocked on a human inputs table; the two rows that add to it are: a Local (Parakeet) server install on real hardware (21) and a recording longer than fifteen minutes (22).
+The human items above draw from the same Blocked on a human inputs table; the rows that add to it are: a sign-out and back-in cycle (15), a fresh user profile (16), a machine whose storage can be filled (21), a Local (Parakeet) server install on real hardware (23), and a recording longer than fifteen minutes (24).
