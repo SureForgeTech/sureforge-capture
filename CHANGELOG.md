@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+- [FIX] The Windows screenshot overlay is one window per monitor now that the app declares PerMonitorV2 (#1192): each window measures drags in its own monitor's DPI space, one drag crosses monitor boundaries through a shared session, and the captured selection is the per-monitor pieces' bounding rectangle in physical virtual-screen coordinates — a secondary monitor at 150 % is captured in its native pixels instead of the system scale's virtualization. The manifest and the overlay rework ship together; mixed-DPI physical validation is assigned to #1133.
+
 - [INTERNAL] The Windows real-desktop validation checklist (WIN-014) is complete against the current matrix: every `In Progress` Windows row now names #1133 as its validation owner, the rows that joined the matrix since the checklist was written have their own evidence items and classifications, and the Screenshot row carries the PerMonitorV2 regression baseline (`secondary-monitor 150 percent layout, cross-boundary interaction, native-pixel screenshot correctness`) to be captured on the current app before WIN-042 lands (#1133).
+
 
 - [FIX] The local transcription server gains a configurable memory ceiling (`--max-memory-mb`): the transcription window shrinks while the process is over the limit, and a job whose baseline already busts it stops with a clear error naming the flag — so a long recording stays within a bounded footprint instead of driving a small Mac toward swap (#1229). A profiling script (`local-transcription/profile_memory.py`) measures peak and post-job resident memory on the target machine, and the user guide documents the model-resident baseline and the knob.
 - [FIX] The Settings readiness row no longer claims "Needs setup" while the bundled local transcription server is still warming up: while its reachability probe is pending, the AI provider status reads "Starting…" instead, so a fresh launch never looks misconfigured while the server boots (#1402). The launch warm-up itself was already in place — the provider observer starts the bundled server at app start — and a genuine compatibility issue still reads "Needs setup" however the server is doing.

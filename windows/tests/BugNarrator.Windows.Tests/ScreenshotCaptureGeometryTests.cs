@@ -45,21 +45,24 @@ public sealed class ScreenshotCaptureGeometryTests
     [InlineData(1.5, 150, 90)]
     public void Overlay_UnderEmulatedScale_ReportsTheDraggedRegionInPhysicalPixels(double scale, int expectedWidth, int expectedHeight)
     {
-        // The production path: ScreenshotSelectionOverlayWindow.CompleteDrag with the window's
-        // DIP → device transform emulated at the given scale. This is what the capture service
-        // receives, so a miswired conversion in the overlay fails here.
+        // The production path: ScreenshotSelectionSession.CompleteDrag with the monitor's own
+        // scale emulated at the given value. This is what the capture service receives, so a
+        // miswired per-monitor conversion in the overlay fails here (#1192).
         var selection = OnStaThread(() =>
         {
-            var overlay = new ScreenshotSelectionOverlayWindow(() => (scale, scale), virtualScreen: null);
-            overlay.CompleteDrag(new Point(40, 24), new Point(140, 84));
-            return overlay.SelectionResult;
+            var monitor = MonitorGeometry.FromLogical(new LogicalRect(0, 0, 1280, 800), scale);
+            var session = new ScreenshotSelectionSession([monitor]);
+            var overlay = new ScreenshotSelectionOverlayWindow(monitor, session);
+            session.CompleteDrag(
+                new ScreenshotSelectionSession.LogicalPoint(40, 24),
+                new ScreenshotSelectionSession.LogicalPoint(140, 84));
+            return session.SelectionResult;
         });
 
         Assert.NotNull(selection);
         Assert.Equal(ScreenshotSelectionStatus.Selected, selection!.Status);
-        var origin = (X: (int)Math.Round((SystemParameters.VirtualScreenLeft + 40) * scale), Y: (int)Math.Round((SystemParameters.VirtualScreenTop + 24) * scale));
-        Assert.Equal(origin.X, selection.Selection!.Value.X);
-        Assert.Equal(origin.Y, selection.Selection.Value.Y);
+        Assert.Equal((int)Math.Round(40 * scale), selection.Selection!.Value.X);
+        Assert.Equal((int)Math.Round(24 * scale), selection.Selection.Value.Y);
         Assert.Equal(expectedWidth, selection.Selection.Value.Width);
         Assert.Equal(expectedHeight, selection.Selection.Value.Height);
     }
@@ -69,9 +72,13 @@ public sealed class ScreenshotCaptureGeometryTests
     {
         var selection = OnStaThread(() =>
         {
-            var overlay = new ScreenshotSelectionOverlayWindow(() => (1.5, 1.5), virtualScreen: null);
-            overlay.CompleteDrag(new Point(10, 10), new Point(13, 13));
-            return overlay.SelectionResult;
+            var monitor = MonitorGeometry.FromLogical(new LogicalRect(0, 0, 1280, 800), 1.5);
+            var session = new ScreenshotSelectionSession([monitor]);
+            var overlay = new ScreenshotSelectionOverlayWindow(monitor, session);
+            session.CompleteDrag(
+                new ScreenshotSelectionSession.LogicalPoint(10, 10),
+                new ScreenshotSelectionSession.LogicalPoint(13, 13));
+            return session.SelectionResult;
         });
 
         Assert.NotEqual(ScreenshotSelectionStatus.Selected, selection?.Status);
@@ -94,44 +101,44 @@ public sealed class ScreenshotCaptureGeometryTests
     [Fact]
     public void OverlaySpansTheFullVirtualScreen_AndARegionAcrossTheBoundaryMapsConsistentlyOnBothSides()
     {
-        // Primary at 100 % on the left, secondary at 150 % to its right (logical bounds in DIPs, as
-        // SystemParameters reports them for a system-DPI-aware process).
-        // The secondary runs at 150 % natively, but a system-DPI-aware process sees every monitor
-        // through the one system scale (Windows virtualizes the rest); native secondary pixels are WIN-041 (#1186).
-        var primary = new MonitorGeometry(new LogicalRect(0, 0, 1920, 1080));
-        var secondary = new MonitorGeometry(new LogicalRect(1920, 0, 1707, 960));
-        const double systemScale = 1.25;
+        // Primary at 100 % on the left, secondary at 150 % to its right — each in its own DPI
+        // space now that the manifest declares PerMonitorV2 (#1192). The physical bounds are
+        // authoritative (what EnumDisplayMonitors reports); the logical bounds are the DIP space
+        // each overlay window measures in.
+        var primary = new MonitorGeometry(new LogicalRect(0, 0, 1920, 1080), new PhysicalRect(0, 0, 1920, 1080), 1.0);
+        var secondary = new MonitorGeometry(new LogicalRect(1920, 0, 1280, 720), new PhysicalRect(1920, 0, 1920, 1080), 1.5);
+        var monitors = new[] { primary, secondary };
 
-        var virtualScreen = ScreenshotCaptureGeometry.VirtualScreen([primary, secondary]);
-        Assert.Equal(new LogicalRect(0, 0, 3627, 1080), virtualScreen);
+        var virtualScreen = ScreenshotCaptureGeometry.VirtualScreen(monitors);
+        Assert.Equal(new LogicalRect(0, 0, 3200, 1080), virtualScreen);
 
-        // A 200 × 100 DIP drag straddling the boundary: 80 DIPs on the primary, 120 on the secondary.
+        // A 200 × 100 DIP drag straddling the boundary: 80 DIPs on the primary, 120 on the
+        // secondary. Each half is mapped by its OWN scale into native pixels at its monitor's
+        // physical origin — the seam lands on the monitors' physical edges.
         var selection = new LogicalRect(1840, 100, 200, 100);
-        var whole = ScreenshotCaptureGeometry.ToPhysical(selection, systemScale, systemScale);
-        var left = ScreenshotCaptureGeometry.PhysicalPartOn(selection, primary, systemScale);
-        var right = ScreenshotCaptureGeometry.PhysicalPartOn(selection, secondary, systemScale);
+        var parts = ScreenshotCaptureGeometry.ToPhysicalPerMonitor(selection, monitors);
+        Assert.Equal(2, parts.Count);
+        Assert.Equal(new PhysicalRect(1840, 100, 80, 100), parts[0].Physical);
+        Assert.Equal(new PhysicalRect(1920, 150, 180, 150), parts[1].Physical);
 
-        Assert.Equal(new PhysicalRect(2300, 125, 250, 125), whole);
-        Assert.Equal(new PhysicalRect(2300, 125, 100, 125), left);
-        Assert.Equal(new PhysicalRect(2400, 125, 150, 125), right);
-        // The two halves tile the whole capture: no gap, no overlap, same scale on both sides.
-        Assert.Equal(whole.X, left.X);
-        Assert.Equal(left.X + left.Width, right.X);
-        Assert.Equal(whole.Width, left.Width + right.Width);
-
-        // The production overlay, given that virtual screen: it spans both monitors, and a drag
-        // across the boundary (canvas coordinates are overlay-relative) reports exactly `whole`.
-        var (bounds, reported) = OnStaThread(() =>
+        // The production overlay: one window per monitor, and a drag across the boundary reports
+        // the pieces' bounding rectangle in physical virtual-screen coordinates.
+        var (firstBounds, secondBounds, reported) = OnStaThread(() =>
         {
-            var overlay = new ScreenshotSelectionOverlayWindow(() => (systemScale, systemScale), virtualScreen);
-            overlay.CompleteDrag(
-                new Point(selection.X - virtualScreen.X, selection.Y - virtualScreen.Y),
-                new Point(selection.X - virtualScreen.X + selection.Width, selection.Y - virtualScreen.Y + selection.Height));
-            return (new LogicalRect(overlay.Left, overlay.Top, overlay.Width, overlay.Height), overlay.SelectionResult.Selection);
+            var session = new ScreenshotSelectionSession(monitors);
+            var first = new ScreenshotSelectionOverlayWindow(primary, session);
+            var second = new ScreenshotSelectionOverlayWindow(secondary, session);
+            session.CompleteDrag(
+                new ScreenshotSelectionSession.LogicalPoint(1840, 100),
+                new ScreenshotSelectionSession.LogicalPoint(2040, 200));
+            return (new LogicalRect(first.Left, first.Top, first.Width, first.Height),
+                    new LogicalRect(second.Left, second.Top, second.Width, second.Height),
+                    session.SelectionResult.Selection);
         });
 
-        Assert.Equal(virtualScreen, bounds);
-        Assert.Equal(new ScreenshotSelection(whole.X, whole.Y, whole.Width, whole.Height), reported);
+        Assert.Equal(new LogicalRect(0, 0, 1920, 1080), firstBounds);
+        Assert.Equal(new LogicalRect(1920, 0, 1280, 720), secondBounds);
+        Assert.Equal(new ScreenshotSelection(1840, 100, 260, 200), reported);
     }
 
     [Fact]
@@ -145,6 +152,60 @@ public sealed class ScreenshotCaptureGeometryTests
 
         Assert.Equal(new LogicalRect(-1280, 0, 3200, 1080), virtualScreen);
         Assert.Equal(new PhysicalRect(-1600, 0, 125, 125), ScreenshotCaptureGeometry.ToPhysical(new LogicalRect(-1280, 0, 100, 100), 1.25, 1.25));
+    }
+
+    [Fact]
+    public void OverlayWindows_CoverEachMonitorInItsOwnDpiSpace()
+    {
+        var windows = OnStaThread(() =>
+        {
+            var primary = new MonitorGeometry(new LogicalRect(0, 0, 1920, 1080), new PhysicalRect(0, 0, 1920, 1080), 1.0);
+            var secondary = new MonitorGeometry(new LogicalRect(1920, 0, 1280, 720), new PhysicalRect(1920, 0, 1920, 1080), 1.5);
+            var session = new ScreenshotSelectionSession([primary, secondary]);
+            var first = new ScreenshotSelectionOverlayWindow(primary, session);
+            var second = new ScreenshotSelectionOverlayWindow(secondary, session);
+            return new[]
+            {
+                (Bounds: new LogicalRect(first.Left, first.Top, first.Width, first.Height), first.Monitor.Scale),
+                (Bounds: new LogicalRect(second.Left, second.Top, second.Width, second.Height), second.Monitor.Scale),
+            };
+        });
+
+        Assert.Equal(new LogicalRect(0, 0, 1920, 1080), windows[0].Bounds);
+        Assert.Equal(1.0, windows[0].Scale);
+        Assert.Equal(new LogicalRect(1920, 0, 1280, 720), windows[1].Bounds);
+        Assert.Equal(1.5, windows[1].Scale);
+    }
+
+    [Fact]
+    public void MonitorLogicalBounds_TileTheSharedSpace()
+    {
+        // The shared logical frame keeps origins in the virtual screen's own coordinates and
+        // converts only sizes to each monitor's DIPs. The monitors must tile it exactly, or a
+        // drag clips to two monitors at once and the capture gains phantom pieces (#1192).
+        var primaryPhysical = new PhysicalRect(0, 0, 1920, 1080);
+        var secondaryPhysical = new PhysicalRect(1920, 0, 1920, 1080);
+
+        var first = ScreenMonitorGeometry.LogicalBoundsFor(primaryPhysical, 1.0);
+        var second = ScreenMonitorGeometry.LogicalBoundsFor(secondaryPhysical, 1.5);
+
+        Assert.Equal(new LogicalRect(0, 0, 1920, 1080), first);
+        Assert.Equal(new LogicalRect(1920, 0, 1280, 720), second);
+        // Exactly adjacent: no overlap and no gap.
+        Assert.Equal(first.X + first.Width, second.X);
+
+        // A drag entirely on the scaled monitor clips to that monitor alone, and lands in its
+        // native pixels at its physical origin.
+        var parts = ScreenshotCaptureGeometry.ToPhysicalPerMonitor(
+            new LogicalRect(2000, 100, 200, 100),
+            new[]
+            {
+                new MonitorGeometry(first, primaryPhysical, 1.0),
+                new MonitorGeometry(second, secondaryPhysical, 1.5),
+            });
+
+        var part = Assert.Single(parts);
+        Assert.Equal(new PhysicalRect(2040, 150, 300, 150), part.Physical);
     }
 
     [Fact]
