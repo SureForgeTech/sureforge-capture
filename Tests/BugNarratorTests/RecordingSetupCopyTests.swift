@@ -1,55 +1,60 @@
 import XCTest
 @testable import BugNarrator
 
-/// #910: the setup copy on the menu bar and the empty session library both told
-/// the user they could start recording before finishing setup, while
-/// `AppState.needsAPIKeySetup` disabled the control and `startSession` rejected
-/// the attempt. These tests pin the copy to what the gate actually allows.
+/// #910, #1401: the setup copy on the menu bar and the empty session library
+/// must describe what the app actually does. It used to claim setup was a
+/// prerequisite for recording while the gate enforced that; recording now
+/// proceeds and transcription waits (a stop without a usable provider
+/// preserves the session as a retryable pending transcription), so these tests
+/// pin the copy to the deferred arrangement — and forbid the old
+/// prerequisite wording from creeping back.
 final class RecordingSetupCopyTests: XCTestCase {
     private let keyRequiringProviders: [AIProvider] = AIProvider.allCases.filter(\.requiresAPIKey)
     private let keylessProviders: [AIProvider] = AIProvider.allCases.filter { !$0.requiresAPIKey }
 
-    func testNoSurfaceClaimsRecordingWorksBeforeSetup() {
-        // The exact phrasings that shipped the contradiction, plus the general
-        // shape of the promise, so a reworded regression is still caught.
-        let forbidden = [
-            "You can start recording without",
-            "You can record without",
-            "Recording can start now",
-            "can start recording"
-        ]
-
-        for provider in AIProvider.allCases {
-            let copy = [
-                RecordingSetupCopy.menuBannerDescription(for: provider),
-                RecordingSetupCopy.emptyLibraryDescription(for: provider)
-            ]
-
-            for text in copy {
-                for phrase in forbidden {
-                    XCTAssertFalse(
-                        text.localizedCaseInsensitiveContains(phrase),
-                        "\(provider.displayName) copy invites recording the gate refuses: \"\(text)\""
-                    )
-                }
-            }
-        }
-    }
-
-    func testEverySurfaceNamesThePrerequisiteBeforeRecording() {
+    func testEverySurfaceSaysRecordingWorksAndTranscriptionWaits() {
         for provider in AIProvider.allCases {
             for text in [
                 RecordingSetupCopy.menuBannerDescription(for: provider),
                 RecordingSetupCopy.emptyLibraryDescription(for: provider)
             ] {
                 XCTAssertTrue(
-                    text.localizedCaseInsensitiveContains("before recording"),
-                    "\(provider.displayName) copy should state the prerequisite comes first: \"\(text)\""
+                    text.localizedCaseInsensitiveContains("record"),
+                    "\(provider.displayName) copy should make clear recording is available: \"\(text)\""
+                )
+                XCTAssertTrue(
+                    text.localizedCaseInsensitiveContains("transcrib"),
+                    "\(provider.displayName) copy should say what waits for setup: \"\(text)\""
                 )
                 XCTAssertTrue(
                     text.contains(provider.displayName),
                     "Copy should name the provider it is talking about: \"\(text)\""
                 )
+            }
+        }
+    }
+
+    func testNoSurfaceMakesSetupAPrerequisiteForRecording() {
+        // The phrasings that shipped the old contradiction, plus the general
+        // shape of it, so a reworded regression is still caught.
+        let forbidden = [
+            "before recording",
+            "Finish setup before",
+            "cannot be transcribed into the library without",
+            "requires your own API key",
+        ]
+
+        for provider in AIProvider.allCases {
+            for text in [
+                RecordingSetupCopy.menuBannerDescription(for: provider),
+                RecordingSetupCopy.emptyLibraryDescription(for: provider)
+            ] {
+                for phrase in forbidden {
+                    XCTAssertFalse(
+                        text.localizedCaseInsensitiveContains(phrase),
+                        "\(provider.displayName) copy makes setup a prerequisite for recording again: \"\(text)\""
+                    )
+                }
             }
         }
     }

@@ -118,13 +118,18 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.exportHistory, [receipt])
     }
 
-    func testStartSessionWithoutAPIKeyBlocksRecordingAndOpensSettings() async {
+    /// #1401: a provider is needed to transcribe, not to record. A keyed
+    /// provider with no key records anyway, and the stop preserves the session
+    /// as a retryable pending transcription instead of losing it.
+    func testStartSessionWithoutAPIKeyRecordsAndDefersTranscription() async throws {
         let harness = AppStateHarness(apiKey: "")
         defer { harness.cleanup() }
 
         // Pinned: this test verifies the KEYED-provider path, so it must not
         // depend on whatever the global default happens to be (#1026).
         harness.settingsStore.aiProvider = .openAI
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "no-key-record-and-defer")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
 
         var didOpenSettings = false
         harness.appState.showSettingsWindow = {
@@ -133,22 +138,31 @@ final class AppStateTests: XCTestCase {
 
         await harness.appState.startSession()
 
-        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertEqual(harness.audioRecorder.startCallCount, 1, "recording must not wait for a provider")
+        XCTAssertFalse(didOpenSettings, "the start must not bounce the user to Settings")
+
+        await harness.appState.stopSession()
+
         XCTAssertEqual(
-            harness.appState.status.detail,
-            "SureForge Capture requires your own OpenAI API key for transcription and issue extraction. Add it in Settings, then retry transcription."
+            harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason,
+            .missingAPIKey,
+            "the recording is preserved until the key arrives"
         )
-        XCTAssertEqual(harness.appState.currentError, .missingAPIKey)
-        XCTAssertEqual(harness.audioRecorder.startCallCount, 0)
-        XCTAssertTrue(didOpenSettings)
     }
 
-    func testStartSessionWithProviderCompatibilityIssueBlocksRecordingAndOpensSettings() async {
+    /// #1401: a provider in an incompatible state blocks transcription, never
+    /// the recording — and the refusal to transcribe happens at the stop (and
+    /// retry) boundary, before any network work, so the plaintext-endpoint
+    /// protection is untouched.
+    func testStartSessionWithProviderCompatibilityIssueRecordsAndDefersTranscription() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
 
         harness.settingsStore.aiProvider = .localCompatible
         harness.settingsStore.preferredModel = "whisper-1"
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "compat-issue-record-and-defer")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
         var didOpenSettings = false
         harness.appState.showSettingsWindow = {
             didOpenSettings = true
@@ -156,13 +170,17 @@ final class AppStateTests: XCTestCase {
 
         await harness.appState.startSession()
 
-        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertEqual(harness.audioRecorder.startCallCount, 1, "recording must not wait for a provider")
+        XCTAssertFalse(didOpenSettings, "the start must not bounce the user to Settings")
+
+        await harness.appState.stopSession()
+
         XCTAssertEqual(
-            harness.appState.status.detail,
-            "Choose a local transcription model instead of whisper-1 for the Local-Compatible provider."
+            harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason,
+            .providerSetup,
+            "the recording is preserved until the provider setup is fixed"
         )
-        XCTAssertEqual(harness.audioRecorder.startCallCount, 0)
-        XCTAssertTrue(didOpenSettings)
     }
 
     func testAppStateRegistersDistinctRecordingHotkeys() {

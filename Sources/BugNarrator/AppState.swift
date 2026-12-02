@@ -399,19 +399,11 @@ final class AppState: ObservableObject {
         guard !recordingSessionController.terminationPending, transcriptionRecovery.retryingSessionID == nil else { return }
         recordingLogger.info(.sessionStartRequested, "A feedback session start was requested.")
 
-        if let compatibilityIssue = settingsStore.aiProviderCompatibilityIssue {
-            let appError = AppError.transcriptionFailure(compatibilityIssue)
-            errorPresenter.setStatus(.error(compatibilityIssue), error: appError)
-            showSettingsWindow?()
-            return
-        }
-
-        guard settingsStore.hasUsableAIProviderCredential else {
-            let appError = AppError.missingAPIKey
-            errorPresenter.setStatus(.error(appError.userMessage(for: settingsStore.aiProvider)), error: appError)
-            showSettingsWindow?()
-            return
-        }
+        // A provider is needed to transcribe, not to record (#1401). The stop
+        // path preserves a recording that cannot be transcribed as a retryable
+        // pending transcription (`preserveRetryableSession`), and the retry
+        // path refuses the network work until the provider is usable, so the
+        // start never needed to refuse the recording.
 
         if settingsStore.shouldShowSystemAudioExplainer(
             for: settingsStore.recordingAudioSource,
