@@ -146,7 +146,7 @@ struct SettingsView: View {
                         Text("Local transcription is selected.")
                             .font(.headline)
 
-                        Text("SureForge Capture will transcribe recordings on this Mac using Parakeet. No API key, no cloud upload, no cost. Install and start the local server below before recording.")
+                        Text("SureForge Capture will transcribe recordings on this Mac using Parakeet. No API key, no cloud upload, no cost. Install and start the local server below — recordings wait for transcription until it is running.")
                             .foregroundStyle(.secondary)
 
                         Text("Use the download controls below to install, start, or remove the local server.")
