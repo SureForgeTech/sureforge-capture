@@ -132,4 +132,258 @@ final class ReleaseUpdateCheckTests: XCTestCase {
             return XCTFail("Expected undetermined, got \(outcome)")
         }
     }
+
+    // MARK: - Release selection (#1265)
+
+    private func asset(
+        _ name: String,
+        size: Int64 = 200_000_000,
+        state: String = "uploaded",
+        url: String? = nil
+    ) -> GitHubAssetPayload {
+        GitHubAssetPayload(
+            name: name,
+            size: size,
+            state: state,
+            browserDownloadURL: url
+                ?? "https://github.com/SureForgeTech/sureforge-capture/releases/download/v1.1.2/\(name)"
+        )
+    }
+
+    private func payload(
+        tag: String,
+        assets: [GitHubAssetPayload],
+        draft: Bool = false,
+        prerelease: Bool = false
+    ) -> GitHubReleasePayload {
+        GitHubReleasePayload(
+            tagName: tag,
+            htmlURL: "https://github.com/SureForgeTech/sureforge-capture/releases/tag/\(tag)",
+            draft: draft,
+            prerelease: prerelease,
+            assets: assets
+        )
+    }
+
+    /// #1265: the app's own macOS package is what makes a release an app
+    /// release. The repository publishes transcription-server and
+    /// Windows-tester releases; a tester release tagged v1.2.0 must not be
+    /// offered to macOS users as an app update, and a release whose only
+    /// packages are transcription ones must not end the search.
+    func testTheAppPackageIsWhatMakesAReleaseAnAppRelease() {
+        let feed = [
+            payload(tag: "transcription-windows-v1.0.0", assets: [
+                asset("bugnarrator-transcription-windows-amd64.zip"),
+                asset("bugnarrator-transcription-windows-amd64.zip.sha256", size: 300),
+            ]),
+            payload(tag: "windows-tester-v0.1.0", assets: [
+                asset("BugNarrator-windows-tester-win-x64.zip"),
+            ]),
+            payload(tag: "v1.2.0", assets: [
+                asset("BugNarrator-windows-win-x64.zip"),
+                asset("BugNarrator-windows-win-arm64.zip"),
+            ]),
+            payload(tag: "v1.1.2", assets: [
+                asset("BugNarrator-v1.1.2-macOS.dmg"),
+                asset("BugNarrator-v1.1.2-macOS.dmg.sha256", size: 320),
+            ]),
+        ]
+
+        XCTAssertEqual(
+            GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag,
+            "v1.1.2",
+            "the release carrying the macOS package is the app release, whatever else the newer tags claim"
+        )
+    }
+
+    func testDraftAndPrereleaseAppReleasesDoNotQualify() {
+        let feed = [
+            payload(tag: "v1.3.0", assets: [asset("BugNarrator-v1.3.0-macOS.dmg")], draft: true),
+            payload(tag: "v1.2.0", assets: [asset("BugNarrator-v1.2.0-macOS.dmg")], prerelease: true),
+            payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")]),
+        ]
+
+        XCTAssertEqual(GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag, "v1.1.2")
+    }
+
+    func testTheStablePackageAliasQualifiesAReleaseToo() {
+        let feed = [
+            payload(tag: "v1.1.2", assets: [asset("BugNarrator-macOS.dmg")]),
+        ]
+
+        XCTAssertEqual(GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag, "v1.1.2")
+    }
+
+    func testSidecarFilesAloneDoNotQualifyARelease() {
+        let feed = [
+            payload(tag: "v1.1.2", assets: [
+                asset("BugNarrator-v1.1.2-macOS.dmg.sha256", size: 320),
+                asset("BugNarrator-v1.1.2-macOS.dmg.provenance.txt", size: 512),
+            ]),
+        ]
+
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: feed))
+    }
+
+    func testPackageSizeCapsAreEnforced() {
+        let empty = [payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg", size: 0)])]
+        let huge = [payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg", size: 1_000_000_000)])]
+
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: empty))
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: huge))
+    }
+
+    func testAnUntrustedAssetLinkDisqualifiesTheRelease() {
+        let feed = [
+            payload(tag: "v1.1.2", assets: [
+                asset(
+                    "BugNarrator-v1.1.2-macOS.dmg",
+                    url: "https://evil.example/downloads/BugNarrator-v1.1.2-macOS.dmg"
+                ),
+            ]),
+        ]
+
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: feed))
+    }
+
+    func testAnUnfinishedUploadDoesNotQualify() {
+        let feed = [
+            payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg", state: "starter")]),
+        ]
+
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: feed))
+    }
+
+    func testTheHighestAppVersionWinsRegardlessOfListOrder() {
+        let feed = [
+            payload(tag: "v1.1.1", assets: [asset("BugNarrator-v1.1.1-macOS.dmg")]),
+            payload(tag: "v1.10.0", assets: [asset("BugNarrator-v1.10.0-macOS.dmg")]),
+            payload(tag: "v1.9.0", assets: [asset("BugNarrator-v1.9.0-macOS.dmg")]),
+        ]
+
+        XCTAssertEqual(GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag, "v1.10.0")
+    }
+
+    func testAQualifyingReleaseWithAnUnreadableTagIsReportedNotHidden() {
+        let feed = [
+            payload(tag: "mystery-build", assets: [asset("BugNarrator-macOS.dmg")]),
+        ]
+
+        XCTAssertEqual(
+            GitHubLatestReleaseFeed.selectAppRelease(from: feed)?.tag,
+            "mystery-build",
+            "the checker turns the unreadable tag into 'could not check', not into silence"
+        )
+    }
+
+    func testNoAppPackageYieldsNothing() {
+        let feed = [
+            payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")]),
+        ]
+
+        XCTAssertNil(GitHubLatestReleaseFeed.selectAppRelease(from: feed))
+    }
+
+    // MARK: - The bounded release search (#1265)
+
+    private final class ReleaseFeedStubProtocol: URLProtocol {
+        static var pages: [Int: Data] = [:]
+        static var statusCode = 200
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?
+                .first(where: { $0.name == "page" })?
+                .value
+                .flatMap(Int.init) ?? 1
+            let body = Self.pages[page] ?? Data("[]".utf8)
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: Self.statusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": "\(body.count)"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if (200...299).contains(Self.statusCode) {
+                client?.urlProtocol(self, didLoad: body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        }
+
+        override func stopLoading() {}
+    }
+
+    private func stubbedFeed(pageSize: Int, maxPages: Int) throws -> GitHubLatestReleaseFeed {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ReleaseFeedStubProtocol.self]
+        return GitHubLatestReleaseFeed(
+            session: URLSession(configuration: configuration),
+            pageSize: pageSize,
+            maxPages: maxPages,
+            searchDeadline: 10
+        )
+    }
+
+    private func pageJSON(_ releases: [GitHubReleasePayload]) throws -> Data {
+        try JSONEncoder().encode(releases)
+    }
+
+    func testTheSearchPagesPastFullPagesOfUnrelatedReleases() async throws {
+        ReleaseFeedStubProtocol.statusCode = 200
+        ReleaseFeedStubProtocol.pages = [
+            1: try pageJSON([
+                payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")]),
+                payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")]),
+            ]),
+            2: try pageJSON([
+                payload(tag: "v1.1.2", assets: [asset("BugNarrator-v1.1.2-macOS.dmg")]),
+            ]),
+        ]
+
+        let release = try await stubbedFeed(pageSize: 2, maxPages: 2).latestRelease()
+        XCTAssertEqual(release.tag, "v1.1.2")
+    }
+
+    func testACompletedSearchWithNoAppPackageIsUndeterminedNotUpToDate() async throws {
+        ReleaseFeedStubProtocol.statusCode = 200
+        ReleaseFeedStubProtocol.pages = [
+            1: try pageJSON([
+                payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")]),
+            ]),
+        ]
+
+        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 2, maxPages: 2))
+            .check(currentVersion: "1.1.2")
+        guard case .undetermined = outcome else {
+            return XCTFail("Expected undetermined, got \(outcome)")
+        }
+    }
+
+    func testASearchThatReachesItsPageLimitIsUndeterminedNotUpToDate() async throws {
+        ReleaseFeedStubProtocol.statusCode = 200
+        ReleaseFeedStubProtocol.pages = [
+            1: try pageJSON([payload(tag: "windows-tester-v0.1.0", assets: [asset("BugNarrator-windows-tester-win-x64.zip")])]),
+            2: try pageJSON([payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")])]),
+        ]
+
+        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 1, maxPages: 2))
+            .check(currentVersion: "1.1.2")
+        guard case .undetermined = outcome else {
+            return XCTFail("Expected undetermined, got \(outcome)")
+        }
+    }
+
+    func testAFeedFailureIsUndeterminedNotUpToDate() async throws {
+        ReleaseFeedStubProtocol.statusCode = 500
+        ReleaseFeedStubProtocol.pages = [:]
+
+        let outcome = await ReleaseUpdateChecker(feed: try stubbedFeed(pageSize: 2, maxPages: 2))
+            .check(currentVersion: "1.1.2")
+        guard case .undetermined = outcome else {
+            return XCTFail("Expected undetermined, got \(outcome)")
+        }
+    }
 }

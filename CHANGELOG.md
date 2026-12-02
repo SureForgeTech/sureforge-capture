@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] "Check for Updates" on macOS now searches the published releases for this app's own macOS package instead of trusting `releases/latest`, which answered "could not check" whenever the repository published a transcription-server or Windows-tester release — including for security fixes — and would have offered a v-tagged tester release to every macOS user as an app update. The search skips drafts and prereleases, qualifies a release by an uploaded `BugNarrator-*-macOS.dmg` of a sane size behind a trusted download link, selects the highest version in the same bounded search the Windows port uses, and answers "could not check", never "up to date", when the package is missing or the search is incomplete (#1265).
+
 - [FIX] The version gate's depth-marker check keeps its pattern in a variable, so an unpatched bash 3.2 cannot abort the gate at the check's syntax before the marker is read, and the watchdog pin turns termination signals into exits and sweeps its storm three times with SIGKILL, so its cleanup stops what it started even when a fork slips past one snapshot. These close the two follow-ups the independent reviews of the gate's hardening recorded (#1383).
 - [INTERNAL] The dead tab model is gone from the review workspace: `ReviewWorkspaceTab`, `ReviewWorkspace.availableTabs` and `ReviewWorkspace.clampedTab` had no production caller — the model existed only in its own code and in the tests that covered it, which made it look exercised while it could be changed without anyone noticing. The tests that only covered it are removed with it; the live timeline, summary-group and selected-issue helpers keep their tests (#1277).
 

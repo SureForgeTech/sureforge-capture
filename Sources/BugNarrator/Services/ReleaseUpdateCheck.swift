@@ -99,16 +99,116 @@ protocol LatestReleaseFeeding: Sendable {
     func latestRelease() async throws -> LatestRelease
 }
 
-/// Reads the repository's public `releases/latest`. Unauthenticated and
-/// header-free on purpose: no token, no install id, nothing that identifies
-/// who asked.
+struct GitHubReleasePayload: Codable, Equatable {
+    let tagName: String
+    let htmlURL: String
+    let draft: Bool
+    let prerelease: Bool
+    let assets: [GitHubAssetPayload]
+
+    enum CodingKeys: String, CodingKey {
+        case tagName = "tag_name"
+        case htmlURL = "html_url"
+        case draft
+        case prerelease
+        case assets
+    }
+}
+
+struct GitHubAssetPayload: Codable, Equatable {
+    let name: String
+    let size: Int64
+    let state: String
+    let browserDownloadURL: String
+
+    enum CodingKeys: String, CodingKey {
+        case name
+        case size
+        case state
+        case browserDownloadURL = "browser_download_url"
+    }
+
+    var downloadURL: URL? { URL(string: browserDownloadURL) }
+}
+
+/// Reads the repository's published releases and finds the newest app package
+/// among them. Unauthenticated and header-free on purpose: no token, no
+/// install id, nothing that identifies who asked.
+///
+/// `releases/latest` used to answer this, and it was wrong twice over: the
+/// repository publishes transcription-server and Windows-tester releases
+/// whose tags do not parse as versions, so the check answered "could not
+/// check for updates" instead of offering a security fix; and a tester
+/// release tagged `v1.2.0` would have been offered to every macOS user as an
+/// app update (#1265). A release now qualifies by carrying this app's own
+/// macOS package — the same shape as the Windows port's checker (#1257) and
+/// the transcription-server discovery: no drafts, no prereleases, an uploaded
+/// package asset of a sane size behind a trusted link, and a tag that is a
+/// version. The highest version across the bounded search is selected, and
+/// an incomplete search answers "could not check", never "up to date".
 struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
+    static let pageSize = 30
+    static let maxPages = 20
+    static let searchDeadline: TimeInterval = 10
+
+    /// The app's macOS package: the stable alias and the versioned build both
+    /// start with `BugNarrator-` and end in `-macOS.dmg`. The checksum and
+    /// provenance sidecars end elsewhere, and the transcription-server
+    /// packages spell the name in lowercase.
+    static func isAppPackageAssetName(_ name: String) -> Bool {
+        name.hasPrefix("BugNarrator-") && name.hasSuffix("-macOS.dmg")
+    }
+
+    /// A release qualifies only if it is published, carries an uploaded app
+    /// package of a sane size behind a trusted download link, and its release
+    /// page passes the link policy. The trust list for asset URLs is the one
+    /// the transcription-server discovery already enforces, so both download
+    /// paths agree on what this repository's release assets look like.
+    static func qualifiesAsAppRelease(_ payload: GitHubReleasePayload) -> Bool {
+        guard !payload.draft, !payload.prerelease else { return false }
+        guard payload.assets.contains(where: {
+            isAppPackageAssetName($0.name) &&
+                $0.state == "uploaded" &&
+                $0.size > 0 && $0.size < 1_000_000_000 &&
+                ($0.downloadURL).map(LocalTranscriptionManager.trustedAssetURL) == true
+        }) else { return false }
+        return ExternalWebLinkPolicy.allowedURL(URL(string: payload.htmlURL)) != nil
+    }
+
+    /// The highest version among the qualifying releases. A qualifying
+    /// release whose tag does not parse as a version is only chosen when no
+    /// parseable one exists, so the checker reports the unreadable tag
+    /// instead of hiding an app release.
+    static func selectAppRelease(from payloads: [GitHubReleasePayload]) -> LatestRelease? {
+        var best: (payload: GitHubReleasePayload, version: ReleaseVersion)?
+        var unparseable: GitHubReleasePayload?
+        for payload in payloads where qualifiesAsAppRelease(payload) {
+            if let version = ReleaseVersion(payload.tagName) {
+                if let current = best, current.version >= version { continue }
+                best = (payload, version)
+            } else if unparseable == nil {
+                unparseable = payload
+            }
+        }
+        guard let chosen = best?.payload ?? unparseable,
+              let releaseURL = ExternalWebLinkPolicy.allowedURL(URL(string: chosen.htmlURL)) else {
+            return nil
+        }
+        return LatestRelease(tag: chosen.tagName, releaseURL: releaseURL)
+    }
+
     private let endpoint: URL
     private let session: URLSession
+    private let pageSize: Int
+    private let maxPages: Int
+    private let searchDeadline: TimeInterval
 
     init(
-        endpoint: URL = URL(string: "https://api.github.com/repos/SureForgeTech/sureforge-capture/releases/latest")!,
-        session: URLSession? = nil
+        endpoint: URL = URL(string: "https://api.github.com/repos/SureForgeTech/sureforge-capture/releases")!,
+        session: URLSession? = nil,
+        pageSize: Int = GitHubLatestReleaseFeed.pageSize,
+        maxPages: Int = GitHubLatestReleaseFeed.maxPages,
+        searchDeadline: TimeInterval = GitHubLatestReleaseFeed.searchDeadline
     ) {
         self.endpoint = endpoint
         if let session {
@@ -118,11 +218,44 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
             configuration.timeoutIntervalForRequest = 10
             self.session = URLSession(configuration: configuration)
         }
+        self.pageSize = pageSize
+        self.maxPages = maxPages
+        self.searchDeadline = searchDeadline
     }
 
     func latestRelease() async throws -> LatestRelease {
-        var request = URLRequest(url: endpoint)
+        let deadline = Date().addingTimeInterval(searchDeadline)
+        var seen: [GitHubReleasePayload] = []
+        for page in 1...maxPages {
+            guard Date() < deadline else {
+                // Bound the whole search, not just each request: never answer
+                // "up to date" from a search that did not finish.
+                throw AppError.networkFailure
+                    .asUpdateCheckFailure("the releases feed search reached its time limit")
+            }
+            let batch = try await releasesPage(page: page)
+            seen.append(contentsOf: batch)
+            if batch.count < pageSize {
+                guard let release = Self.selectAppRelease(from: seen) else {
+                    throw AppError.networkFailure
+                        .asUpdateCheckFailure("the releases feed has no SureForge Capture macOS package")
+                }
+                return release
+            }
+        }
+        throw AppError.networkFailure
+            .asUpdateCheckFailure("the releases feed search reached its page limit")
+    }
+
+    private func releasesPage(page: Int) async throws -> [GitHubReleasePayload] {
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
+        components.queryItems = [
+            URLQueryItem(name: "per_page", value: String(pageSize)),
+            URLQueryItem(name: "page", value: String(page)),
+        ]
+        var request = URLRequest(url: components.url!)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("BugNarrator", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await BoundedHTTPResponseReader.data(for: request, using: session)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
@@ -131,22 +264,7 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
                 .asUpdateCheckFailure("the releases feed answered \(code)")
         }
 
-        let payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
-        guard let releaseURL = ExternalWebLinkPolicy.allowedURL(URL(string: payload.htmlURL)) else {
-            throw AppError.networkFailure.asUpdateCheckFailure("the releases feed returned an unusable link")
-        }
-
-        return LatestRelease(tag: payload.tagName, releaseURL: releaseURL)
-    }
-}
-
-private struct GitHubReleasePayload: Decodable {
-    let tagName: String
-    let htmlURL: String
-
-    enum CodingKeys: String, CodingKey {
-        case tagName = "tag_name"
-        case htmlURL = "html_url"
+        return try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
     }
 }
 
