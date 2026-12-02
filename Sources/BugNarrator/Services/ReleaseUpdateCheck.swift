@@ -166,9 +166,6 @@ struct GitHubLatestReleaseFeed: LatestReleaseFeeding {
     /// page passes the link policy. The trust list for asset URLs is the one
     /// the transcription-server discovery already enforces, so both download
     /// paths agree on what this repository's release assets look like.
-    /// The uploaded app package of a sane size behind a trusted download
-    /// link — the transcription discovery's trust list, so both download
-    /// paths agree on what this repository's release assets look like.
     static func isAppPackageAsset(_ asset: GitHubAssetPayload) -> Bool {
         guard isAppPackageAssetName(asset.name),
               asset.state == "uploaded",

@@ -316,9 +316,15 @@ final class ReleaseUpdateCheckTests: XCTestCase {
         XCTAssertEqual(release.tag, "v1.1.2")
     }
 
-    func testACompletedSearchWithNoAppPackageIsUndeterminedNotUpToDate() async {
+    func testACompletedSearchWithNoAppPackageIsUndeterminedNotUpToDate() async throws {
+        // The last page is short but full of non-qualifying releases: the
+        // search completes having SEEN releases, and still must not invent
+        // an app release out of them.
+        let pageOne = try pageJSON([
+            payload(tag: "transcription-windows-v1.0.0", assets: [asset("bugnarrator-transcription-windows-amd64.zip")]),
+        ])
         ReleaseFeedStubProtocol.statusCode = 200
-        ReleaseFeedStubProtocol.pages = [:]
+        ReleaseFeedStubProtocol.pages = [1: pageOne]
 
         let feed = stubbedFeed(pageSize: 2, maxPages: 2)
         let outcome = await ReleaseUpdateChecker(feed: feed).check(currentVersion: "1.1.2")
