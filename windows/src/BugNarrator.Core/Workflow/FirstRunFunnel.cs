@@ -77,8 +77,8 @@ public static class FirstRunFunnel
 
     /// <summary>
     /// Steps that still block transcription if left undone — what a skip warning should name, rather
-    /// than warning about every incomplete step. The provider gates transcription, never the
-    /// recording itself (#1270).
+    /// than warning about every incomplete step. The provider gates transcription (#1270); what
+    /// gates the recording start is recorded in the parity matrix's first-run row.
     /// </summary>
     public static IReadOnlyList<OnboardingStep> TranscriptionBlockingIncompleteSteps(OnboardingSnapshot snapshot) =>
         Steps.Where(step => BlocksTranscription(step) && !IsComplete(step, snapshot)).ToList();
