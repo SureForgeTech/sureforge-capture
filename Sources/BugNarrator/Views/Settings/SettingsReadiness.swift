@@ -39,7 +39,18 @@ enum SettingsReadiness {
 
     static func openAIReadiness(_ settingsStore: SettingsStore) -> SettingsReadinessStatus {
         if !settingsStore.aiProvider.requiresAPIKey {
-            return settingsStore.aiProviderConfigurationIsReady ? .ready : .needsSetup
+            guard settingsStore.aiProviderCompatibilityIssue == nil else { return .needsSetup }
+            // The bundled server's warm-up is not setup work: while its probe
+            // is still pending the row says so instead of claiming something
+            // is missing (#1402).
+            switch settingsStore.currentLocalProviderReachability() {
+            case .reachable:
+                return .ready
+            case .unknown:
+                return .starting
+            case .unreachable:
+                return .needsSetup
+            }
         }
 
         return credentialStatus(

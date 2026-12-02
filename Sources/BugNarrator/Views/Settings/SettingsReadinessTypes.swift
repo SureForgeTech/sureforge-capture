@@ -5,6 +5,7 @@ enum SettingsReadinessStatus {
     case needsSetup
     case pendingSave
     case locked
+    case starting
 
     var title: String {
         switch self {
@@ -16,6 +17,8 @@ enum SettingsReadinessStatus {
             return "Pending save"
         case .locked:
             return "Locked"
+        case .starting:
+            return "Starting…"
         }
     }
 
@@ -29,6 +32,8 @@ enum SettingsReadinessStatus {
             return "clock.fill"
         case .locked:
             return "lock.fill"
+        case .starting:
+            return "arrow.triangle.2.circlepath"
         }
     }
 
@@ -42,6 +47,8 @@ enum SettingsReadinessStatus {
             return .blue
         case .locked:
             return .red
+        case .starting:
+            return .secondary
         }
     }
 }

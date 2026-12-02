@@ -99,6 +99,34 @@ final class SettingsReadinessTests: XCTestCase {
         XCTAssertEqual(SettingsReadiness.openAIReadiness(store), .needsSetup)
     }
 
+    /// #1402: the bundled server's warm-up is not setup work. While its
+    /// reachability probe is still pending, the row must say "Starting…"
+    /// rather than claim something is missing.
+    func testLocalProviderIsStartingWhileTheServerProbeIsPending() {
+        let (store, cleanup) = makeStoreWithoutProbe()
+        defer { cleanup() }
+        store.aiProvider = .parakeetLocal
+
+        XCTAssertEqual(
+            SettingsReadiness.openAIReadiness(store),
+            .starting,
+            "a warming-up local server must never read as 'Needs setup'"
+        )
+    }
+
+    /// A keyless provider with a real compatibility issue is setup work even
+    /// while the server warms up.
+    func testLocalProviderCompatibilityIssueIsNeedsSetupEvenWhileStarting() {
+        let (store, cleanup) = makeStoreWithoutProbe()
+        defer { cleanup() }
+        store.aiProvider = .parakeetLocal
+        // Parakeet is transcription-only: automatic issue extraction on a
+        // provider that cannot extract is a real compatibility issue.
+        store.autoExtractIssues = true
+
+        XCTAssertEqual(SettingsReadiness.openAIReadiness(store), .needsSetup)
+    }
+
     func testLocalProviderIgnoresAStrayAPIKey() {
         // A leftover key from a previous keyed provider must not make an
         // unreachable local server look ready.
@@ -260,6 +288,20 @@ final class SettingsReadinessTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// A store with no reachability probe and no first answer yet: the
+    /// reachability reads `.unknown`, the warming-up state.
+    private func makeStoreWithoutProbe() -> (SettingsStore, () -> Void) {
+        let suiteName = "BugNarrator-SettingsReadinessTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let store = makeIsolatedSettingsStore(
+            defaults: defaults,
+            keychainService: MockKeychainService(),
+            localProviderReachabilityProbe: nil
+        )
+        return (store, { defaults.removePersistentDomain(forName: suiteName) })
+    }
 
     private func makeStore(
         reachable: Bool,
