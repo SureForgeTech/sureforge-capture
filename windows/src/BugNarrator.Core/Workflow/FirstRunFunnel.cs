@@ -3,7 +3,9 @@ namespace BugNarrator.Core.Workflow;
 /// <summary>
 /// The steps a first-run user is walked through, in presentation order. Mirrors the macOS
 /// OnboardingStep enum (Utilities/OnboardingFlow.swift): the provider step comes first because it is
-/// the only one that gates recording; microphone and hotkeys improve the experience but never block it.
+/// the only one that gates transcription; microphone and hotkeys improve the experience and do not
+/// block transcription — the microphone still gates the recording start itself, on both ports
+/// (#1270, recorded in the parity matrix).
 /// </summary>
 public enum OnboardingStep
 {

@@ -3,9 +3,10 @@ import Foundation
 /// The steps a first-run user is walked through (#357).
 ///
 /// Order is the order they are presented in, and it is deliberate: the provider
-/// step comes first because it is the only one that actually gates recording
+/// step comes first because it is the only one that gates transcription
 /// (`AppState.needsAPIKeySetup`). Microphone and hotkeys improve the experience
-/// but never block it.
+/// and do not block transcription — the microphone still gates the recording
+/// start itself, on both ports (#1270, recorded in the parity matrix).
 enum OnboardingStep: String, CaseIterable, Identifiable, Sendable {
     case provider
     case microphone
