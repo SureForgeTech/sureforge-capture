@@ -190,9 +190,9 @@ struct RecordingControlPanelView: View {
         if appState.status.phase != .recording && appState.needsAPIKeySetup {
             let provider = appState.settingsStore.aiProvider
             if provider.requiresAPIKey {
-                return "Recording source: \(source). Add and validate your \(provider.displayName) API key before recording so the session can be transcribed."
+                return "Recording source: \(source). Record now — the session waits for transcription until you add and validate your \(provider.displayName) API key."
             }
-            return "Recording source: \(source). Finish \(provider.displayName) setup before recording so the session can be transcribed."
+            return "Recording source: \(source). Record now — the session waits for transcription until \(provider.displayName) setup is finished."
         }
 
         if appState.status.phase == .recording && appState.needsAPIKeySetup {
@@ -239,8 +239,8 @@ struct RecordingControlPanelView: View {
         default:
             let provider = appState.settingsStore.aiProvider
             return provider.requiresAPIKey
-                ? "Add your \(provider.displayName) API key in Settings before recording."
-                : "Finish \(provider.displayName) setup in Settings before recording."
+                ? "Record now — the session waits for transcription until your \(provider.displayName) API key is in Settings."
+                : "Record now — the session waits for transcription until \(provider.displayName) setup is finished."
         }
     }
 

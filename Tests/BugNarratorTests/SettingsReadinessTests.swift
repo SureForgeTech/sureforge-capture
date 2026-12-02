@@ -99,6 +99,44 @@ final class SettingsReadinessTests: XCTestCase {
         XCTAssertEqual(SettingsReadiness.openAIReadiness(store), .needsSetup)
     }
 
+    /// #1402: the bundled server's warm-up is not setup work. While its
+    /// reachability probe is still pending, the row must say "Starting…"
+    /// rather than claim something is missing.
+    func testLocalProviderIsStartingWhileTheServerProbeIsPending() {
+        let (store, cleanup) = makeStoreWithoutProbe()
+        defer { cleanup() }
+        store.aiProvider = .parakeetLocal
+
+        XCTAssertEqual(
+            store.currentLocalProviderReachability(),
+            .unknown,
+            "precondition: the server is still warming up"
+        )
+        XCTAssertEqual(
+            SettingsReadiness.openAIReadiness(store),
+            .starting,
+            "a warming-up local server must never read as 'Needs setup'"
+        )
+    }
+
+    /// A configuration problem is setup work even while the server warms up:
+    /// the starting state must not paper over it.
+    func testLocalProviderCompatibilityIssueIsNeedsSetupEvenWhileStarting() {
+        let (store, cleanup) = makeStoreWithoutProbe()
+        defer { cleanup() }
+        store.aiProvider = .parakeetLocal
+        // Parakeet is transcription-only: automatic issue extraction on a
+        // provider that cannot extract is a real configuration issue.
+        store.autoExtractIssues = true
+
+        XCTAssertEqual(
+            store.currentLocalProviderReachability(),
+            .unknown,
+            "precondition: the server is still warming up"
+        )
+        XCTAssertEqual(SettingsReadiness.openAIReadiness(store), .needsSetup)
+    }
+
     func testLocalProviderIgnoresAStrayAPIKey() {
         // A leftover key from a previous keyed provider must not make an
         // unreachable local server look ready.
@@ -260,6 +298,23 @@ final class SettingsReadinessTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// A store with no reachability probe and no first answer yet: the
+    /// reachability reads `.unknown`, the warming-up state.
+    private func makeStoreWithoutProbe() -> (SettingsStore, () -> Void) {
+        let suiteName = "BugNarrator-SettingsReadinessTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        // The factory's default probe refuses every host; the store's own
+        // probe is the one that has not answered yet, which is the warming-up
+        // state this test is about.
+        let store = makeIsolatedSettingsStore(
+            defaults: defaults,
+            keychainService: MockKeychainService(),
+            usesTheStoresOwnReachabilityProbe: true
+        )
+        return (store, { defaults.removePersistentDomain(forName: suiteName) })
+    }
 
     private func makeStore(
         reachable: Bool,

@@ -39,7 +39,17 @@ enum SettingsReadiness {
 
     static func openAIReadiness(_ settingsStore: SettingsStore) -> SettingsReadinessStatus {
         if !settingsStore.aiProvider.requiresAPIKey {
-            return settingsStore.aiProviderConfigurationIsReady ? .ready : .needsSetup
+            // A configuration problem is setup work whatever the server is
+            // doing; only a warm-up in progress is not (#1402).
+            guard settingsStore.aiProviderConfigurationIssue == nil else { return .needsSetup }
+            switch settingsStore.currentLocalProviderReachability() {
+            case .reachable:
+                return .ready
+            case .unknown:
+                return .starting
+            case .unreachable:
+                return .needsSetup
+            }
         }
 
         return credentialStatus(
