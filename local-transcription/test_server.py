@@ -240,6 +240,7 @@ class ServerModelConfigurationTests(unittest.TestCase):
 
         old = server._max_memory_bytes
         server._max_memory_bytes = 512 * 1024 * 1024
+        expected_message = server._memory_ceiling_message()
         try:
             with (
                 patch.object(server, "_resident_bytes", return_value=1024 ** 3),
@@ -251,6 +252,11 @@ class ServerModelConfigurationTests(unittest.TestCase):
             server._max_memory_bytes = old
 
         self.assertIn("--max-memory-mb", str(raised.exception))
+        self.assertEqual(
+            str(raised.exception),
+            expected_message,
+            "the logged refusal and the client's refusal are the same words, built outside the exception",
+        )
         # Nothing was decoded, but the loader's cache is still returned.
         self.assertGreaterEqual(release.call_count, 1)
 

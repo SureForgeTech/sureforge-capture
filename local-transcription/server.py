@@ -503,6 +503,16 @@ class MemoryCeilingError(RuntimeError):
     of growing into swap."""
 
 
+def _memory_ceiling_message() -> str:
+    """The ceiling refusal text, built from the operator's own configuration
+    and literals — never from exception internals. The same words are logged
+    and returned to the client (#1229)."""
+    return (
+        f"The server is over its {_max_memory_bytes // (1024 * 1024)} MB memory limit. "
+        "Raise --max-memory-mb or use a machine with more memory."
+    )
+
+
 def configure_memory_ceiling(max_memory_mb: int) -> None:
     global _max_memory_bytes
     _max_memory_bytes = max(0, int(max_memory_mb)) * 1024 * 1024
@@ -839,13 +849,15 @@ async def transcribe(
         # An upload that breaks the size limit is the client's mistake, not a
         # transcription failure: report it as such instead of a generic error.
         raise
-    except MemoryCeilingError as error:
-        logger.warning("Transcription stopped at the memory ceiling: %s", error)
+    except MemoryCeilingError:
+        # The response text is rebuilt from the configuration, not taken from
+        # the exception: nothing an exception carries reaches the client.
+        logger.warning("Transcription stopped at the memory ceiling")
         return JSONResponse(
             status_code=500,
             content={
                 "error": {
-                    "message": str(error),
+                    "message": _memory_ceiling_message(),
                     "type": "server_error",
                 }
             },
@@ -1245,10 +1257,7 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
             # The model and its baseline are already over the limit: no window
             # size can bring the peak under it, so the job stops with a clear
             # error instead of pushing the machine toward swap (#1229).
-            raise MemoryCeilingError(
-                f"The server is over its {_max_memory_bytes // (1024 * 1024)} MB memory limit "
-                "before the first window. Raise --max-memory-mb or use a machine with more memory."
-            )
+            raise MemoryCeilingError(_memory_ceiling_message())
         while True:
             window = _decode_audio_window(audio_path, start, window_seconds)
             if window is None:
