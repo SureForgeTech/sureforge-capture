@@ -159,9 +159,9 @@ class ServerModelConfigurationTests(unittest.TestCase):
         self.assertEqual(
             decode.call_args_list,
             [
-                call("/tmp/fixture.m4a", 0),
-                call("/tmp/fixture.m4a", 120),
-                call("/tmp/fixture.m4a", 240),
+                call("/tmp/fixture.m4a", 0.0, 120.0),
+                call("/tmp/fixture.m4a", 120.0, 120.0),
+                call("/tmp/fixture.m4a", 240.0, 120.0),
             ],
         )
         self.assertEqual(
@@ -178,6 +178,101 @@ class ServerModelConfigurationTests(unittest.TestCase):
         )
         # Released after each window and once more when leaving the loop.
         self.assertGreaterEqual(release.call_count, 3)
+
+    def test_window_shrinks_under_the_memory_ceiling(self):
+        # Under the ceiling the window halves after every transcription so the
+        # peak stays bounded by the model plus one window, and the offsets keep
+        # walking through the recording (#1229).
+        class Sentence:
+            def __init__(self, start, end, text):
+                self.start, self.end, self.text = start, end, text
+
+        class Result:
+            text = "hello."
+            sentences = [Sentence(0.5, 1.0, "hello.")]
+
+        class RecordingModel:
+            def transcribe(self, path, **kwargs):
+                return Result()
+
+        old = (server._max_memory_bytes, server._min_window_seconds)
+        server._max_memory_bytes = 512 * 1024 * 1024
+        server._min_window_seconds = 15.0
+        try:
+            with (
+                patch.object(
+                    server,
+                    "_decode_audio_window",
+                    side_effect=["/tmp/w0.wav", "/tmp/w1.wav", "/tmp/w2.wav", "/tmp/w3.wav", None],
+                ) as decode,
+                patch.object(server, "_release_accelerator_cache"),
+                patch.object(
+                    server,
+                    "_resident_bytes",
+                    # The job starts under the ceiling and grows over it: the
+                    # entry check passes, then every window's check is over.
+                    side_effect=[128 * 1024 * 1024] + [1024 ** 3] * 8,
+                ),
+            ):
+                result = server._transcribe_audio(RecordingModel(), "/tmp/fixture.m4a")
+        finally:
+            server._max_memory_bytes, server._min_window_seconds = old
+
+        self.assertEqual(
+            decode.call_args_list,
+            [
+                call("/tmp/fixture.m4a", 0.0, 120.0),
+                call("/tmp/fixture.m4a", 120.0, 60.0),
+                call("/tmp/fixture.m4a", 180.0, 30.0),
+                call("/tmp/fixture.m4a", 210.0, 15.0),
+                call("/tmp/fixture.m4a", 225.0, 15.0),
+            ],
+        )
+        self.assertEqual(
+            [(s.start, s.end) for s in result.sentences],
+            [(0.5, 1.0), (120.5, 121.0), (180.5, 181.0), (210.5, 211.0)],
+        )
+
+    def test_ceiling_refuses_a_job_whose_baseline_is_already_over(self):
+        class UnusedModel:
+            def transcribe(self, path, **kwargs):
+                raise AssertionError("no window may be transcribed")
+
+        old = server._max_memory_bytes
+        server._max_memory_bytes = 512 * 1024 * 1024
+        expected_message = server._memory_ceiling_message()
+        try:
+            with (
+                patch.object(server, "_resident_bytes", return_value=1024 ** 3),
+                patch.object(server, "_release_accelerator_cache") as release,
+                self.assertRaises(server.MemoryCeilingError) as raised,
+            ):
+                server._transcribe_audio(UnusedModel(), "/tmp/fixture.m4a")
+        finally:
+            server._max_memory_bytes = old
+
+        self.assertIn("--max-memory-mb", str(raised.exception))
+        self.assertEqual(
+            str(raised.exception),
+            expected_message,
+            "the logged refusal and the client's refusal are the same words, built outside the exception",
+        )
+        # Nothing was decoded, but the loader's cache is still returned.
+        self.assertGreaterEqual(release.call_count, 1)
+
+    def test_window_shrink_floors_at_the_smallest_window(self):
+        old = (server._max_memory_bytes, server._min_window_seconds)
+        server._max_memory_bytes = 1
+        server._min_window_seconds = 15.0
+        try:
+            self.assertEqual(server._window_seconds_under_ceiling(120.0, 2), 60.0)
+            self.assertEqual(server._window_seconds_under_ceiling(30.0, 2), 15.0)
+            self.assertEqual(server._window_seconds_under_ceiling(15.0, 2), 15.0)
+            self.assertEqual(server._window_seconds_under_ceiling(120.0, 1), 120.0)
+            server._max_memory_bytes = 0
+            self.assertEqual(server._window_seconds_under_ceiling(120.0, 2), 120.0)
+        finally:
+            server._max_memory_bytes, server._min_window_seconds = old
 
     def test_mlx_failure_releases_the_accelerator_cache_and_propagates(self):
         class FailingModel:
@@ -544,7 +639,7 @@ class ServerModelConfigurationTests(unittest.TestCase):
             load_threads.append(threading.get_ident())
             return model
 
-        def one_window(_audio_path, start):
+        def one_window(path, start, duration=None):
             return "/tmp/window.wav" if start == 0 else None
 
         with (
