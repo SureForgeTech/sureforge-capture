@@ -126,7 +126,9 @@ final class LocalTranscriptionManager: ObservableObject {
 
     /// The repository moved from ABD-Enterprises/bug-narrator to SureForgeTech/sureforge-capture on 2026-11-14.
     /// GitHub now reports release assets under the new path; the old path stays trusted for older listings.
-    static let trustedReleasePathPrefixes = [
+    /// Pure URL validation on purpose and therefore `nonisolated`: the update checker shares this
+    /// one trust list from its own nonisolated code (#1265).
+    nonisolated static let trustedReleasePathPrefixes = [
         "/SureForgeTech/sureforge-capture/releases/download/",
         "/ABD-Enterprises/bug-narrator/releases/download/",
     ]
@@ -136,7 +138,7 @@ final class LocalTranscriptionManager: ObservableObject {
     /// client or the server normalized it. The written form must begin with the exact origin
     /// (no user, no port, not even `:443`), and the path must hold no escape, no backslash and no
     /// empty, `.` or `..` segment. Release tags and the asset names this app asks for need none of those.
-    static func trustedAssetURL(_ url: URL) -> Bool {
+    nonisolated static func trustedAssetURL(_ url: URL) -> Bool {
         guard url.scheme == "https", url.host == "github.com", url.port == nil,
               url.user == nil, url.password == nil else { return false }
         let written = url.absoluteString
