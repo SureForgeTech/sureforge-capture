@@ -174,9 +174,17 @@ TOKEN_FILE_NAME = "bugnarrator-transcription.token"
 TOKEN_ENVIRONMENT_VARIABLE = "BUGNARRATOR_TRANSCRIPTION_TOKEN"
 DEFAULT_MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
+# A configurable resident-memory ceiling for transcription work (#1229): the
+# window shrinks while the process is over the ceiling and the job stops with
+# a clear error at the smallest window, instead of driving a small machine
+# into swap. 0 disables the ceiling.
+DEFAULT_MAX_MEMORY_MB = 0
+_min_window_seconds = 15.0
+
 _auth_token: Optional[str] = None
 _auth_authority = "127.0.0.1:8422"
 _max_upload_bytes = DEFAULT_MAX_UPLOAD_BYTES
+_max_memory_bytes = 0
 # not_loaded | loading | loaded | failed. The health check reports it, so a
 # client can tell "the server is still starting" from "the server cannot
 # load its model".
@@ -489,6 +497,46 @@ class _SignalPreservingServer(uvicorn.Server):
         yield
 
 
+class MemoryCeilingError(RuntimeError):
+    """The transcription window is already at its smallest and the process is
+    still over its memory ceiling; the job stops with a clear message instead
+    of growing into swap."""
+
+
+def configure_memory_ceiling(max_memory_mb: int) -> None:
+    global _max_memory_bytes
+    _max_memory_bytes = max(0, int(max_memory_mb)) * 1024 * 1024
+
+
+def _resident_bytes() -> int:
+    """The process's current resident set, or 0 when it cannot be read."""
+    try:
+        with open("/proc/self/statm", "r", encoding="ascii") as handle:
+            return int(handle.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        result = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(os.getpid())],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return int((result.stdout or "0").strip() or "0") * 1024
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def _window_seconds_under_ceiling(window_seconds: float, resident: int) -> float:
+    """The next window's size under the memory ceiling: smaller while the
+    process is over the limit, floored at the smallest window (#1229). A job
+    whose baseline already busts the ceiling is refused at the door instead;
+    see `_transcribe_mlx`."""
+    if _max_memory_bytes <= 0 or resident <= _max_memory_bytes:
+        return window_seconds
+    return max(_min_window_seconds, window_seconds / 2)
+
+
 def configure_default_model(model_name: str):
     """Set the server-wide default model used for lazy-loaded requests."""
     global _default_model_name
@@ -785,6 +833,17 @@ async def transcribe(
         # An upload that breaks the size limit is the client's mistake, not a
         # transcription failure: report it as such instead of a generic error.
         raise
+    except MemoryCeilingError as error:
+        logger.warning("Transcription stopped at the memory ceiling: %s", error)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "message": str(error),
+                    "type": "server_error",
+                }
+            },
+        )
     except Exception:
         logger.exception("Transcription failed")
         return _transcription_failure_response()
@@ -1086,10 +1145,14 @@ def _release_accelerator_cache():
 _mlx_window_sample_rate = 16000  # parakeet's preprocessor rate: windows stay tiny
 
 
-def _decode_audio_window(audio_path: str, start: int) -> Optional[str]:
+def _decode_audio_window(
+    audio_path: str, start: float, duration: Optional[float] = None
+) -> Optional[str]:
     """Decode one bounded window of the recording to a temp 16 kHz mono WAV, or None past
-    the end. ffmpeg seeks to `start` and reads at most _chunk_duration_seconds, so only one
+    the end. ffmpeg seeks to `start` and reads at most `duration` seconds, so only one
     window's audio exists in memory at a time instead of the whole file (#1229)."""
+    if duration is None:
+        duration = _chunk_duration_seconds
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
     tmp.close()
     destination = tmp.name
@@ -1102,7 +1165,7 @@ def _decode_audio_window(audio_path: str, start: int) -> Optional[str]:
         "-ss",
         str(start),
         "-t",
-        str(_chunk_duration_seconds),
+        str(duration),
         # Uploaded media is a self-contained recording, not instructions to
         # fetch a playlist, concatenate files, or read another local file.
         "-protocol_whitelist",
@@ -1167,17 +1230,25 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
     and again when leaving, whether the job finished or failed (#1229)."""
     texts = []
     sentences = []
-    index = 0
+    start = 0.0
+    window_seconds = float(_chunk_duration_seconds)
     try:
+        if 0 < _max_memory_bytes < _resident_bytes():
+            # The model and its baseline are already over the limit: no window
+            # size can bring the peak under it, so the job stops with a clear
+            # error instead of pushing the machine toward swap (#1229).
+            raise MemoryCeilingError(
+                f"The server is over its {_max_memory_bytes // (1024 * 1024)} MB memory limit "
+                "before the first window. Raise --max-memory-mb or use a machine with more memory."
+            )
         while True:
-            start = index * _chunk_duration_seconds
-            window = _decode_audio_window(audio_path, start)
+            window = _decode_audio_window(audio_path, start, window_seconds)
             if window is None:
                 break
             try:
                 result = parakeet.transcribe(
                     window,
-                    chunk_duration=_chunk_duration_seconds,
+                    chunk_duration=window_seconds,
                 )
                 text = getattr(result, "text", "") or ""
                 if text.strip():
@@ -1193,7 +1264,12 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
             finally:
                 _unlink_quietly(window)
                 _release_accelerator_cache()
-            index += 1
+            start += window_seconds
+            # Under the memory ceiling the next window is smaller, so the
+            # peak stays bounded by the model plus one window (#1229).
+            window_seconds = _window_seconds_under_ceiling(
+                window_seconds, _resident_bytes()
+            )
     finally:
         _release_accelerator_cache()
 
@@ -1300,6 +1376,14 @@ def main():
         "(default: the per-user token file for this platform)",
     )
     parser.add_argument(
+        "--max-memory-mb",
+        type=int,
+        default=DEFAULT_MAX_MEMORY_MB,
+        help="Resident-memory ceiling for transcription, in megabytes: the "
+        "transcription window shrinks while the process is over it and the job "
+        "stops with a clear error at the smallest window (default: %(default)s, no ceiling)",
+    )
+    parser.add_argument(
         "--max-upload-mb",
         type=int,
         default=DEFAULT_MAX_UPLOAD_BYTES // (1024 * 1024),
@@ -1308,6 +1392,7 @@ def main():
     )
     args = parser.parse_args()
     configure_default_model(args.model)
+    configure_memory_ceiling(args.max_memory_mb)
 
     token_file = Path(args.token_file).expanduser() if args.token_file else default_token_file()
     token = resolve_auth_token(
