@@ -192,10 +192,13 @@ struct ReviewWorkspaceShell<
                 extractedIssuesSection()
             }
 
-            if session.issueExtraction == nil {
-                reviewSectionCard("Screenshots") {
-                    screenshotsSection()
-                }
+            // Rendered unconditionally on purpose (#1264): this card used to
+            // appear only before issue extraction ran, so the Screenshots
+            // section vanished the moment the extraction results arrived —
+            // exactly when the user's captured evidence matters. The section
+            // renders its own empty state for sessions without screenshots.
+            reviewSectionCard("Screenshots") {
+                screenshotsSection()
             }
 
             reviewSectionCard("Transcript Timeline") {
