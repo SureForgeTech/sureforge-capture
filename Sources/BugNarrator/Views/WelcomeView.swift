@@ -181,7 +181,7 @@ struct WelcomeView: View {
         }
         .help("Settings opens on the AI Engines pane while a provider still needs configuring.")
 
-        Text("This is the only step that gates recording. The other two make SureForge Capture nicer to use, and you can skip them.")
+        Text("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)

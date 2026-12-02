@@ -24,8 +24,9 @@ enum OnboardingStep: String, CaseIterable, Identifiable, Sendable {
     /// Whether skipping this step leaves the user unable to transcribe.
     ///
     /// Only the provider step does. This is what keeps the flow honest about
-    /// which steps are genuinely required versus merely recommended — the
-    /// provider gates transcription, never the recording itself (#1270).
+    /// which steps are genuinely required versus merely recommended — this
+    /// rule gates transcription only (#1270). What gates the recording start
+    /// is a separate decision, recorded in the parity matrix's first-run row.
     var blocksTranscription: Bool {
         self == .provider
     }
