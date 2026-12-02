@@ -58,7 +58,11 @@ extension SettingsStore {
         }
     }
 
-    var aiProviderCompatibilityIssue: String? {
+    /// A provider configuration problem that setup work can fix, whatever the
+    /// bundled server is doing. The reachability clause deliberately lives
+    /// only in `aiProviderCompatibilityIssue`, so readiness can tell a
+    /// warm-up in progress apart from a misconfiguration (#1402).
+    var aiProviderConfigurationIssue: String? {
         // Security first, ahead of every configuration check: a remote
         // plaintext endpoint is not a preference, it is a credential and audio
         // leak. Warning about it was not enough — nothing consumed the warning
@@ -89,10 +93,17 @@ extension SettingsStore {
             if autoExtractIssues {
                 return "Turn off automatic issue extraction or choose a provider with a chat completion model."
             }
-            guard currentLocalProviderReachability() == .reachable else {
-                return localProviderUnreachableMessage
-            }
             return nil
         }
+    }
+
+    var aiProviderCompatibilityIssue: String? {
+        if let configurationIssue = aiProviderConfigurationIssue {
+            return configurationIssue
+        }
+        if aiProvider == .parakeetLocal, currentLocalProviderReachability() != .reachable {
+            return localProviderUnreachableMessage
+        }
+        return nil
     }
 }
