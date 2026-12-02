@@ -239,8 +239,8 @@ struct RecordingControlPanelView: View {
         default:
             let provider = appState.settingsStore.aiProvider
             return provider.requiresAPIKey
-                ? "Add your \(provider.displayName) API key in Settings before recording."
-                : "Finish \(provider.displayName) setup in Settings before recording."
+                ? "Record now — the session waits for transcription until your \(provider.displayName) API key is in Settings."
+                : "Record now — the session waits for transcription until \(provider.displayName) setup is finished."
         }
     }
 

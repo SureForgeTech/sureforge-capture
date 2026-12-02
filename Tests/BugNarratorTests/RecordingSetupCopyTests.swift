@@ -23,7 +23,7 @@ final class RecordingSetupCopyTests: XCTestCase {
                     "\(provider.displayName) copy should make clear recording is available: \"\(text)\""
                 )
                 XCTAssertTrue(
-                    text.localizedCaseInsensitiveContains("transcrib"),
+                    text.localizedCaseInsensitiveContains("transcri"),
                     "\(provider.displayName) copy should say what waits for setup: \"\(text)\""
                 )
                 XCTAssertTrue(
