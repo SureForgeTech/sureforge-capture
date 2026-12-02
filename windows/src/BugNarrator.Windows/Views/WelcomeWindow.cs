@@ -432,7 +432,7 @@ public sealed class WelcomeWindow : Window
 
     private async Task SkipAsync()
     {
-        var blocking = FirstRunFunnel.BlockingIncompleteSteps(Snapshot);
+        var blocking = FirstRunFunnel.TranscriptionBlockingIncompleteSteps(Snapshot);
         if (blocking.Count == 0)
         {
             await FinishAsync();
