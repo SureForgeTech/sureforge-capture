@@ -521,9 +521,15 @@ def _resident_bytes() -> int:
             capture_output=True,
             text=True,
             timeout=5,
+            # The environment is scrubbed like every other child's: `ps eww`
+            # prints the environments of owned processes, so the token must
+            # not ride along even to this child.
+            env=_child_environment(),
         )
         return int((result.stdout or "0").strip() or "0") * 1024
     except (OSError, ValueError, subprocess.SubprocessError):
+        # A silent 0 would fail the ceiling open; say so.
+        logger.warning("Could not read the server's resident memory; the memory ceiling is not enforced for this check")
         return 0
 
 
@@ -1230,8 +1236,10 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
     and again when leaving, whether the job finished or failed (#1229)."""
     texts = []
     sentences = []
-    start = 0.0
-    window_seconds = float(_chunk_duration_seconds)
+    start = 0
+    # The default window stays the integer it always was, so the model sees no
+    # change with the ceiling off; shrinking under the ceiling makes it a float.
+    window_seconds = _chunk_duration_seconds
     try:
         if 0 < _max_memory_bytes < _resident_bytes():
             # The model and its baseline are already over the limit: no window
