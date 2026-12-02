@@ -8,6 +8,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <StartupObject>BugNarrator.Windows.Program</StartupObject>
+    <!-- WIN-042 / #1192: PerMonitorV2, declared in app.manifest. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
