@@ -35,8 +35,9 @@ public sealed class SessionLibraryFilterTests
     [Fact]
     public void RetryNeeded_SitsBetweenLast30DaysAndAllSessions()
     {
-        // The window lists the options in enum order, and the spec (and macOS) put Retry Needed after
-        // Last 30 Days and before All Sessions — so the enum order is load-bearing.
+        // The selection rule and the spec put Retry Needed after Last 30 Days and before the
+        // custom range, so the enum order is load-bearing. The rendered menu's order is listed by
+        // the window itself and is not pinned here.
         Assert.True(SessionLibraryDateRange.Last30Days < SessionLibraryDateRange.RetryNeeded);
         Assert.True(SessionLibraryDateRange.RetryNeeded < SessionLibraryDateRange.CustomRange);
     }
