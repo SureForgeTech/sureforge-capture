@@ -256,7 +256,7 @@ public sealed class WelcomeWindow : Window
         open.ToolTip = "Settings opens on the AI provider section while a provider still needs configuring.";
         open.Click += (_, _) => openSettings();
         bodyPanel.Children.Add(open);
-        bodyPanel.Children.Add(BuildBody("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them here — recording still needs microphone access when it starts, and hotkeys are optional."));
+        bodyPanel.Children.Add(BuildBody("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them here — recording still needs microphone access when its audio source uses the microphone, and hotkeys are optional."));
     }
 
     private void RenderMicrophoneStep(OnboardingSnapshot snapshot)
