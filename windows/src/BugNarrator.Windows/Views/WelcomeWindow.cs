@@ -14,7 +14,7 @@ namespace BugNarrator.Windows.Views;
 
 /// <summary>
 /// The one-time first-run tour (macOS Views/WelcomeView.swift): three steps — provider, microphone,
-/// hotkeys — each skippable in the tour (recording still needs microphone access when it starts), reopenable from the tray, and honest about what is done. Every gating
+/// hotkeys — each skippable in the tour (recording still needs microphone access when its audio source uses the microphone), reopenable from the tray, and honest about what is done. Every gating
 /// decision comes from <see cref="FirstRunFunnel"/>; this class only renders and persists.
 /// </summary>
 public sealed class WelcomeWindow : Window
