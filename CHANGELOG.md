@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] `summary.md`'s `- Recorded:` line is pinned in the shared contract fixture now. The macOS renderer takes the same `timestampOptions` seam as the transcript renderer, so the line goes through the invariant timestamp path (machine-independent, ASCII) and both platforms' fixtures match byte for byte outside UTC; the shared-subset reducer includes the line instead of only asserting it exists, and a machine-independence pin guards the regression the UTC-only CI runners could not see. The bare property keeps today's local rendering for product callers (#1133).
+
 - [FIX] The Windows screenshot overlay is one window per monitor now that the app declares PerMonitorV2 (#1192): each window measures drags in its own monitor's DPI space, one drag crosses monitor boundaries through a shared session, and the captured selection is the per-monitor pieces' bounding rectangle in physical virtual-screen coordinates — a secondary monitor at 150 % is captured in its native pixels instead of the system scale's virtualization. The manifest and the overlay rework ship together; mixed-DPI physical validation is assigned to #1133.
 
 - [INTERNAL] The Windows real-desktop validation checklist (WIN-014) is complete against the current matrix: every `In Progress` Windows row now names #1133 as its validation owner, the rows that joined the matrix since the checklist was written have their own evidence items and classifications, and the Screenshot row carries the PerMonitorV2 regression baseline (`secondary-monitor 150 percent layout, cross-boundary interaction, native-pixel screenshot correctness`) to be captured on the current app before WIN-042 lands (#1133).
