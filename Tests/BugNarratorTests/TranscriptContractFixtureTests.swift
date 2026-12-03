@@ -188,8 +188,25 @@ final class TranscriptContractFixtureTests: XCTestCase {
         }
     }
 
+    /// The summary's `- Recorded:` line is part of the pinned bytes now, so it
+    /// must be rendered through the same invariant path as the transcript's:
+    /// machine-independent and ASCII, or the two platforms' fixtures could
+    /// never match outside UTC (#1133).
+    func testSummaryRecordedLineIsTheInvariantTimestamp() {
+        let rendered = canonicalSummarySession().summaryMarkdownContent(timestampOptions: .invariant)
+
+        XCTAssertTrue(
+            rendered.contains("- Recorded: Mar 17, 2026 at 3:00:00 PM"),
+            "The summary's Recorded line must be the invariant rendering Windows pins."
+        )
+        XCTAssertFalse(
+            rendered.unicodeScalars.contains { $0.value == 0x202F || $0.value == 0x00A0 },
+            "No U+202F/U+00A0 may survive into the summary contract either."
+        )
+    }
+
     func testSummaryMarkdownSharedSubsetMatchesTheCommittedGolden() throws {
-        let produced = try sharedSummaryFixture(from: canonicalSummarySession().summaryMarkdownContent)
+        let produced = try sharedSummaryFixture(from: canonicalSummarySession().summaryMarkdownContent(timestampOptions: .invariant))
         let goldenURL = fixturesDirectory.appendingPathComponent("summary.golden.md")
 
         if ProcessInfo.processInfo.environment["BUGNARRATOR_UPDATE_CONTRACT_FIXTURES"] == "1" {
@@ -229,9 +246,7 @@ final class TranscriptContractFixtureTests: XCTestCase {
         guard lines.first == "# BugNarrator Review Output" else {
             throw SharedSummaryContractError.malformedLine(lines.first ?? "<missing title>")
         }
-        guard lines.contains(where: { $0.hasPrefix("- Recorded: ") }) else {
-            throw SharedSummaryContractError.missingLine("- Recorded: ...")
-        }
+        let recorded = try value(in: lines, prefixedBy: "- Recorded: ")
 
         let duration = try value(in: lines, prefixedBy: "- Duration: ")
         let model = try value(in: lines, prefixedBy: "- Transcript Model: ")
@@ -242,6 +257,7 @@ final class TranscriptContractFixtureTests: XCTestCase {
         var fixtureLines = [
             "# BugNarrator Review Output",
             "",
+            "- Recorded: \(recorded)",
             "- Duration: \(duration)",
             "- Transcript Model: \(model)",
             "",
