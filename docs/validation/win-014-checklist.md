@@ -75,7 +75,7 @@ Windows captures a *dragged region*, not a whole monitor: one `ScreenshotSelecti
 - `[human]` Deleting a session removes it from the list and from disk. Evidence: before/after directory listing.
 - `[human]` Every date filter the spec names is offered — `Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, `Retry Needed`, `All Sessions`, `Custom Date Range` — and `Retry Needed` shows only sessions whose transcription failed. Evidence: a screenshot of the filter list and one of `Retry Needed` applied to a library containing one failed session.
 - `[human]` Search narrows the list by a word that appears only in one session (title or transcript), and the sort control flips between newest-first and oldest-first with the order visibly reversing. Evidence: two screenshots of the search result and two of each sort order.
-- `[automation]` Covered: `SessionLibraryFilterTests.RetryNeeded_SelectsExactlyTheSessionsWhoseTranscriptionDidNotComplete` pins the filter's selection rule, and `RetryNeeded_SitsBetweenLast30DaysAndAllSessions` pins its ordering among the date ranges in the enum. The rendered menu's order is listed by the window itself and is what the human item above checks. Landed with #1144 (WIN-023) in #1156.
+- `[automation]` Covered: `SessionLibraryFilterTests.RetryNeeded_SelectsExactlyTheSessionsWhoseTranscriptionDidNotComplete` pins the filter's selection rule, and `RetryNeeded_SitsBetweenLast30DaysAndTheCustomRange` pins its ordering among the date ranges in the enum. The rendered menu's order is listed by the window itself and is what the human item above checks. Landed with #1144 (WIN-023) in #1156.
 
 ### 7. Review Workspace tabs
 
