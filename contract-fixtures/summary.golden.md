@@ -1,5 +1,6 @@
 # BugNarrator Review Output
 
+- Recorded: Mar 17, 2026 at 3:00:00 PM
 - Duration: 02:00
 - Transcript Model: whisper-1
 

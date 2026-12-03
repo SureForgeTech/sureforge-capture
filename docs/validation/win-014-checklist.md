@@ -41,13 +41,13 @@ Most rows carry both kinds. A row moves to `Shipped` only when every item under 
 ### 2. Compact launch surface (tray shell)
 
 - `[human]` After launch, the tray icon is visible (or reachable through the overflow chevron) and its context menu shows the entries `TrayShell.BuildMenu` creates, which are also the canonical terms in `product-spec.md`: a `Status: …` line, `Start Recording`, `Stop Recording`, `Capture Screenshot`, `Show Recording Controls`, `Open Session Library`, `Settings`, `About`, `Quit`. Evidence: one screenshot of the open menu, and one with the icon in the overflow flyout if Windows placed it there.
-- `[automation]` Partly covered today. `TrayPresentationStateTests.SupportEntries_MatchTheMacProductInfoMenuInOrder` and `Links_EqualTheMacConstants` (#1143) pin the entry *data* — labels, order, and the macOS destinations — not the WinForms menu that renders it; `TrayShell.BuildMenu` has no test harness, so the rendered menu is what the human item above checks. Still missing against the spec: the recovery-guidance entry (#1160, WIN-028) and Check for Updates (#1161, WIN-029).
+- `[automation]` Partly covered today. `TrayPresentationStateTests.SupportEntries_MatchTheMacProductInfoMenuInOrder` and `Links_EqualTheMacConstants` (#1143) pin the entry *data* — labels, order, and the macOS destinations — not the WinForms menu that renders it; `TrayShell.BuildMenu` has no test harness, so the rendered menu is what the human item above checks. The two entries this item used to list as missing have landed: the recovery-guidance entry (#1160) is pinned by `TrayPresentationStateTests.FromRecordingState_OffersARecoveryEntryForEachBlockerCategory` and `…NeverOffersRecoveryWhileIdleOrRecording`, and Check for Updates (#1161) by `ReleaseUpdateCheckerTests.CheckForUpdatesEntry_IsAnActionAfterSupportDevelopment`.
 - `[human]` `Quit` from the tray exits cleanly: no `BugNarrator.Windows` process remains and the log ends with `app exit`. Evidence: the log tail and a process-list line.
 
 ### 3. Recording Controls surface
 
-- `[human]` `Show Recording Controls` opens the window; it shows the idle state, transitions to recording on `Start`, and returns to idle on `Stop`. Evidence: three screenshots (idle, recording, idle again) on the same SHA.
-- `[automation]` Not covered today, and the behaviour itself is missing: `RecordingControlsWindow` has no elapsed-time display or timer (macOS `RecordingControlPanelView` has one), so "elapsed time advancing" cannot pass on any current build. Tracked as #1142 (WIN-021); once it lands, the human item above gains "shows elapsed time advancing" with the #1142 test as its automation half.
+- `[human]` `Show Recording Controls` opens the window; it shows the idle state, transitions to recording on `Start` with the elapsed time advancing, and returns to idle on `Stop`. Evidence: three screenshots (idle, recording with the clock visible, idle again) on the same SHA.
+- `[automation]` Covered: `RecordingElapsedTimePresenterTests` pins the elapsed clock and its edge cases — `Recording_DerivesElapsedFromTheDraftStartInTheMacShape`, `Recording_DoesNotDriftWhenTicksAreMissed`, and the freeze-at-stop cases (`StoppingBetweenTicks_FreezesAtTheDraftStopTimestampNotTheLastTick`). Landed with #1142 (WIN-021) in #1152.
 - `[human]` Closing the window while recording does not stop the recording; reopening it shows the live state. Evidence: screenshot after reopen plus the log showing no `recording stopped` between close and reopen.
 
 ### 4. Single active recording session
@@ -75,19 +75,19 @@ Windows captures a *dragged region*, not a whole monitor: one `ScreenshotSelecti
 - `[human]` Deleting a session removes it from the list and from disk. Evidence: before/after directory listing.
 - `[human]` Every date filter the spec names is offered — `Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, `Retry Needed`, `All Sessions`, `Custom Date Range` — and `Retry Needed` shows only sessions whose transcription failed. Evidence: a screenshot of the filter list and one of `Retry Needed` applied to a library containing one failed session.
 - `[human]` Search narrows the list by a word that appears only in one session (title or transcript), and the sort control flips between newest-first and oldest-first with the order visibly reversing. Evidence: two screenshots of the search result and two of each sort order.
-- `[automation]` Not covered today, and the behaviour itself is missing: `SessionLibraryDateRange` has no `Retry Needed` value. Tracked as #1144 (WIN-023).
+- `[automation]` Covered: `SessionLibraryFilterTests.RetryNeeded_SelectsExactlyTheSessionsWhoseTranscriptionDidNotComplete` pins the filter's selection rule, and `RetryNeeded_SitsBetweenLast30DaysAndAllSessions` pins its ordering among the date ranges in the enum. The rendered menu's order is listed by the window itself and is what the human item above checks. Landed with #1144 (WIN-023) in #1156.
 
 ### 7. Review Workspace tabs
 
 - `[human]` The four tabs the product spec names (`docs/architecture/product-spec.md`, "Session Library And Review Workspace") are present and switch without error: `Transcript`, `Screenshots`, `Extracted Issues`, `Summary`. Export is an action on the workspace, not a tab. Evidence: one screenshot per tab on the same session.
 - `[human]` An edit made on the `Extracted Issues` tab survives closing and reopening the session. Evidence: `session.json` diff showing the edited field.
 - `[human]` Run extraction on a session whose transcript yields no issues (a few words of small talk): the workspace lands on `Summary`, not an empty `Extracted Issues` list, as product-spec.md requires. Evidence: a screenshot after extraction.
-- `[automation]` Not covered today, and the behaviour itself is missing: `SessionLibraryWindow.ExtractIssuesAsync` never changes the selected tab. Tracked as #1145 (WIN-024).
+- `[automation]` Covered: `ReviewWorkspaceTabPolicyTests.AfterExtraction_WithNoDraftIssues_FallsBackToSummary` and `…AfterExtraction_WithDraftIssues_LandsOnExtractedIssues` pin the tab policy the window consults. Landed with #1145 (WIN-024) in #1153.
 
 ### 8. Session Bundle export
 
 - `[automation]` Covered today. `transcript.md` is byte-compared against `contract-fixtures/transcript.golden.md` on both platforms (#1003). `summary.md` is pinned on its shared subset by `contract-fixtures/summary.golden.md` (#1020); the structure differences outside that subset are deliberate and listed in the matrix's "Current Deliberate Differences" section, so they are not a validation gap. Evidence: `TranscriptMarkdown_MatchesTheCommittedGolden` and `SummaryMarkdownSharedSubset_MatchesTheCommittedGolden` in `BugNarrator.Core.Tests`.
-- `[automation]` Not covered today, and the behaviour itself is missing. The bundle *layout* is a shared contract too: `contract-fixtures/session-bundle-layout.json` says `manifest.json`, `screenshots/`, and `transcript.md` are always present and `summary.md` only when extraction has run. macOS writes all of that and `TranscriptExporterTests.swift` binds the fixture. Windows writes no `manifest.json` and no Windows test reads the fixture. Tracked as #1137 (WIN-018).
+- `[automation]` Covered: the bundle *layout* is a shared contract — `contract-fixtures/session-bundle-layout.json` says `manifest.json`, `screenshots/`, and `transcript.md` are always present and `summary.md` only when extraction has run — and both platforms now write it and bind the fixture: macOS in `TranscriptExporterTests.swift`, Windows in `BundleExporterTests` (whose exporter writes the `manifest.json` #1137 identified as missing).
 - `[human]` An exported bundle on disk matches the shared layout: `manifest.json`, `transcript.md`, a `screenshots/` directory holding the session's captures, `summary.md` only when extraction has run, and — Windows-only, allowed by the row's parity decision — `annotated-exports/` when annotated images were rendered. `session.json` and `session.wav` are internal session storage and must *not* be in the bundle. Evidence: the directory listing, captured after #1137 lands. Anything outside that list is a stray file.
 
 ### 9. Debug Bundle support export
@@ -99,7 +99,7 @@ Windows captures a *dragged region*, not a whole monitor: one `ScreenshotSelecti
 
 - `[human]` With a completed session on disk, remove the provider key and attempt extraction. The app reports the missing provider and the session is unchanged on disk. Evidence: the status text screenshot and an unchanged `session.json` hash. (The transcription side of this path is already pinned by `RecordingLifecycleServiceMilestone5Tests.StopRecordingAsync_WithoutApiKey_SavesSessionAsNotConfigured`; the extraction side is not, which is why this item and #1135 exist.)
 - `[human]` Stop a recording with no provider configured, then restore the key and retry transcription from the library; the session gains a transcript. The spec requires this later retry. Evidence: the `Retry Needed` filter before, the retry action, and the transcript after.
-- `[automation]` Not covered today, and the behaviour itself is missing: Windows has no retry-transcription action; the only transcription call is at stop time. Tracked as #1146 (WIN-025).
+- `[automation]` Covered: `ReviewSessionActionServiceTests.RetryTranscriptionAsync_*` pins the action end to end — success with a provider now, guidance when the provider is still missing, a failed transcription staying retryable, cancellation saving nothing, and concurrent or stale requests refused. Landed with #1146 (WIN-025) in #1158.
 - `[automation]` Covered today. `OpenAiIssueExtractionServiceTests.ExtractAsync_WhenTheProviderRejectsTheRequest_ThrowsTheMappedMessage` (401, 403, 500) and `ExtractAsync_WhenTheProviderReturnsAnErrorEnvelope_PrefersItsMessage` pin the user-facing text and the exception type that keeps the session unsaved (#1135). The session-on-disk guarantee itself is structural in `ReviewSessionActionService`, which saves only after `ExtractAsync` returns.
 
 ### 11. Configurable AI provider setup
@@ -112,7 +112,7 @@ Windows captures a *dragged region*, not a whole monitor: one `ScreenshotSelecti
 - `[human]` Record three short sessions on real hardware — microphone only, WASAPI loopback only while audio is playing, and mixed — and play back each `session.wav`. Microphone-only contains the narration and not the playback; loopback-only contains the playback and not the narration; mixed contains both at intelligible levels. Evidence: the three WAV durations and a one-line listening note per file. Do not upload the audio.
 - `[human]` Selecting loopback when no output device is active fails with guidance, not a silent empty file. Evidence: the status text.
 - `[human]` System-audio and mixed capture start only when all three of the spec gate hold — experimental flag on, system-audio source selected, consent ticked — and are refused with a consent-style error when any one is missing. Evidence: the refusal text for each missing condition.
-- `[automation]` Not covered today, and the behaviour itself is missing: `WindowsAppSettings` has the source and the consent but no experimental flag, so Windows gates on two of three. Tracked as #1147 (WIN-026).
+- `[automation]` Covered: `AudioInputDeviceSelectionTests.StartRecordingAsync_SystemAudioStartsOnlyWhenFlagAndSourceAndConsentAllHold` and `…WithSystemAudioAndFlagOff_FailsWithTheMacMessage` pin the three-way gate (flag, source, consent) and its refusal message. Landed with #1147 (WIN-026).
 
 ### 13. Experimental GitHub and Jira export
 
@@ -159,17 +159,17 @@ Status of each is on its own ticket, not here.
 
 Checked on the commit this file landed in, by searching `windows/tests` for the coverage each item names:
 
-- **Row 2** — the four help entries landed in #1143; recovery guidance is #1160 and Check for Updates is #1161.
-- **Row 3** — `RecordingControlsWindow` shows no elapsed time at all; macOS does. A behaviour gap, not just a coverage gap. Filed as #1142 (WIN-021).
+- **Row 2** — the four help entries landed in #1143; recovery guidance closed with #1160 (`TrayPresentationStateTests`) and Check for Updates with #1161 (`ReleaseUpdateCheckerTests.CheckForUpdatesEntry_IsAnActionAfterSupportDevelopment`).
+- **Row 3** — `RecordingControlsWindow` showed no elapsed time at all; macOS did. A behaviour gap, not just a coverage gap. Closed by #1142 (WIN-021) in #1152 (`RecordingElapsedTimePresenterTests`), see the row.
 - **Row 4** — was a gap; closed by #1136, see the row.
-- **Row 6** — no `Retry Needed` filter. Filed as #1144 (WIN-023).
-- **Row 7** — no fallback to `Summary` after an empty extraction. Filed as #1145 (WIN-024).
+- **Row 6** — no `Retry Needed` filter. Closed by #1144 (WIN-023) in #1156 (`SessionLibraryFilterTests`), see the row.
+- **Row 7** — no fallback to `Summary` after an empty extraction. Closed by #1145 (WIN-024) in #1153 (`ReviewWorkspaceTabPolicyTests`), see the row.
 - **Row 5** — #1134 (WIN-015) pinned the DIP → physical mapping through the production overlay at 1.25 / 1.5 and across a two-monitor boundary under one system scale. The mixed-scale secondary-monitor case stays an automation gap until per-monitor V2 awareness (#1186, WIN-041). Real-hardware evidence still required.
-- **Row 8** — Windows writes no `manifest.json` and no Windows test binds `contract-fixtures/session-bundle-layout.json`, which macOS both writes and tests. This one is a defect, not just a coverage gap: the bundle is below the shared floor. Filed as #1137 (WIN-018).
+- **Row 8** — Windows wrote no `manifest.json` and no Windows test bound `contract-fixtures/session-bundle-layout.json`, which macOS both wrote and tested. This one was a defect, not just a coverage gap: the bundle was below the shared floor. Closed by #1137 (WIN-018) (`BundleExporterTests` binds the fixture), see the row.
 - **Row 14** — was a gap (28 unlabeled inputs); closed by #1141, see the row.
 - **Row 9** — was a gap (no Jira canary, two files checked); closed by #1148, which also found and fixed a real bare-token leak.
-- **Row 10** — no retry-transcription action exists. Filed as #1146 (WIN-025).
-- **Row 12** — no experimental system-audio flag; the gate is two of three. Filed as #1147 (WIN-026).
+- **Row 10** — no retry-transcription action existed. Closed by #1146 (WIN-025) in #1158 (`ReviewSessionActionServiceTests.RetryTranscriptionAsync_*`), see the row.
+- **Row 12** — no experimental system-audio flag; the gate was two of three. Closed by #1147 (WIN-026) (`AudioInputDeviceSelectionTests`), see the row.
 - **Row 10 (401/403/500)** — was a gap; closed by #1135, see the row.
 
 
@@ -190,7 +190,7 @@ The matrix grew after this checklist was written. These rows also name #1133 as 
 ### 17. Automatic issue extraction after transcription (#1172)
 
 - `[human]` With a real provider key and automatic extraction on, transcribe a recording and confirm extraction follows the saved transcript; then make extraction fail (an unreachable endpoint) and confirm the transcribed session is kept. Evidence: the session listing before and after, the masked provider status text, and the HTTP status observed.
-- `[automation]` Tracked on #1172's own test scope; nothing is claimed here until a test name exists on `main`.
+- `[automation]` Covered: `RecordingLifecycleServiceMilestone5Tests.StopRecordingAsync_WithAutoExtractOn_ExtractsOnceAndPersistsTheResult` and its three siblings (off, no-provider, failure-keeps-the-session) pin the auto-extraction follow. Landed with #1172 in #1173.
 
 ### 18. Issue extraction offer (once) (#1166)
 

@@ -3,6 +3,13 @@
 ## Unreleased
 
 - [FIX] The first-run tour's step copy no longer calls the microphone step simply skippable while the microphone preflight refuses a recording start on both ports. The copy now says the tour steps can be skipped there while recording still needs microphone access when it starts, matching the preflight the parity matrix's first-run row records (#1133).
+
+- [INTERNAL] The WIN-014 checklist's automation claims are current again. Every item that used to say the behaviour itself was missing now names the test that covers it: the elapsed-time clock (#1142), the Retry Needed filter (#1144), the Summary fallback (#1145), the bundled manifest and fixture binding (#1137), the retry-transcription action (#1146), the system-audio flag (#1147), the tray recovery and update entries (#1160, #1161) and the auto-extraction follow (#1172) all landed since the checklist was written. The parity matrix no longer lists the signed local-server asset as outstanding (#1133 keeps the human evidence).
+
+- [FIX] `summary.md`'s `- Recorded:` line is pinned in the shared contract fixture now. The macOS renderer takes the same `timestampOptions` seam as the transcript renderer, so the line goes through the invariant timestamp path (machine-independent, ASCII) and both platforms' fixtures match byte for byte outside UTC; the shared-subset reducer includes the line instead of only asserting it exists, and a machine-independence pin guards the regression the UTC-only CI runners could not see. The bare property keeps today's local rendering for product callers (#1133).
+
+
+
 - [FIX] The Windows screenshot overlay is one window per monitor now that the app declares PerMonitorV2 (#1192): each window measures drags in its own monitor's DPI space, one drag crosses monitor boundaries through a shared session, and the captured selection is the per-monitor pieces' bounding rectangle in physical virtual-screen coordinates — a secondary monitor at 150 % is captured in its native pixels instead of the system scale's virtualization. The manifest and the overlay rework ship together; mixed-DPI physical validation is assigned to #1133.
 
 - [INTERNAL] The Windows real-desktop validation checklist (WIN-014) is complete against the current matrix: every `In Progress` Windows row now names #1133 as its validation owner, the rows that joined the matrix since the checklist was written have their own evidence items and classifications, and the Screenshot row carries the PerMonitorV2 regression baseline (`secondary-monitor 150 percent layout, cross-boundary interaction, native-pixel screenshot correctness`) to be captured on the current app before WIN-042 lands (#1133).
