@@ -286,7 +286,7 @@ public sealed class TranscriptContractFixtureTests
     {
         var lines = markdown.Split('\n');
         Assert.Equal("# BugNarrator Review Output", lines[0]);
-        Assert.Contains(lines, line => line.StartsWith("- Recorded: ", StringComparison.Ordinal));
+        var recorded = Value(lines, "- Recorded: ");
 
         var duration = Value(lines, "- Duration: ");
         var model = Value(lines, "- Transcript Model: ");
@@ -298,6 +298,7 @@ public sealed class TranscriptContractFixtureTests
         {
             "# BugNarrator Review Output",
             string.Empty,
+            $"- Recorded: {recorded}",
             $"- Duration: {duration}",
             $"- Transcript Model: {model}",
             string.Empty,

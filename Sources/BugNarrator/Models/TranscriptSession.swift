@@ -472,10 +472,18 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
     }
 
     var summaryMarkdownContent: String {
+        summaryMarkdownContent(timestampOptions: .current)
+    }
+
+    /// The exported `summary.md`. `timestampOptions` exists so a fixture can
+    /// pin the `- Recorded:` line alongside the rest of the shared subset;
+    /// product callers use the default, which keeps today's local rendering
+    /// (#1133, and the same contract `markdownContent` follows).
+    func summaryMarkdownContent(timestampOptions: SessionTimestampOptions) -> String {
         var lines = [
             "# BugNarrator Review Output",
             "",
-            "- Recorded: \(createdAt.formatted(date: .abbreviated, time: .standard))",
+            "- Recorded: \(timestampOptions.string(from: createdAt))",
             "- Duration: \(ElapsedTimeFormatter.string(from: duration))",
             "- Transcript Model: \(model)"
         ]
