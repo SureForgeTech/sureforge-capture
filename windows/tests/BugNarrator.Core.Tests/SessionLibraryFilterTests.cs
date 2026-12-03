@@ -33,7 +33,7 @@ public sealed class SessionLibraryFilterTests
     }
 
     [Fact]
-    public void RetryNeeded_SitsBetweenLast30DaysAndAllSessions()
+    public void RetryNeeded_SitsBetweenLast30DaysAndTheCustomRange()
     {
         // The selection rule and the spec put Retry Needed after Last 30 Days and before the
         // custom range, so the enum order is load-bearing. The rendered menu's order is listed by

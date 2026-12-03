@@ -186,6 +186,19 @@ final class TranscriptContractFixtureTests: XCTestCase {
                 "Outside UTC the local rendering must differ — that difference is the bug Windows could not see."
             )
         }
+
+        XCTAssertEqual(
+            session.summaryMarkdownContent,
+            session.summaryMarkdownContent(timestampOptions: .current),
+            "The summary's bare property must keep today's local behavior too."
+        )
+        if TimeZone.current.secondsFromGMT(for: session.createdAt) != 0 {
+            XCTAssertNotEqual(
+                session.summaryMarkdownContent,
+                session.summaryMarkdownContent(timestampOptions: .invariant),
+                "The summary keeps the local default; only the fixture renders the invariant form."
+            )
+        }
     }
 
     /// The summary's `- Recorded:` line is part of the pinned bytes now, so it
@@ -417,11 +430,18 @@ final class TranscriptContractFixtureTests: XCTestCase {
     }
 
     private func value(in lines: [String], prefixedBy prefix: String) throws -> String {
-        guard let line = lines.first(where: { $0.hasPrefix(prefix) }) else {
-            throw SharedSummaryContractError.missingLine(prefix)
+        // Exactly one match, like the Windows reducer's Value helper: a second
+        // line with the same prefix means the two platforms could disagree on
+        // which one the fixture pins.
+        let matches = lines.filter { $0.hasPrefix(prefix) }
+        guard matches.count == 1 else {
+            if matches.isEmpty {
+                throw SharedSummaryContractError.missingLine(prefix)
+            }
+            throw SharedSummaryContractError.malformedLine("more than one line prefixed by \(prefix)")
         }
 
-        return String(line.dropFirst(prefix.count))
+        return String(matches[0].dropFirst(prefix.count))
     }
 }
 
