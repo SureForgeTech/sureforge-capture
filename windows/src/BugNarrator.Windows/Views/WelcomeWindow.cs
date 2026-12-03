@@ -14,7 +14,7 @@ namespace BugNarrator.Windows.Views;
 
 /// <summary>
 /// The one-time first-run tour (macOS Views/WelcomeView.swift): three steps — provider, microphone,
-/// hotkeys — each skippable, reopenable from the tray, and honest about what is done. Every gating
+/// hotkeys — each skippable in the tour (recording still needs microphone access when it starts), reopenable from the tray, and honest about what is done. Every gating
 /// decision comes from <see cref="FirstRunFunnel"/>; this class only renders and persists.
 /// </summary>
 public sealed class WelcomeWindow : Window
@@ -256,7 +256,7 @@ public sealed class WelcomeWindow : Window
         open.ToolTip = "Settings opens on the AI provider section while a provider still needs configuring.";
         open.Click += (_, _) => openSettings();
         bodyPanel.Children.Add(open);
-        bodyPanel.Children.Add(BuildBody("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them."));
+        bodyPanel.Children.Add(BuildBody("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them here — recording still needs microphone access when it starts, and hotkeys are optional."));
     }
 
     private void RenderMicrophoneStep(OnboardingSnapshot snapshot)
