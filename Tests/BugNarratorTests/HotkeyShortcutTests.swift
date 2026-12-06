@@ -4,7 +4,7 @@ import XCTest
 @testable import BugNarrator
 
 final class HotkeyShortcutTests: XCTestCase {
-    func testSuggestedShortcutsAlwaysIncludeAModifierSoDictationHotkeysCannotCollide() {
+    func testSuggestedShortcutsAlwaysIncludeAModifier() {
         for action in [HotkeyAction.startRecording, .stopRecording, .captureScreenshot] {
             let shortcut = action.suggestedShortcut
             XCTAssertNotNil(shortcut, "\(action) has no suggested shortcut")
