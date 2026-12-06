@@ -4,6 +4,16 @@ import XCTest
 @testable import BugNarrator
 
 final class HotkeyShortcutTests: XCTestCase {
+    func testSuggestedShortcutsAlwaysIncludeAModifierSoDictationHotkeysCannotCollide() {
+        for action in [HotkeyAction.startRecording, .stopRecording, .captureScreenshot] {
+            let shortcut = action.suggestedShortcut
+            XCTAssertNotNil(shortcut, "\(action) has no suggested shortcut")
+            XCTAssertTrue(shortcut?.isEnabled ?? false)
+            XCTAssertFalse(shortcut?.eventModifiers.isEmpty ?? true)
+            XCTAssertNotEqual(shortcut?.carbonModifiers, 0)
+        }
+    }
+
     func testDisabledShortcutHasNoDisplayOrCarbonModifiers() {
         let shortcut = HotkeyShortcut.disabled
 
