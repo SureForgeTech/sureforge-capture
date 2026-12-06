@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The user guide now explains how SureForge Capture runs alongside the OpenWhispr dictation app (hotkeys, shared microphone, dictating into its text fields, permissions, and why its local transcription server is not an OpenWhispr backend), and a test pins that every suggested shortcut includes a modifier so none can collide with a bare-key dictation hotkey such as the Globe key.
+
 - [FIX] The first-run tour's step copy no longer calls the microphone step simply skippable while the microphone preflight refuses a recording start on both ports. The copy now says the tour steps can be skipped there while recording still needs microphone access when its audio source uses the microphone, matching the preflight the parity matrix's first-run row records (#1133).
 
 - [INTERNAL] The WIN-014 checklist's automation claims are current again. Every item that used to say the behaviour itself was missing now names the test that covers it: the elapsed-time clock (#1142), the Retry Needed filter (#1144), the Summary fallback (#1145), the bundled manifest and fixture binding (#1137), the retry-transcription action (#1146), the system-audio flag (#1147), the tray recovery and update entries (#1160, #1161) and the auto-extraction follow (#1172) all landed since the checklist was written. The parity matrix no longer lists the signed local-server asset as outstanding (#1133 keeps the human evidence).

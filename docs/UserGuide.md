@@ -338,6 +338,16 @@ Export Data**. That writes your sessions as plain JSON that opens anywhere.
 Because it is plain, keep it somewhere you would be comfortable keeping the
 transcripts themselves.
 
+## Using SureForge Capture With OpenWhispr
+
+[OpenWhispr](https://github.com/OpenWhispr/openwhispr) is a separate dictation app for macOS and Windows: press a hotkey, speak, and the text is pasted at the cursor. It runs alongside SureForge Capture without changes. The same advice holds for other dictation apps that paste at the cursor.
+
+- **Hotkeys do not clash by default.** OpenWhispr's default hotkey is the Globe key on macOS and Control+Windows on Windows, neither of which includes a letter key. SureForge Capture shortcuts always combine at least one modifier with a key (the suggested macOS ones are Ctrl+Opt+Cmd+F, Ctrl+Opt+Shift+Cmd+F and Ctrl+Opt+Shift+Cmd+S), and SureForge Capture refuses a shortcut with no modifier. On Windows, do not give SureForge Capture a shortcut built on Control+Windows, because pressing it would also trigger OpenWhispr. If you change OpenWhispr's hotkey, pick one that SureForge Capture does not use.
+- **The microphone is shared.** Both apps can use the microphone at the same time. Do not dictate while a SureForge Capture session is recording, or your dictated words are narrated into the session and heard by the transcript. Likewise, turn off OpenWhispr's automatic meeting transcription while you record a session, so the two do not both transcribe the same call.
+- **Dictating into SureForge Capture works.** OpenWhispr pastes into whichever text field has focus, including the fields in SureForge Capture's windows.
+- **Permissions are separate.** Each app asks for its own Microphone approval. SureForge Capture does not need Accessibility or Input Monitoring; dictation apps do, and you grant those to them only.
+- **The local transcription server is not an OpenWhispr backend.** OpenWhispr's Self-Hosted mode sends plain audio uploads with no extra headers. SureForge Capture's local transcription server answers only requests that carry its secret token, which is kept in a file only your user account can read. An upload without that token is refused, so pointing OpenWhispr's Self-Hosted mode at it does not work.
+
 ## Recording Consent
 
 SureForge Capture records your microphone by default. It can also record **system
