@@ -75,8 +75,12 @@ final class LocalTranscriptionManager: ObservableObject {
     private let dependencies: Dependencies
 
     var executable: URL { directory.appendingPathComponent("bugnarrator-transcription") }
+    /// The size of the package to download, when it is known. The fallback is
+    /// the size of the shipped macOS bundle in v1.1.2 (177,401,257 bytes, the
+    /// figure this app renders), used when the release could not be reached to
+    /// read the real size.
     var downloadSize: String {
-        package.map { ByteCountFormatter.string(fromByteCount: $0.image.size, countStyle: .file) } ?? "about 136 MB"
+        package.map { ByteCountFormatter.string(fromByteCount: $0.image.size, countStyle: .file) } ?? "about 177 MB"
     }
     var supported: Bool {
         #if arch(arm64)
