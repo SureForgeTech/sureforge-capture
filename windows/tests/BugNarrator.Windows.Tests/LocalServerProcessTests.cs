@@ -133,7 +133,14 @@ public sealed class LocalServerProcessTests : IDisposable
         process.Terminate();
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         await exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Task.Delay(500);
+        // The killed children are reaped asynchronously, so the test waits for
+        // the job to be empty rather than sleeping for a fixed span that a
+        // loaded runner can outlast.
+        var reapDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (PingsInJob(process).Count > 0 && DateTime.UtcNow < reapDeadline)
+        {
+            await Task.Delay(100);
+        }
 
         Assert.Empty(PingsInJob(process));
     }

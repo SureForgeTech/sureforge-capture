@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] Two tests wait for what they need instead of sleeping a fixed span: the macOS recording-timer test waits for the timer's tick (up to ten seconds) rather than sleeping 1.3 seconds, and the Windows job-object test waits for the killed children to leave the job rather than sleeping 500 milliseconds. A fixed wait is longer than the test needs when the machine is quick and too short when it is loaded.
+
 - [SECURITY] The transcription server's own dependencies are now hash-locked for every platform. `local-transcription/requirements-server.in` and its universal lock carry the four packages the server imports, and the developer setup installs them with `--require-hashes`, so the bytes that are installed are the bytes that were reviewed. `parakeet-mlx` stays a pinned version on its own: it is Apple-only and cannot be in a lock that also covers Linux, and the setup reads that pin from `requirements.txt` so it cannot drift from it. The lock is covered by the freshness gate the other locks have, so a pin that moves without the lock fails the server's tests. The CI job's install line is the remaining half and needs a change under `.github/workflows/`, which this repository's sandbox cannot push.
 
 - [INTERNAL] Dependabot can propose major updates again. Every ecosystem ignored `version-update:semver-major` for every dependency, so a major — where the breaking changes and many of the fixes live — was never proposed. Actions and the server's pins can now move a major on their own; only Docusaurus and React keep the ignore: a major of Docusaurus rewrites the site, and React moves with it.
