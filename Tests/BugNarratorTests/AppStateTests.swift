@@ -632,7 +632,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(transcriptionCallCount, 1)
     }
 
-    func testCancelSessionResetsToIdleStopsTimerAndRemovesArtifacts() async {
+    func testCancelSessionResetsToIdleStopsTimerAndRemovesArtifacts() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
 
