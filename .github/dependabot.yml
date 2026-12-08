@@ -24,15 +24,22 @@ updates:
       npm:
         patterns: ["*"]
     labels: ["dependencies"]
-    # A major of Docusaurus or React rewrites the docs site, so those are
-    # taken deliberately rather than proposed by the bot. Everything else in
-    # the site can move a major on its own.
+    # A major of Docusaurus rewrites the docs site, so it is taken deliberately
+    # rather than proposed by the bot. React is kept with it: the site has no
+    # first-party React code, but the pinned Docusaurus releases accept React 18
+    # or 19 as their peer range, so the two are best moved together. Everything
+    # else in the site can move a major on its own.
+    #
+    # One name per entry: Dependabot's configuration schema takes a single
+    # dependency name in each ignore condition, not a list of them.
     ignore:
-      - dependency-name:
-          - "@docusaurus/core"
-          - "@docusaurus/preset-classic"
-          - react
-          - react-dom
+      - dependency-name: "@docusaurus/core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@docusaurus/preset-classic"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: react
+        update-types: ["version-update:semver-major"]
+      - dependency-name: react-dom
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "pip"
     directory: "/local-transcription"
@@ -46,5 +53,7 @@ updates:
         patterns: ["*"]
     labels: ["dependencies"]
     # The pins are exact, so a major here is a new API line rather than a
-    # widening range: the pull request runs the server's unit tests, and the
-    # maintainer decides whether the new line is wanted.
+    # widening range, and the maintainer decides whether the new line is
+    # wanted. Four of the five are covered by the server's unit tests in CI;
+    # parakeet-mlx is Apple-only and is filtered out of that install, so a
+    # major of it is not.
