@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] The validation now prints the Swift parse check's status. The check writes its result to a status file and prints nothing itself, so a run without a Swift toolchain looked exactly like a clean parse of every source file; every other status in the validation is echoed for the same reason. A parse failure is echoed before the validation stops, so its reason is in the log too.
+
 - [FIX] Swift code scanning uses Xcode 26 and builds the macOS app without signing.
 
 - [FIX] The version gate's proof now runs one drift per version source: one fixture drifts `VERSION` alone and another drifts the app version alone, and each keeps the shape of the good fixture, so a check that had rotted into one that stopped reading either of them is caught instead of passing the gate. The gate also fails with its own failure line when the depth marker is not a regular file, and its comments no longer claim a limit it does not have — a validator that stopped running the gate is caught by the proof, and only a validator that prints the version gate's failure line and then fails for its own reason can still satisfy it.
