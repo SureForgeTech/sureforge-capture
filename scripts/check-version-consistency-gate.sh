@@ -265,15 +265,24 @@ if ! "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
     fail 'the version check rejected a consistent set of version sources'
 fi
 
-# Drift between VERSION and the app version has to be caught, and the drift
-# has to be the only one. This fixture used to change VERSION alone, so the
-# check failed through the released heading as well, and a check that had
-# rotted into one that stopped comparing project.yml still failed that way:
-# the gate passed that rot. VERSION and the released heading both say 1.2.0
-# here, so project.yml is the single source that disagrees, and a check that
-# stopped comparing it now agrees with everything it reads and the gate
-# catches it.
+# Two drifts, one source at a time. The first leaves project.yml and the
+# released heading agreeing with each other and drifts VERSION alone: a check
+# that had rotted into one that stopped reading VERSION agrees with everything
+# it reads, and the gate catches it. The second leaves VERSION and the
+# released heading agreeing and drifts the app version alone: a check that had
+# rotted into one that stopped comparing project.yml agrees with everything it
+# reads, and the gate catches that one too. Each fixture keeps the shape of
+# the good one — a title and a heading — so a check that rejects it has to
+# reject the version, not the shape.
+
+# VERSION drifts on its own.
 printf '1.2.0\n' >"$workspace/VERSION"
+if "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
+    fail 'the version check accepted a VERSION that does not match the other version sources'
+fi
+
+# The app version drifts on its own: VERSION and the released heading both
+# say 1.2.0, so only project.yml disagrees.
 cat >"$workspace/CHANGELOG-archive.md" <<'MARKDOWN'
 # Changelog archive
 
@@ -282,7 +291,7 @@ cat >"$workspace/CHANGELOG-archive.md" <<'MARKDOWN'
 - The released version.
 MARKDOWN
 if "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
-    fail 'the version check accepted a VERSION that does not match project.yml'
+    fail 'the version check accepted an app version that does not match VERSION'
 fi
 
 printf '1.1.0\n' >"$workspace/VERSION"

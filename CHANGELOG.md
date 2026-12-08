@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [FIX] The version gate's proof now isolates one version source at a time: the drift it runs against the version check disagrees with `project.yml` alone, so a check that had rotted into one that stopped comparing the app version is caught instead of passing the gate. The gate also fails with its own failure line when the depth marker is not a regular file, and its comments no longer claim a limit it does not have — a validator that stopped running the gate is caught by the proof, and only a validator that prints the version gate's failure line and then fails for its own reason can still satisfy it.
+- [FIX] The version gate's proof now runs one drift per version source: one fixture drifts `VERSION` alone and another drifts the app version alone, and each keeps the shape of the good fixture, so a check that had rotted into one that stopped reading either of them is caught instead of passing the gate. The gate also fails with its own failure line when the depth marker is not a regular file, and its comments no longer claim a limit it does not have — a validator that stopped running the gate is caught by the proof, and only a validator that prints the version gate's failure line and then fails for its own reason can still satisfy it.
 
 - [INTERNAL] The deployment runbook now says how to recover code scanning when the repository's own CodeQL workflow is switched off: where the failing Swift job's log is, why the Swift job needs the same Xcode toolchain the macOS job selects, and that re-enabling the workflow is an administrative step. The flow already told the reader to check that the workflow is `active`; the recovery path itself was written down nowhere.
 
