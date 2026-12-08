@@ -632,7 +632,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(transcriptionCallCount, 1)
     }
 
-    func testCancelSessionResetsToIdleStopsTimerAndRemovesArtifacts() async throws {
+    func testCancelSessionResetsToIdleStopsTimerAndRemovesArtifacts() async {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
 
@@ -640,10 +640,10 @@ final class AppStateTests: XCTestCase {
         // The recording timer ticks once a second, so the test waits for the
         // tick rather than sleeping for a fixed span: a loaded runner can take
         // longer than a fixed sleep to reach it, and a fixed wait is longer
-        // than the test needs when the tick arrives on time.
-        let tickDeadline = Date().addingTimeInterval(10)
-        while harness.appState.elapsedDuration < 1, Date() < tickDeadline {
-            try await Task.sleep(for: .milliseconds(50))
+        // than the test needs when the tick arrives on time. The repository's
+        // own wait helper is used, so the deadline is monotonic.
+        await waitUntil(timeoutNanoseconds: 10_000_000_000) {
+            harness.appState.elapsedDuration >= 1
         }
 
         XCTAssertGreaterThanOrEqual(harness.appState.elapsedDuration, 1)
