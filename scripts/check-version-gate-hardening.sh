@@ -164,3 +164,21 @@ if ! grep -q '^FAIL: the version-gate depth marker is not a regular file$' "$wor
     fail 'a depth marker that is not a regular file did not fail the gate with its own failure line'
 fi
 printf 'PASS: a depth marker that is not a regular file fails the gate cleanly\n'
+
+# ── 4. the nested validation runs without the live board audit ─────────────
+# The gate reads the nested validation's failure line to decide that the
+# validation failed for the version contract. The board audit inside that run
+# talks to the live GitHub board, and a board hiccup there would fail the
+# nested validation for another reason and leave the gate reporting a failure
+# it cannot attribute. The repository's own rule is that no merge gate depends
+# on live board state (#962), and the board audit runs as an advisory job.
+#
+# This pins that the nested run is started without it. It is a pin on the
+# invocation, not a reproduction of a board hiccup: the nested run's own
+# behaviour is proved by the gate's step 3, which requires the exact version
+# failure line.
+if ! grep -q 'VALIDATE_SKIP_BOARD_AUDIT=1' "$GATE"; then
+    fail 'the gate does not keep the nested validation off the live board audit'
+fi
+printf 'PASS: the nested validation runs without the live board audit\n'
+

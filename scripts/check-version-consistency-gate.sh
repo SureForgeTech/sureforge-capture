@@ -399,7 +399,14 @@ validation_output="$workspace/validation-output.txt"
 mkdir -p "$clone/$(dirname "$DEPTH_MARKER")"
 printf '%s\n' "$((depth + 1))" >"$clone/$DEPTH_MARKER"
 
-env -u AI_VALIDATOR_BASE_REF \
+# The nested validation runs hermetically. The board audit inside it talks to
+# the live GitHub board, and the repository's own rule is that no merge gate
+# may depend on live board state (#962): a board hiccup inside this clone
+# would fail the nested validation for the wrong reason, and the gate would
+# then report that the nested failure was not the version failure line. The
+# nested run's job is to prove the version contract, and the board audit runs
+# as its own advisory job in CI.
+env -u AI_VALIDATOR_BASE_REF VALIDATE_SKIP_BOARD_AUDIT=1 \
     "$clone/scripts/validate.sh" HEAD >"$validation_output" 2>&1 &
 nested_pid=$!
 nested_status=0

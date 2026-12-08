@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] The version gate's nested validation now runs without the live board audit. The gate reads that run's failure line to decide the validation failed for the version contract, and the board audit inside it talks to the live GitHub board: a board hiccup there would fail the nested run for another reason and leave the gate reporting a failure it cannot attribute. The repository's own rule is that no merge gate depends on live board state, and the board audit runs as its own advisory job.
+
 - [FIX] The validation now prints the Swift parse check's status. The check writes its result to a status file and prints nothing itself, so a run without a Swift toolchain looked exactly like a clean parse of every source file; every other status in the validation is echoed for the same reason. A parse failure is echoed before the validation stops, so its reason is in the log too.
 
 - [FIX] Swift code scanning uses Xcode 26 and builds the macOS app without signing.
