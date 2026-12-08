@@ -20,7 +20,7 @@ lines), `SettingsStore.swift` (reachability probe, lines ~760–815),
 | --- | --- |
 | Server | `local-transcription/server.py`: FastAPI + uvicorn, `GET /health` → `{"status":"ok","model_loaded":…}`, `GET /v1/models`, `POST /v1/audio/transcriptions` (OpenAI-compatible multipart). **Every route requires `Authorization: Bearer <token>`**, except the health check's challenge, which carries a nonce instead of the token and is answered with a proof only a peer that knows the token can produce — the token is created when there is none and kept in a per-user file next to the managed install, so nothing else on the machine can drive the model or receive the recording (#1270). The check runs in front of the router, so a request that is refused is refused from its headers alone and its body is never written to disk. The upload is streamed to disk under a hard size limit and audio is decoded and transcribed one 120 s window at a time, releasing the MLX cache after each window (bounded memory on long recordings, #1229). Default port 8422. |
 | Inference | `parakeet-mlx` (Apple MLX). **Apple Silicon only** — `build_standalone.sh` refuses non-arm64. |
-| Packaging | PyInstaller-style standalone binary `bugnarrator-transcription`, shipped as a signed + notarized DMG release asset (`bugnarrator-transcription-macos-arm64.dmg`, ~136 MB) plus a `.sha256` manifest, on its own release cadence. |
+| Packaging | PyInstaller-style standalone binary `bugnarrator-transcription`, shipped as a signed + notarized DMG release asset (`bugnarrator-transcription-macos-arm64.dmg`, 177.4 MB in v1.1.2 — 177,401,257 bytes, the figure the app's own download hint shows; measured from the release asset on 2026-12-08) plus a `.sha256` manifest, on its own release cadence. |
 | Discovery of a package | `discover()` pages the GitHub Releases API (≤20 pages × 30) for the first non-draft, non-prerelease release carrying both assets, size-bounded, and only from `https://github.com/SureForgeTech/sureforge-capture/releases/download/`. |
 | Install | Download manifest + image, SHA-256 + size check, `codesign --verify --strict -R <publisher requirement>` on the image and on the binary, `hdiutil attach` read-only, copy to `~/Library/Application Support/BugNarrator/LocalTranscription/`, verify again, atomic move. Install dir must not be a symlink. |
 | Launch | Verify the binary's signature again, then run it through `/bin/sh` job control in its own process group (so TERM/KILL reaches uvicorn's children), stdout discarded, stderr captured for the exit message, `Models/` under the install dir as the weights cache. The bearer token is handed over in the environment (`BUGNARRATOR_TRANSCRIPTION_TOKEN`), never on the command line. |
@@ -56,7 +56,8 @@ lines), `SettingsStore.swift` (reachability probe, lines ~760–815),
    `--host` to `127.0.0.1`; the Windows launch passes it explicitly so a
    future default change cannot widen the bind.
 6. **Size.** A CPU ONNX build (onnxruntime + weights ~600 MB fp32, ~300 MB
-   int8) is larger than the 136 MB MLX bundle. The weights should be
+   int8) is larger than the 177.4 MB MLX bundle (the shipped asset's size in
+   v1.1.2 — 177,401,257 bytes — measured on 2026-12-08). The weights should be
    downloaded by the server on first request (as macOS already does into
    `Models/`), keeping the executable itself under ~80 MB.
 
