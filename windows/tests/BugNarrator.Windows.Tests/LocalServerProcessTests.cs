@@ -135,9 +135,11 @@ public sealed class LocalServerProcessTests : IDisposable
         await exit.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // The killed children are reaped asynchronously, so the test waits for
         // the job to be empty rather than sleeping for a fixed span that a
-        // loaded runner can outlast.
-        var reapDeadline = DateTime.UtcNow.AddSeconds(10);
-        while (PingsInJob(process).Count > 0 && DateTime.UtcNow < reapDeadline)
+        // loaded runner can outlast. The deadline is a stopwatch rather than
+        // the wall clock: a clock step on the runner must not end the wait
+        // early and fail the test while the children were reaped correctly.
+        var reapClock = System.Diagnostics.Stopwatch.StartNew();
+        while (PingsInJob(process).Count > 0 && reapClock.Elapsed < TimeSpan.FromSeconds(10))
         {
             await Task.Delay(100);
         }
