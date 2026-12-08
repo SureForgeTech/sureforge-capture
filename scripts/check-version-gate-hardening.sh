@@ -10,7 +10,9 @@
 #     only one process while the whole-tree claim stood;
 #   - a depth marker that is not a plain decimal depth (leading zeros, too many
 #     digits) fails with the gate's own failure line instead of a raw shell
-#     arithmetic error.
+#     arithmetic error;
+#   - a depth marker that is not a regular file at all fails with the gate's
+#     own failure line instead of a raw shell redirection error.
 #
 # The tests run the real gate and its real helpers, not a copy of their logic.
 
@@ -146,3 +148,19 @@ if ! grep -q 'the nesting limit was reached' "$workspace/marker-control.out"; th
     fail 'a usable depth marker did not reach the nesting limit cleanly'
 fi
 printf 'PASS: a depth marker that is not a plain decimal depth fails the gate cleanly\n'
+
+# A marker that is not a regular file cannot be read as a depth at all. The
+# gate has to say so in its own words: reading it with a redirection would
+# otherwise abort the run with a raw shell error that names neither the marker
+# nor the gate.
+tree="$workspace/marker-directory"
+make_tree "$tree"
+mkdir -p "$tree/artifacts/validation/version-gate-depth"
+if "$tree/scripts/check-version-consistency-gate.sh" >"$workspace/marker-directory.out" 2>&1; then
+    fail 'the gate accepted a depth marker that is not a regular file'
+fi
+if ! grep -q '^FAIL: the version-gate depth marker is not a regular file$' "$workspace/marker-directory.out"; then
+    cat "$workspace/marker-directory.out" >&2
+    fail 'a depth marker that is not a regular file did not fail the gate with its own failure line'
+fi
+printf 'PASS: a depth marker that is not a regular file fails the gate cleanly\n'
