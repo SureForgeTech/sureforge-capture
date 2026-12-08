@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [SECURITY] The transcription server's own dependencies are now hash-locked for every platform. `local-transcription/requirements-server.in` and its universal lock carry the four packages the server imports, and the developer setup installs them with `--require-hashes`, so the bytes that are installed are the bytes that were reviewed. `parakeet-mlx` stays a pinned version on its own: it is Apple-only and cannot be in a lock that also covers Linux. The CI job's install line is the remaining half and needs a change under `.github/workflows/`, which this repository's sandbox cannot push.
+
 - [INTERNAL] Dependabot can propose major updates again. Every ecosystem ignored `version-update:semver-major` for every dependency, so a major — where the breaking changes and many of the fixes live — was never proposed. Actions and the server's pins can now move a major on their own; only Docusaurus and React keep the ignore: a major of Docusaurus rewrites the site, and React moves with it.
 
 - [INTERNAL] The local server's download hints no longer quote a size that is not the shipped one. The macOS fallback says "about 177 MB", the size of the v1.1.2 bundle the app ships, instead of "about 136 MB". The Windows hint drops the size altogether: no Windows server package has been published, so the figure it quoted was the macOS bundle's, and the panel now says what is true of the Windows build — the model weights download on first start and need additional disk space.

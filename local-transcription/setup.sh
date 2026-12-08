@@ -10,7 +10,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="${VENV_DIR:-$SCRIPT_DIR/venv}"
-REQUIREMENTS="$SCRIPT_DIR/requirements.txt"
+SERVER_LOCK="$SCRIPT_DIR/requirements-server.lock"
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "error: ffmpeg is required. Install it with: brew install ffmpeg" >&2
@@ -49,7 +49,16 @@ echo "Creating virtual environment at $VENV_DIR..."
 
 echo "Installing dependencies..."
 "$VENV_DIR/bin/python" -m pip install --upgrade pip --quiet
-"$VENV_DIR/bin/python" -m pip install -r "$REQUIREMENTS" --quiet
+# The server's own dependencies come from the hash-locked file, so the bytes
+# that are installed are the bytes that were reviewed. parakeet-mlx is
+# Apple-only and cannot be in that lock (mlx has no Linux wheels), so it is
+# installed from its pinned version in requirements.txt.
+"$VENV_DIR/bin/python" -m pip install --require-hashes --only-binary=:all: \
+    -r "$SERVER_LOCK" --quiet
+# parakeet-mlx is installed by its pinned version alone: installing the whole
+# requirements.txt here would re-resolve the four server dependencies without
+# their hashes and undo the lock.
+"$VENV_DIR/bin/python" -m pip install "parakeet-mlx==0.7.0" --quiet
 
 echo ""
 echo "Setup complete."
