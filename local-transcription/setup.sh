@@ -11,6 +11,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV_DIR="${VENV_DIR:-$SCRIPT_DIR/venv}"
 SERVER_LOCK="$SCRIPT_DIR/requirements-server.lock"
+# parakeet-mlx is installed by the pin requirements.txt carries, so the version
+# Dependabot bumps there is the version that gets installed. The pin is read
+# rather than written out here: a copy would drift from the file.
+PARAKEET_MLX_PIN="$(grep -m1 '^parakeet-mlx==' "$SCRIPT_DIR/requirements.txt" || true)"
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "error: ffmpeg is required. Install it with: brew install ffmpeg" >&2
@@ -52,13 +56,16 @@ echo "Installing dependencies..."
 # The server's own dependencies come from the hash-locked file, so the bytes
 # that are installed are the bytes that were reviewed. parakeet-mlx is
 # Apple-only and cannot be in that lock (mlx has no Linux wheels), so it is
-# installed from its pinned version in requirements.txt.
+# installed by its pinned version alone: installing the whole requirements.txt
+# here would re-resolve the four server dependencies without their hashes and
+# undo the lock.
+if [[ -z "$PARAKEET_MLX_PIN" ]]; then
+    echo "error: no parakeet-mlx pin found in $SCRIPT_DIR/requirements.txt" >&2
+    exit 1
+fi
 "$VENV_DIR/bin/python" -m pip install --require-hashes --only-binary=:all: \
     -r "$SERVER_LOCK" --quiet
-# parakeet-mlx is installed by its pinned version alone: installing the whole
-# requirements.txt here would re-resolve the four server dependencies without
-# their hashes and undo the lock.
-"$VENV_DIR/bin/python" -m pip install "parakeet-mlx==0.7.0" --quiet
+"$VENV_DIR/bin/python" -m pip install "$PARAKEET_MLX_PIN" --quiet
 
 echo ""
 echo "Setup complete."

@@ -1131,6 +1131,7 @@ server.main()
                 "requirements-windows.in",
                 ("requirements-windows.lock", "requirements-windows-arm64.lock"),
             ),
+            ("requirements-server.in", ("requirements-server.lock",)),
         ):
             pins = self._exact_pins(here / source)
             self.assertTrue(pins)
