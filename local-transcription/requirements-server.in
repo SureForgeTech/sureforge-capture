@@ -1,0 +1,14 @@
+# The transcription server's own runtime dependencies, hash-locked.
+#
+# This mirrors requirements.txt minus parakeet-mlx (Apple-only, imported
+# lazily): fastapi, uvicorn, python-multipart and numpy are what the server
+# and its tests import on every platform. The lock is compiled universally, so
+# the same hashes cover macOS and Linux, and it is installed with
+# --require-hashes: the bytes that are installed are the bytes that were
+# reviewed.
+#
+# Regenerate with ./relock.sh after changing any pin here.
+fastapi==0.162.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+numpy==2.5.4
