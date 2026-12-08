@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [INTERNAL] Dependabot can propose major updates again. Every ecosystem ignored `version-update:semver-major` for every dependency, so a major — where the breaking changes and many of the fixes live — was never proposed. Actions and the server's pins can now move a major on their own; only Docusaurus and React keep the ignore, because a major of those rewrites the docs site.
+- [INTERNAL] Dependabot can propose major updates again. Every ecosystem ignored `version-update:semver-major` for every dependency, so a major — where the breaking changes and many of the fixes live — was never proposed. Actions and the server's pins can now move a major on their own; only Docusaurus and React keep the ignore: a major of Docusaurus rewrites the site, and React moves with it.
 
 - [INTERNAL] The local server's download hints no longer quote a size that is not the shipped one. The macOS fallback says "about 177 MB", the size of the v1.1.2 bundle the app ships, instead of "about 136 MB". The Windows hint drops the size altogether: no Windows server package has been published, so the figure it quoted was the macOS bundle's, and the panel now says what is true of the Windows build — the model weights download on first start and need additional disk space.
 
