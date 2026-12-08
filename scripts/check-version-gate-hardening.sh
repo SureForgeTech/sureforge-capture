@@ -191,4 +191,4 @@ if ! awk '
 ' "$GATE"; then
     fail 'the gate does not keep the nested validation off the live board audit'
 fi
-printf 'PASS: the nested validation runs without the live board audit\n' 
+printf 'PASS: the nested validation runs without the live board audit\n'
