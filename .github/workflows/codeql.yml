@@ -1,6 +1,8 @@
 name: CodeQL
 
 on:
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       include_swift:
@@ -16,8 +18,8 @@ permissions: {}
 
 jobs:
   # Swift is the main product language (230 files under Sources/) but analyzing
-  # it needs a hosted macOS runner, which is metered. The weekly scan stays on
-  # the cheap runners; Swift rides the monthly cron and any manual dispatch that
+  # it needs a hosted macOS runner, which is metered. Pull requests and weekly
+  # runs scan the other languages; Swift runs monthly and on manual dispatch that
   # asks for it. Computing the list here keeps that policy in one readable
   # place — the previous hard-coded matrix silently ignored the include_swift
   # input entirely, so Swift was never analyzed at all (#919).
@@ -59,7 +61,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: languages
-    runs-on: ${{ matrix.language == 'swift' && 'macos-latest' || matrix.language == 'csharp' && 'windows-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.language == 'swift' && 'macos-26' || matrix.language == 'csharp' && 'windows-latest' || 'ubuntu-latest' }}
     # Measured 2026-10-31 over the last 8 completed runs: actions, python and
     # javascript-typescript finish in about 1 min and csharp in at most 4 min, so
     # 15 min covers them. Swift builds the Xcode project first: its successful
@@ -82,10 +84,30 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select Xcode 26
+        if: matrix.language == 'swift'
+        run: |
+          xcode_app=$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' -print | sort -V | tail -1)
+          developer_dir=${xcode_app:+$xcode_app/Contents/Developer}
+          version=$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)
+          if [[ "$version" != "Xcode 26."* ]]; then
+            echo "::error::Expected Xcode 26 on the macos-26 runner. Found: $version"
+            exit 1
+          fi
+          if [[ -n "$developer_dir" ]]; then
+            echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+          fi
+          echo "$version"
+
+      - name: Resolve Swift packages
+        if: matrix.language == 'swift'
+        run: xcodebuild -resolvePackageDependencies -project BugNarrator.xcodeproj -scheme BugNarrator
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'swift' && 'manual' || '' }}
 
       - name: Setup .NET
         if: matrix.language == 'csharp'
@@ -98,8 +120,15 @@ jobs:
         shell: pwsh
         run: ./windows/scripts/build-windows.ps1 -Configuration Debug
 
+      - name: Build Swift app
+        if: matrix.language == 'swift'
+        run: |
+          xcodebuild -project BugNarrator.xcodeproj -scheme BugNarrator \
+            -configuration Debug -destination 'platform=macOS,arch=arm64' \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+
       - name: Autobuild
-        if: matrix.language != 'csharp'
+        if: matrix.language != 'csharp' && matrix.language != 'swift'
         uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
       - name: Perform CodeQL Analysis
