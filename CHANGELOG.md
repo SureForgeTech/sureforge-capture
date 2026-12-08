@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The local server's download hints no longer quote a size that is not the shipped one. The macOS fallback says "about 177 MB", the size of the v1.1.2 bundle the app ships, instead of "about 136 MB". The Windows hint drops the size altogether: no Windows server package has been published, so the figure it quoted was the macOS bundle's, and the panel now says what is true of the Windows build — the model weights download on first start and need additional disk space.
+
 - [INTERNAL] The architecture document's size for the standalone transcription server is corrected: the shipped asset is 177.4 MB (177,401,257 bytes, the figure the app's own download hint shows; measured from the v1.1.2 release asset on 2026-12-08), not the ~136 MB the document and the Windows size plan still quoted.
 
 - [FIX] The version gate's nested validation now runs without the live board audit, so its outcome depends on the version contract alone. When the nested run gets past the version gate — a committed validator that swallows the version failure — it would carry on into the board audit, which talks to the live GitHub board, and a board hiccup inside the clone would fail it for a reason that has nothing to do with the version contract; the gate decides from the nested run's failure line, so such an unrelated failure is read as proof and the gate would pass although the version contract was broken. The repository's own rule is that no merge gate depends on live board state, and the board audit runs as its own advisory job.

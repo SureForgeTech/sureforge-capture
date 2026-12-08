@@ -150,7 +150,7 @@ public sealed class SettingsWindow : Window
             Children =
             {
                 BuildLabel("Local (Parakeet) Server"),
-                BuildHint("Local server download: about 136 MB. Model weights download on first start and require additional disk space."),
+                BuildHint("Local server: the model weights download on first start and require additional disk space."),
                 localServerStatusTextBlock,
                 new WrapPanel
                 {
