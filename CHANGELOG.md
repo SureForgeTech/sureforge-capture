@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The deployment runbook now says how to recover code scanning when the repository's own CodeQL workflow is switched off: where the failing Swift job's log is, why the Swift job needs the same Xcode toolchain the macOS job selects, and that re-enabling the workflow is an administrative step. The flow already told the reader to check that the workflow is `active`; the recovery path itself was written down nowhere.
+
 - [INTERNAL] The user guide now explains how SureForge Capture runs alongside the OpenWhispr dictation app (hotkeys, shared microphone, dictating into its text fields, permissions, and why its local transcription server is not an OpenWhispr backend), and a test pins that every suggested shortcut includes a modifier so none can collide with a bare-key dictation hotkey such as the Globe key.
 
 - [FIX] The first-run tour's step copy no longer calls the microphone step simply skippable while the microphone preflight refuses a recording start on both ports. The copy now says the tour steps can be skipped there while recording still needs microphone access when its audio source uses the microphone, matching the preflight the parity matrix's first-run row records (#1133).
