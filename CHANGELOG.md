@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The architecture document's size for the standalone transcription server is corrected: the shipped asset is 169 MB (measured from the v1.1.2 release asset on 2026-12-08), not the ~136 MB the document and the Windows size plan still quoted.
+
 - [FIX] The version gate's nested validation now runs without the live board audit, so its outcome depends on the version contract alone. When the nested run gets past the version gate — a committed validator that swallows the version failure — it would carry on into the board audit, which talks to the live GitHub board, and a board hiccup inside the clone would fail it for a reason that has nothing to do with the version contract; the gate decides from the nested run's failure line, so such an unrelated failure is read as proof and the gate would pass although the version contract was broken. The repository's own rule is that no merge gate depends on live board state, and the board audit runs as its own advisory job.
 
 - [FIX] The validation now prints the Swift parse check's status. The check writes its result to a status file and prints nothing itself, so a run without a Swift toolchain looked exactly like a clean parse of every source file; every other status in the validation is echoed for the same reason. A parse failure is echoed before the validation stops, so its reason is in the log too.
