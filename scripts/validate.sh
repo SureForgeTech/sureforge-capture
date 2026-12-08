@@ -340,7 +340,18 @@ fi
 # Always run the cloud-portable Swift parse check. It self-skips with a clean
 # exit when no Swift toolchain is available, and fails the build only on
 # syntax errors — never on missing toolchains or missing imports.
-"${ROOT}/scripts/swift-parse-check.sh"
+#
+# The parse check writes its result to the status file and prints nothing
+# itself, so a NOT RUN used to be invisible in the log and looked exactly like
+# a clean run — the same defect the other statuses were fixed for (#1012).
+# Echoing the status makes the outcome visible wherever the log is read, and
+# the failing case is echoed before the validation stops, so the reason is in
+# the log too and not only in the artifacts directory.
+if ! "${ROOT}/scripts/swift-parse-check.sh"; then
+    cat "${VALIDATION_ARTIFACT_DIR}/swift-parse-status.txt" >&2
+    exit 1
+fi
+cat "${VALIDATION_ARTIFACT_DIR}/swift-parse-status.txt"
 
 # The board audit talks to the live GitHub board, so it cannot be part of a
 # hermetic merge gate: a board hiccup or a mislabeled issue would fail every
