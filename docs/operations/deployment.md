@@ -26,6 +26,17 @@ There is no hosted backend deployment at this time. Deployment therefore means p
 7. Publish the app and local-server artifacts, checksums, and provenance to GitHub Releases
 8. Validate the public downloads on a second Mac when practical
 
+## Code Scanning Recovery
+
+Code scanning runs from the repository's own workflow file, `.github/workflows/codeql.yml`. When `gh api repos/SureForgeTech/sureforge-capture/actions/workflows/codeql.yml --jq .state` answers anything other than `active`, that workflow is switched off: it produces no runs and no new alerts, and the Swift code is not analysed at all. GitHub's default code-scanning setup — the second entry in the Actions tab, also named `CodeQL` — does not cover Swift, so it cannot stand in for it.
+
+Recovering it is two steps, and the second one is not an agent's step:
+
+1. **Read why the last run failed.** The Swift job runs on `macos-latest` with a 60-minute budget and builds the Xcode project under CodeQL instrumentation. `BugNarrator.xcodeproj` is objectVersion 77 and needs Xcode 26, which the macOS build-and-test job selects on the `macos-26` runner (see `.github/workflows/ci.yml`), so a Swift analysis that builds the project needs that toolchain as well, or a budget that fits the build it actually runs. The failing step is in the run log: `gh run list --repo SureForgeTech/sureforge-capture --workflow codeql.yml` names the run, and `gh run view <run-id> --repo SureForgeTech/sureforge-capture --log` prints it. `--log-failed` prints nothing for a job that the time budget cancelled rather than failed, so read the whole log when the job was cancelled. Both need a credential with `actions: read`.
+2. **Re-enable the workflow.** `gh workflow enable .github/workflows/codeql.yml --repo SureForgeTech/sureforge-capture`. This is a repository setting and needs administrative permission on the repository; agents working inside the sealed sandbox do not carry it, and edits under `.github/workflows/` are made outside the sandbox.
+
+The evidence that the gap is closed is a completed run of the repository's own workflow in which an `Analyze (swift)` job concluded successfully. The silence of the default setup says nothing about Swift.
+
 ## Production Artifact Targets
 
 Current production artifacts:
