@@ -14,7 +14,7 @@ SERVER_LOCK="$SCRIPT_DIR/requirements-server.lock"
 # parakeet-mlx is installed by the pin requirements.txt carries, so the version
 # Dependabot bumps there is the version that gets installed. The pin is read
 # rather than written out here: a copy would drift from the file.
-PARAKEET_MLX_PIN="$(grep -m1 '^parakeet-mlx==' "$SCRIPT_DIR/requirements.txt" || true)"
+PARAKEET_MLX_PIN="$(grep -m1 '^parakeet-mlx==' "$SCRIPT_DIR/requirements.txt" | sed 's/[[:space:]]*#.*$//; s/[[:space:]]*$//' || true)"
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
     echo "error: ffmpeg is required. Install it with: brew install ffmpeg" >&2
