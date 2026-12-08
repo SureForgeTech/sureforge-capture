@@ -26,11 +26,13 @@
 #
 # What question 3 does not establish: that no committed change can make the
 # validation swallow the failure. A validator that prints the version gate's
-# failure line and then fails for its own reason would satisfy the proof, and
-# so would a validator that stopped running the gate. Those are committed
-# changes, visible in the diff that introduced them, and the independent review
-# of that change is what catches them — the same way it catches any other
-# committed change that weakens a check.
+# failure line and then fails for its own reason would satisfy the proof. A
+# validator that stopped running the gate is not one of those: the proof
+# catches that, because the clone's validation would then pass and the gate
+# says the validation passed although the contract was broken. The one that
+# remains is a committed change, visible in the diff that introduced it, and
+# the independent review of that change is what catches it — the same way it
+# catches any other committed change that weakens a check.
 #
 # The third question is answered by running the validation in a clone whose
 # version sources are broken. The clone's own gate then stops at its
@@ -263,8 +265,22 @@ if ! "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
     fail 'the version check rejected a consistent set of version sources'
 fi
 
-# Drift between VERSION and the app version has to be caught.
+# Drift between VERSION and the app version has to be caught, and the drift
+# has to be the only one. This fixture used to change VERSION alone, so the
+# check failed through the released heading as well, and a check that had
+# rotted into one that stopped comparing project.yml still failed that way:
+# the gate passed that rot. VERSION and the released heading both say 1.2.0
+# here, so project.yml is the single source that disagrees, and a check that
+# stopped comparing it now agrees with everything it reads and the gate
+# catches it.
 printf '1.2.0\n' >"$workspace/VERSION"
+cat >"$workspace/CHANGELOG-archive.md" <<'MARKDOWN'
+# Changelog archive
+
+## 1.2.0
+
+- The released version.
+MARKDOWN
 if "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
     fail 'the version check accepted a VERSION that does not match project.yml'
 fi
@@ -317,6 +333,12 @@ if [[ -e "$depth_file" ]]; then
         # The marker belongs to a throwaway clone. A tracked one would reset the
         # count in every clone and defeat the limit.
         fail "the version-gate depth marker is tracked; it must never be committed"
+    fi
+    # The marker is a file the gate reads a depth out of. A path that is not a
+    # regular file cannot be read as one, and the redirection below would abort
+    # the run with a raw shell error instead of the gate's own failure line.
+    if [[ ! -f "$depth_file" ]]; then
+        fail 'the version-gate depth marker is not a regular file'
     fi
     depth="$(tr -d '[:space:]' <"$depth_file")"
     # Plain decimal, no leading zeros and no more than two digits: bash
