@@ -12,7 +12,9 @@
 #     digits) fails with the gate's own failure line instead of a raw shell
 #     arithmetic error;
 #   - a depth marker that is not a regular file at all fails with the gate's
-#     own failure line instead of a raw shell redirection error.
+#     own failure line instead of a raw shell redirection error;
+#   - the nested validation runs without the live board audit, so its outcome
+#     depends on the version contract alone.
 #
 # The tests run the real gate and its real helpers, not a copy of their logic.
 
@@ -164,3 +166,29 @@ if ! grep -q '^FAIL: the version-gate depth marker is not a regular file$' "$wor
     fail 'a depth marker that is not a regular file did not fail the gate with its own failure line'
 fi
 printf 'PASS: a depth marker that is not a regular file fails the gate cleanly\n'
+
+# ── 4. the nested validation runs without the live board audit ─────────────
+# The gate reads the nested validation's failure line to decide that the
+# validation failed for the version contract. When the nested run gets past
+# the version gate — a committed validator that swallows the version failure —
+# it carries on into the board audit, which talks to the live GitHub board, and
+# a board hiccup inside the clone would fail it for a reason that has nothing
+# to do with the version contract. The repository's own rule is that no merge
+# gate depends on live board state (#962), and the board audit runs as an
+# advisory job.
+#
+# This pins that the nested run is started without it. The pin is anchored to
+# the invocation itself — the flag on the line that starts the nested
+# validation — so a mention of the flag in a comment, or the flag on some
+# other command, does not satisfy it. It is a pin on the invocation, not a
+# reproduction of a board hiccup: the nested run's own behaviour is proved by
+# the gate's step 3, which requires the exact version failure line.
+if ! awk '
+    /^env -u AI_VALIDATOR_BASE_REF VALIDATE_SKIP_BOARD_AUDIT=1 \\$/ {
+        if ((getline line) > 0 && line ~ /"\$clone\/scripts\/validate\.sh" HEAD/) { found = 1 }
+    }
+    END { exit(found ? 0 : 1) }
+' "$GATE"; then
+    fail 'the gate does not keep the nested validation off the live board audit'
+fi
+printf 'PASS: the nested validation runs without the live board audit\n'
