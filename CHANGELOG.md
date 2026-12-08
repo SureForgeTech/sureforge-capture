@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The WIN-014 checklist no longer says that a `contract-fixtures/`-only change runs neither platform suite: since #1140 landed, both the macOS and the Windows gate in `.github/workflows/ci.yml` include `^contract-fixtures/`, so a fixture-only change re-proves the named tests. The status of every item still lives on #1133.
+
 - [INTERNAL] The user guide now explains how SureForge Capture runs alongside the OpenWhispr dictation app (hotkeys, shared microphone, dictating into its text fields, permissions, and why its local transcription server is not an OpenWhispr backend), and a test pins that every suggested shortcut includes a modifier so none can collide with a bare-key dictation hotkey such as the Globe key.
 
 - [FIX] The first-run tour's step copy no longer calls the microphone step simply skippable while the microphone preflight refuses a recording start on both ports. The copy now says the tour steps can be skipped there while recording still needs microphone access when its audio source uses the microphone, matching the preflight the parity matrix's first-run row records (#1133).
