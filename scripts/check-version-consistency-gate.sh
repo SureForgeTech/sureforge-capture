@@ -266,10 +266,13 @@ if ! "$workspace/scripts/check_version_consistency.sh" >/dev/null 2>&1; then
 fi
 
 # Drift between VERSION and the app version has to be caught, and the drift
-# has to be the only one. VERSION and the released heading both say 1.2.0
-# here, so project.yml is the single source that disagrees: a check that had
-# rotted into one that stopped comparing project.yml would still agree with
-# everything it reads, and the gate would pass that rot.
+# has to be the only one. This fixture used to change VERSION alone, so the
+# check failed through the released heading as well, and a check that had
+# rotted into one that stopped comparing project.yml still failed that way:
+# the gate passed that rot. VERSION and the released heading both say 1.2.0
+# here, so project.yml is the single source that disagrees, and a check that
+# stopped comparing it now agrees with everything it reads and the gate
+# catches it.
 printf '1.2.0\n' >"$workspace/VERSION"
 cat >"$workspace/CHANGELOG-archive.md" <<'MARKDOWN'
 # Changelog archive
