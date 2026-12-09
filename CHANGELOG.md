@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [FEATURE] macOS recording controls shrink to a timer, screenshot button, and Stop Recording while a session is active. Opening the controls from the start shortcut or restoring them after screenshot selection leaves keyboard focus with the app under test.
+- [FEATURE] macOS local transcription setup shows Parakeet's model size, license, download progress, and readiness. The managed helper verifies the pinned model files, keeps resumable downloads in its cache, and can retry model setup without reinstalling the helper.
+
 - [INTERNAL] Two tests wait for what they need instead of sleeping a fixed span: the macOS recording-timer test waits for the timer's tick with the repository's own monotonic wait helper (up to ten seconds) rather than sleeping 1.3 seconds, and the Windows job-object test waits for the killed children to leave the job on a monotonic stopwatch rather than sleeping 500 milliseconds. A fixed wait is longer than the test needs when the machine is quick and too short when it is loaded.
 
 - [SECURITY] The transcription server's own dependencies are now hash-locked for every platform. `local-transcription/requirements-server.in` and its universal lock carry the four packages the server imports, and the developer setup installs them with `--require-hashes`, so the bytes that are installed are the bytes that were reviewed. `parakeet-mlx` stays a pinned version on its own: it is Apple-only and cannot be in a lock that also covers Linux, and the setup reads that pin from `requirements.txt` so it cannot drift from it. The lock is covered by the freshness gate the other locks have, so a pin that moves without the lock fails the server's tests. The CI job's install line is the remaining half and needs a change under `.github/workflows/`, which this repository's sandbox cannot push.

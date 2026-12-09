@@ -6,6 +6,7 @@ final class AppState: ObservableObject {
     @Published var showDiscardConfirmation = false
     @Published var isPresentingSystemAudioExplainer = false
     private var systemAudioExplainerAcknowledged = false
+    private var isStartingRecording = false
 
     let settingsStore: SettingsStore
     let transcriptStore: TranscriptStore
@@ -57,6 +58,7 @@ final class AppState: ObservableObject {
     var showAboutWindow: (() -> Void)? { get { appUtilityActions.showAboutWindow } set { appUtilityActions.showAboutWindow = newValue } }
     var showChangelogWindow: (() -> Void)? { get { appUtilityActions.showChangelogWindow } set { appUtilityActions.showChangelogWindow = newValue } }
     var showSupportWindow: (() -> Void)? { get { appUtilityActions.showSupportWindow } set { appUtilityActions.showSupportWindow = newValue } }
+    var showActiveRecordingControls: (() -> Void)?
     var showRecordingControlWindow: (() -> Void)? { get { appUtilityActions.showRecordingControlWindow } set { appUtilityActions.showRecordingControlWindow = newValue } }
 
     private let transcriptionClient: any TranscriptionServing
@@ -321,7 +323,7 @@ final class AppState: ObservableObject {
                 .sink { [weak localTranscriptionManager] provider in
                     guard provider == .parakeetLocal else { return }
                     Task { @MainActor [weak localTranscriptionManager] in
-                        localTranscriptionManager?.ensureInstalledAndStarted()
+                        localTranscriptionManager?.start()
                     }
                 }
         }
@@ -395,8 +397,21 @@ final class AppState: ObservableObject {
         recordingSessionController.setTerminationPending(pending)
     }
 
+    private enum RecordingStartDisposition {
+        case recording, needsAttention, ignored
+    }
+
     func startSession() async {
-        guard !recordingSessionController.terminationPending, transcriptionRecovery.retryingSessionID == nil else { return }
+        _ = await startRecordingSession()
+    }
+
+    private func startRecordingSession() async -> RecordingStartDisposition {
+        guard !isStartingRecording, !isPresentingSystemAudioExplainer,
+              !recordingSessionController.terminationPending, transcriptionRecovery.retryingSessionID == nil else {
+            return .ignored
+        }
+        isStartingRecording = true
+        defer { isStartingRecording = false }
         recordingLogger.info(.sessionStartRequested, "A feedback session start was requested.")
 
         // A provider is needed to transcribe, not to record (#1401). The stop
@@ -410,7 +425,7 @@ final class AppState: ObservableObject {
             acknowledged: systemAudioExplainerAcknowledged
         ) {
             isPresentingSystemAudioExplainer = true
-            return
+            return .needsAttention
         }
         systemAudioExplainerAcknowledged = false
 
@@ -419,6 +434,11 @@ final class AppState: ObservableObject {
             activityReason: recordingStatusMessages.recordingActivityReason()
         )
         recordingSessionStartStatusPresenter.present(outcome)
+        switch outcome {
+        case .started, .restored: return .recording
+        case .preflightFailure, .failure: return .needsAttention
+        case .transitionInProgress, .busy: return .ignored
+        }
     }
 
     /// User dismissed the system-audio explainer; proceed with the recording.
@@ -520,13 +540,19 @@ final class AppState: ObservableObject {
     }
 
     func openRecordingControlsAndStartSession() async {
-        appUtilityActions.openRecordingControls()
-
-        guard status.phase != .recording else {
+        if status.phase == .recording {
+            showActiveRecordingControls?()
             return
         }
 
-        await startSession()
+        switch await startRecordingSession() {
+        case .recording:
+            showActiveRecordingControls?()
+        case .needsAttention:
+            appUtilityActions.openRecordingControls()
+        case .ignored:
+            break
+        }
     }
 
     /// Presents the changelog once after a version bump. Records the shown

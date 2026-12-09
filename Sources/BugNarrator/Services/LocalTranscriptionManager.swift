@@ -69,7 +69,9 @@ final class LocalTranscriptionManager: ObservableObject {
     private var operation: Task<Void, Never>?
     private var startOperation: Task<Void, Never>?
     private var provisioningTask: Task<Void, Never>?
+    private var helperUpdate: Task<Void, Never>?
     private var shuttingDown = false
+    private var retryModelAfterExit = false
     private var terminationObserver: AnyCancellable?
     private let session: URLSession
     private let dependencies: Dependencies
@@ -157,9 +159,10 @@ final class LocalTranscriptionManager: ObservableObject {
         return segments.count >= 2 && segments.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
-    func discover() async {
-        guard package == nil, !busy, supported, !shuttingDown else { return }
+    func discover(refresh: Bool = false) async {
+        guard refresh || package == nil, !busy, supported, !shuttingDown else { return }
         busy = true
+        if refresh { package = nil }
         defer { busy = false }
         do {
             // App and server releases have independent cadences. Search bounded pages.
@@ -186,6 +189,19 @@ final class LocalTranscriptionManager: ObservableObject {
         }
     }
 
+    func updateLocalHelper() async {
+        guard installed, !running, !busy, helperUpdate == nil, !shuttingDown else { return }
+        let update = Task { [weak self] in
+            guard let self else { return }
+            await self.discover(refresh: true)
+            self.helperUpdate = nil
+            guard !Task.isCancelled else { return }
+            self.installAndStart()
+        }
+        helperUpdate = update
+        await update.value
+    }
+
     func installAndStart() {
         guard let package, supported, !busy, server == nil, !shuttingDown else { return }
         busy = true
@@ -193,7 +209,13 @@ final class LocalTranscriptionManager: ObservableObject {
         message = "Downloading the local server…"
         operation = Task { [weak self] in
             guard let self else { return }
-            defer { self.busy = self.startOperation != nil; self.progress = nil; self.operation = nil }
+            var shouldStart = false
+            defer {
+                self.busy = false
+                self.progress = nil
+                self.operation = nil
+                if shouldStart { self.start() }
+            }
             do {
                 let delegate = LocalServerDownloadProgress { [weak self] fraction in
                     Task { @MainActor in self?.progress = fraction }
@@ -210,7 +232,7 @@ final class LocalTranscriptionManager: ObservableObject {
                 try await self.dependencies.install(temporary, checksum, package.image.size, destination)
                 self.installed = true
                 try Task.checkCancellation()
-                self.start()
+                shouldStart = true
             } catch is CancellationError {
                 self.message = "Installation canceled. You can retry."
             } catch { self.message = "Installation failed: \(error.localizedDescription). You can retry." }
@@ -218,7 +240,8 @@ final class LocalTranscriptionManager: ObservableObject {
     }
 
     func start() {
-        guard installed, server == nil, startOperation == nil, !shuttingDown else { return }
+        guard supported, installed, server == nil, operation == nil, startOperation == nil,
+              helperUpdate == nil, !shuttingDown else { return }
         if Self.requiresUpgrade(directory) {
             guard provisioningTask == nil else { return }
             message = "Updating the local server for this app. Models and recordings will be kept."
@@ -288,17 +311,36 @@ final class LocalTranscriptionManager: ObservableObject {
                 guard let self else { return }
                 self.server = nil
                 self.running = false
-                self.message = status == 0 ? "Local server stopped." : "Local server exited (\(status)). \(detail.isEmpty ? "Try starting it again." : detail)"
+                if self.retryModelAfterExit {
+                    self.retryModelAfterExit = false
+                    self.busy = false
+                    self.start()
+                } else {
+                    self.message = status == 0 ? "Local server stopped." : "Local server exited (\(status)). \(detail.isEmpty ? "Try starting it again." : detail)"
+                }
             }
             server = process
             running = true
-            message = "Server starting. The first start downloads model weights; recording becomes ready when the server responds."
+            message = "Starting the local helper. The first start may download model files before transcription is ready."
         } catch { message = "Could not start the server: \(error.localizedDescription). Remove and reinstall it if verification failed." }
     }
 
+    func retryModelSetup() {
+        guard let server, !busy, !retryModelAfterExit, !shuttingDown else { return }
+        retryModelAfterExit = true
+        busy = true
+        message = "Restarting local model setup…"
+        server.terminate()
+    }
+
     func stop() {
+        if retryModelAfterExit {
+            retryModelAfterExit = false
+            busy = false
+        }
         provisioningTask?.cancel()
         provisioningTask = nil
+        helperUpdate?.cancel()
         operation?.cancel()
         startOperation?.cancel()
         server?.terminate()
@@ -635,6 +677,7 @@ private final class ManagedLocalServerProcess: LocalServerProcess {
     init(binary: URL, models: URL, token: String?, onExit: @escaping @MainActor @Sendable (Int32, String) -> Void) throws {
         var environment = ProcessInfo.processInfo.environment
         environment["HF_HOME"] = models.path
+        environment["BUGNARRATOR_MANAGED_MODEL"] = "1"
         if let token {
             environment[LocalServerTokenStore.environmentVariable] = token
         }

@@ -129,7 +129,7 @@ final class BugNarratorSettingsUITests: XCTestCase {
         XCTAssertFalse(extractionToggle.isEnabled)
         XCTAssertTrue(app.staticTexts["Optional exports — configure only the destinations you use."].exists)
         XCTAssertTrue(app.buttons["Check Server"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Download the local transcription server"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Install local transcription"].waitForExistence(timeout: 5))
         XCTAssertTrue(
             app.staticTexts["Issue extraction model not available for Local Parakeet"].waitForExistence(timeout: 5)
         )
@@ -417,8 +417,8 @@ final class BugNarratorSettingsUITests: XCTestCase {
         let app = launchRecordingControlsApp(scope: "recording-controls-coverage")
         defer { app.terminate() }
 
-        let controlsWindow = app.windows["SureForge Capture Controls"]
-        XCTAssertTrue(controlsWindow.waitForExistence(timeout: 5))
+        let controlsPanel = app.descendants(matching: .any)["Recording controls dialog"]
+        XCTAssertTrue(controlsPanel.waitForExistence(timeout: 5), app.debugDescription)
         waitForSettingsLayout()
 
         let status = app.descendants(matching: .any)["Recording status"]
@@ -443,10 +443,10 @@ final class BugNarratorSettingsUITests: XCTestCase {
         startButton.click()
         XCTAssertTrue(waitUntil(stopButton, isEnabled: true))
         XCTAssertTrue(waitUntil(screenshotButton, isEnabled: true))
-        XCTAssertFalse(startButton.isEnabled)
+        XCTAssertFalse(startButton.exists)
 
         screenshotButton.click()
-        XCTAssertTrue(controlsWindow.exists)
+        XCTAssertTrue(controlsPanel.exists)
         waitForSettingsLayout(interval: 0.5)
         XCTAssertTrue(waitUntil(stopButton, isEnabled: true))
 

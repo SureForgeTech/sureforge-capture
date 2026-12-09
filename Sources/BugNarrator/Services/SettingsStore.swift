@@ -46,6 +46,8 @@ final class SettingsStore: ObservableObject {
     /// Why the local server said it is not usable, when it said so. The server
     /// stays up when it cannot load its model, so "unreachable" would be a lie.
     @Published private(set) var localProviderModelError: String?
+    @Published private(set) var localModelInstall: LocalModelInstall?
+    @Published private(set) var localModelInstallSupported: Bool?
     /// Why the app cannot present the local server its access token, when it
     /// cannot. The app then cannot authenticate to the server, so without
     /// this the user is told the server could not be reached.
@@ -549,12 +551,36 @@ final class SettingsStore: ObservableObject {
         return components.url ?? fallback
     }
 
+    struct LocalModelInstall: Decodable, Equatable {
+        enum Stage: String, Decodable {
+            case downloading, verifying, loading
+        }
+
+        let stage: Stage
+        let received_bytes: Int64
+        let total_bytes: Int64
+        let bytes_per_second: Int64
+
+        var isValid: Bool {
+            total_bytes > 0 && received_bytes >= 0 && received_bytes <= total_bytes && bytes_per_second >= 0
+        }
+    }
+
     /// What the local server's health check said.
     struct LocalProviderHealthReport: Equatable {
         /// Whether the server is the Parakeet server and is ready to work.
         let isHealthy: Bool
         /// Why the server is not usable, when the server said so itself.
         let modelError: String?
+        let modelInstall: LocalModelInstall?
+        let modelInstallSupported: Bool?
+
+        init(isHealthy: Bool, modelError: String?, modelInstall: LocalModelInstall? = nil, modelInstallSupported: Bool? = nil) {
+            self.isHealthy = isHealthy
+            self.modelError = modelError
+            self.modelInstall = modelInstall
+            self.modelInstallSupported = modelInstallSupported
+        }
     }
 
     static func localProviderHealthReport(data: Data?, response: URLResponse?, expectedProof: String?) -> LocalProviderHealthReport {
@@ -575,11 +601,24 @@ final class SettingsStore: ObservableObject {
         // {"status":"ok"} is not a Parakeet server, and the health probe is
         // what decides whether the app hands it the user's audio (#1270).
         let isHealthy = health.status == "ok" && health.model_loaded
-        return LocalProviderHealthReport(isHealthy: isHealthy, modelError: health.model_error)
+        // Progress is optional telemetry. Older helpers, unknown phases and
+        // malformed telemetry must not affect the existing readiness check.
+        let install = try? JSONDecoder().decode(LocalModelInstallEnvelope.self, from: data)
+        return LocalProviderHealthReport(
+            isHealthy: isHealthy,
+            modelError: health.model_error,
+            modelInstall: install?.model_install.flatMap { $0.isValid ? $0 : nil },
+            modelInstallSupported: install.map { $0.model_install_supported == true }
+        )
     }
 
     static func isHealthyLocalProvider(data: Data?, response: URLResponse?, expectedProof: String?) -> Bool {
         localProviderHealthReport(data: data, response: response, expectedProof: expectedProof).isHealthy
+    }
+
+    private struct LocalModelInstallEnvelope: Decodable {
+        let model_install: LocalModelInstall?
+        let model_install_supported: Bool?
     }
 
     private struct LocalProviderHealth: Decodable {
@@ -1245,6 +1284,8 @@ final class SettingsStore: ObservableObject {
         guard aiProvider == .parakeetLocal else {
             localProviderReachability = .unknown
             localProviderModelError = nil
+            localModelInstall = nil
+            localModelInstallSupported = nil
             localProviderTokenProblem = nil
             lastLocalProviderReachabilityURL = nil
             return
@@ -1305,7 +1346,15 @@ final class SettingsStore: ObservableObject {
         }
         guard !Task.isCancelled, localProviderRequestID == requestID,
               aiProvider == .parakeetLocal, openAIBaseURLValue == url else { return false }
-        localProviderModelError = report.modelError
+        if localProviderModelError != report.modelError {
+            localProviderModelError = report.modelError
+        }
+        if localModelInstall != report.modelInstall {
+            localModelInstall = report.modelInstall
+        }
+        if localModelInstallSupported != report.modelInstallSupported {
+            localModelInstallSupported = report.modelInstallSupported
+        }
         if case .unavailable(let reason) = tokenOutcome {
             localProviderTokenProblem = reason
         } else {

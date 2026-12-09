@@ -337,6 +337,69 @@ final class LocalTranscriptionManagerTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateRefreshesCachedReleaseBeforeDownloadingHelper() async throws {
+        let fixture = try InstallerFixture()
+        defer { fixture.remove(); MockURLProtocol.requestHandler = nil }
+        try FileManager.default.createDirectory(at: fixture.destination, withIntermediateDirectories: true)
+        try Data("old helper".utf8).write(to: fixture.destination.appendingPathComponent("bugnarrator-transcription"))
+
+        let assetName = LocalTranscriptionManager.assetName
+        let template = "https://github.com/SureForgeTech/sureforge-capture/releases/download/"
+        let manifest = fixture.manifest
+        @Sendable func reply(for request: URLRequest, tag: String) throws -> (HTTPURLResponse, Data) {
+            let url = try XCTUnwrap(request.url)
+            let data: Data
+            if url.host == "api.github.com" {
+                data = try JSONSerialization.data(withJSONObject: [["tag_name": tag, "draft": false, "prerelease": false, "assets": [
+                    ["name": assetName, "size": 5, "browser_download_url": template + tag + "/image"],
+                    ["name": assetName + ".sha256", "size": 64, "browser_download_url": template + tag + "/checksum"]
+                ]]])
+            } else {
+                XCTAssertTrue(url.path.contains("/" + tag + "/"))
+                data = url.path.hasSuffix("checksum") ? manifest : Data("image".utf8)
+            }
+            return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)), data)
+        }
+
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.2") }
+        let installed = expectation(description: "Selected release reaches the installer")
+        let gate = ShutdownTestGate()
+        let launched = expectation(description: "Only the updated helper launches")
+        var launches = 0
+        var dependencies = LocalTranscriptionManager.Dependencies.live
+        dependencies.install = { _, _, _, _ in
+            installed.fulfill()
+            await gate.wait()
+        }
+        dependencies.verify = { _ in }
+        let process = FakeLocalServerProcess()
+        dependencies.launch = { _, _, _, _ in
+            launches += 1
+            launched.fulfill()
+            return process
+        }
+        let manager = LocalTranscriptionManager(directory: fixture.destination, session: makeMockURLSession(), dependencies: dependencies)
+        try XCTSkipUnless(manager.supported, "Server packages require Apple Silicon")
+
+        await manager.discover()
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.2/") == true)
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.3") }
+
+        await manager.updateLocalHelper()
+
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.3/") == true)
+        await fulfillment(of: [installed], timeout: 3)
+        manager.start()
+        await waitUntil { manager.running }
+        XCTAssertFalse(manager.running, "The old helper cannot launch during replacement")
+        await gate.release()
+        await fulfillment(of: [launched], timeout: 3)
+        XCTAssertEqual(launches, 1)
+        process.completeExit()
+        await manager.shutdown()
+    }
+
+    @MainActor
     func testShutdownWaitsForCanceledInstallerCleanup() async throws {
         let fixture = try InstallerFixture()
         defer { fixture.remove(); MockURLProtocol.requestHandler = nil }

@@ -164,6 +164,9 @@ struct BugNarratorApp: App {
         appState.showRecordingControlWindow = { [weak windowCoordinator] in
             windowCoordinator?.showRecordingControlWindow()
         }
+        appState.showActiveRecordingControls = { [weak windowCoordinator] in
+            windowCoordinator?.showRecordingControlWindow(activate: false)
+        }
         appState.prepareForScreenshotSelection = { [weak windowCoordinator] in
             windowCoordinator?.prepareForScreenshotSelection()
         }
