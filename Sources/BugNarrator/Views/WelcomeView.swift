@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import SwiftUI
 
 /// The first-run welcome tour (#357).
@@ -23,6 +24,7 @@ struct WelcomeView: View {
     /// Held as state and refreshed on re-activation because the user leaves the
     /// app to answer the system prompt, and macOS does not publish the change.
     @State private var microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var screenshotAccessGranted = CGPreflightScreenCaptureAccess()
     @State private var stepIndex = 0
     @State private var showSkipConfirmation = false
 
@@ -54,10 +56,12 @@ struct WelcomeView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear {
             refreshMicrophoneStatus()
+            screenshotAccessGranted = CGPreflightScreenCaptureAccess()
             advanceToFirstIncompleteStep()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshMicrophoneStatus()
+            screenshotAccessGranted = CGPreflightScreenCaptureAccess()
         }
         .confirmationDialog(
             skipConfirmationTitle,
@@ -164,7 +168,7 @@ struct WelcomeView: View {
     @ViewBuilder
     private var providerStep: some View {
         stepBody(
-            detail: "SureForge Capture sends your recording to an AI provider to transcribe it and pull out the issues. Pick a provider and paste a key — or choose a local engine that needs no key at all.",
+            detail: "Choose a provider for transcription. Local Parakeet transcribes on this Mac and needs no API key. AI Engines shows the model size and setup progress. You can set it up here or return to Settings later.",
             isComplete: OnboardingFlow.isComplete(.provider, in: snapshot),
             completeMessage: "Provider ready."
         )
@@ -214,6 +218,23 @@ struct WelcomeView: View {
             }
         default:
             EmptyView()
+        }
+
+        Divider()
+
+        Label("Screen Recording for screenshots", systemImage: "camera.viewfinder")
+            .font(.subheadline.weight(.semibold))
+        if screenshotAccessGranted {
+            Label("Screen Recording access granted.", systemImage: "checkmark.circle")
+                .font(.footnote)
+        } else {
+            Text("Optional. Grant Screen Recording access if you want to add screenshots while narrating a session.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Open Screen Recording Settings") {
+                appState.openScreenRecordingPrivacySettings()
+            }
         }
     }
 

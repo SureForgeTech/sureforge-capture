@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import nullcontext
 import inspect
 import hashlib
 import hmac
@@ -15,11 +16,96 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 import wave
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 import server
+
+
+class ManagedModelDownloadTests(unittest.TestCase):
+    def setUp(self):
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        self.cache = Path(temp) / "sureforge-parakeet" / server._MANAGED_REVISION
+        self.cache.mkdir(parents=True)
+        self.weights = b"model fixture"
+        self.digest = hashlib.sha256(self.weights).hexdigest()
+        self.path = self.cache / "model.safetensors"
+        self.partial = self.path.with_suffix(".safetensors.part")
+        # These are optional dependencies of the managed Mac helper. The
+        # general server test environment does not install the MLX stack.
+        self.enterContext(patch.dict(sys.modules, {
+            "huggingface_hub": SimpleNamespace(
+                constants=SimpleNamespace(HF_HUB_CACHE=temp), try_to_load_from_cache=Mock(return_value=None),
+            ),
+            "filelock": SimpleNamespace(FileLock=lambda *args, **kwargs: nullcontext()),
+            "httpx": SimpleNamespace(stream=Mock(side_effect=AssertionError("Unexpected model download"))),
+        }))
+        self.enterContext(patch.object(server, "_MANAGED_FILES", ((self.path.name, len(self.weights), self.digest),)))
+        self.enterContext(patch.object(server, "_model_install", None))
+
+    def response(self, data, status=200, content_range=None):
+        return nullcontext(Mock(
+            status_code=status, headers={"Content-Range": content_range}, iter_raw=Mock(return_value=iter([data])),
+        ))
+
+    def test_verified_legacy_hub_cache_is_reused_without_network_or_copy(self):
+        previous = self.cache.parent / self.path.name
+        previous.write_bytes(self.weights)
+        with patch("huggingface_hub.try_to_load_from_cache", return_value=str(previous)), patch(
+            "httpx.stream"
+        ) as download:
+            self.assertEqual(server._verified_managed_snapshot(), self.cache)
+        download.assert_not_called()
+        self.assertEqual(previous.stat().st_ino, self.path.stat().st_ino)
+        self.assertEqual(server._model_install["stage"], "loading")
+
+    def test_retry_sends_range_and_verifies_file_before_publishing(self):
+        self.partial.write_bytes(self.weights[:6])
+
+        def download(method, url, *, headers, follow_redirects, timeout):
+            self.assertEqual(method, "GET")
+            self.assertTrue(url.startswith("https://huggingface.co/"))
+            self.assertTrue(follow_redirects)
+            self.assertGreater(timeout, 0)
+            self.assertEqual(headers["Range"], "bytes=6-")
+            self.assertEqual(server._model_install["received_bytes"], 6)
+            self.assertFalse(self.path.exists())
+            return self.response(self.weights[6:], 206, f"bytes 6-{len(self.weights) - 1}/{len(self.weights)}")
+
+        with patch("huggingface_hub.try_to_load_from_cache", return_value=None), patch(
+            "httpx.stream", side_effect=download
+        ):
+            self.assertEqual(server._verified_managed_snapshot(), self.cache)
+        self.assertEqual(self.path.read_bytes(), self.weights)
+        self.assertFalse(self.partial.exists())
+        self.assertEqual(server._model_install["stage"], "loading")
+
+    def test_corrupt_download_does_not_replace_existing_file(self):
+        corrupt = b"!" * len(self.weights)
+        self.path.write_bytes(corrupt)
+        with patch("httpx.stream", return_value=self.response(corrupt)), self.assertRaisesRegex(ValueError, "checksum"):
+            server._verified_managed_snapshot()
+        self.assertEqual(self.path.read_bytes(), corrupt)
+        self.assertFalse(self.partial.exists())
+        self.assertEqual(server._model_install["stage"], "verifying")
+
+    def test_ignored_range_restarts_from_zero(self):
+        self.partial.write_bytes(b"!!!!!!")
+        with patch("huggingface_hub.try_to_load_from_cache", return_value=None), patch(
+            "httpx.stream", return_value=self.response(self.weights)
+        ):
+            server._verified_managed_snapshot()
+        self.assertEqual(self.path.read_bytes(), self.weights)
+
+    def test_disk_space_failure_does_not_begin_download(self):
+        with patch("huggingface_hub.try_to_load_from_cache", return_value=None), patch(
+            "httpx.stream"
+        ) as download, patch("server.shutil.disk_usage", return_value=Mock(free=0)):
+            with self.assertRaises(server.ModelDiskSpaceError):
+                server._verified_managed_snapshot()
+        download.assert_not_called()
 
 
 class ServerModelConfigurationTests(unittest.TestCase):

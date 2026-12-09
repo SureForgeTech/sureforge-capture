@@ -30,7 +30,7 @@ final class WindowCoordinator {
     private var showSupportSceneAction: (() -> Void)?
     private var showWelcomeSceneAction: (() -> Void)?
 
-    private let recordingControlSize = NSSize(width: 336, height: 220)
+    private let recordingControlSize = NSSize(width: 336, height: 248)
     private let recordingControlAutosaveName = "BugNarratorRecordingControlsWindow"
 
     init(appState: AppState, transcriptStore: TranscriptStore, settingsStore _: SettingsStore) {
@@ -100,13 +100,17 @@ final class WindowCoordinator {
         openScene(id: SceneID.welcome)
     }
 
-    func showRecordingControlWindow() {
+    func showRecordingControlWindow(activate: Bool = true) {
         if recordingControlWindowController == nil {
             recordingControlWindowController = makeRecordingControlWindowController()
         }
 
         guard let recordingControlWindowController else { return }
-        present(recordingControlWindowController)
+        if activate, appState.status.phase != .recording {
+            present(recordingControlWindowController)
+        } else {
+            recordingControlWindowController.window?.orderFrontRegardless()
+        }
     }
 
     private func present(_ windowController: NSWindowController) {
@@ -145,26 +149,49 @@ final class WindowCoordinator {
                 self?.handleRecordingControlScreenshot()
             },
             onClose: { [weak self] in
-                self?.recordingControlWindowController?.window?.performClose(nil)
+                self?.recordingControlWindowController?.window?.close()
+            },
+            onCompactModeChanged: { [weak self] compact in
+                self?.resizeRecordingControls(compact: compact)
             }
         )
-        let panel = makeWindow(
-            title: "SureForge Capture Controls",
-            size: recordingControlSize,
-            rootView: rootView
+        let compact = appState.status.phase == .recording
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: recordingControlSize),
+            styleMask: [.titled, .closable, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
         )
-
-        panel.styleMask.remove(.resizable)
-        panel.styleMask.remove(.miniaturizable)
-        panel.standardWindowButton(.zoomButton)?.isHidden = true
-        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = []
+        panel.contentViewController = hostingController
+        panel.title = "SureForge Capture Controls"
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isMovableByWindowBackground = true
+        panel.center()
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.animationBehavior = .utilityWindow
         panel.setFrameAutosaveName(recordingControlAutosaveName)
 
+        resizeRecordingControls(panel, compact: compact)
         return NSWindowController(window: panel)
+    }
+
+    private func resizeRecordingControls(compact: Bool) {
+        guard let panel = recordingControlWindowController?.window else { return }
+        resizeRecordingControls(panel, compact: compact)
+    }
+
+    private func resizeRecordingControls(_ panel: NSWindow, compact: Bool) {
+        let size = compact ? NSSize(width: recordingControlSize.width, height: 90) : recordingControlSize
+        let height = panel.frameRect(forContentRect: NSRect(origin: .zero, size: size)).height
+        let frame = NSRect(x: panel.frame.minX, y: panel.frame.maxY - height, width: size.width, height: height)
+        if panel.frame != frame {
+            panel.setFrame(frame, display: panel.isVisible)
+        }
     }
 
     private func handleRecordingControlStart() {
@@ -206,7 +233,6 @@ final class WindowCoordinator {
 
         shouldRestoreRecordingControlWindowAfterScreenshotSelection = false
         window.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func openScene(id: String) {

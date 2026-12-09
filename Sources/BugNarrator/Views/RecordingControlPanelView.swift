@@ -9,30 +9,92 @@ struct RecordingControlPanelView: View {
     let onStopSession: () -> Void
     let onCaptureScreenshot: () -> Void
     let onClose: () -> Void
+    let onCompactModeChanged: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            statusSummary
-            controlGrid
-            footer
+        Group {
+            if isCompact {
+                VStack(alignment: .leading, spacing: 8) {
+                    liveControls
+                    if let toast = appState.transientToast {
+                        Label(toast.message, systemImage: toast.style.symbolName)
+                            .font(.caption)
+                            .lineLimit(1)
+                    } else if let error = appState.currentError {
+                        HStack {
+                            Text(error.userMessage)
+                                .font(.caption)
+                                .lineLimit(2)
+                                .help(error.userMessage)
+                            if showsRecoveryButton {
+                                recoveryButton
+                            }
+                        }
+                    } else {
+                        Text("\(appState.activeTimelineMomentCount) timeline moments · \(appState.activeScreenshotCount) screenshots")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 12)
+            } else {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    statusSummary
+                    controlGrid
+                    footer
+                }
+                .padding(16)
+            }
         }
-        .padding(16)
-        .frame(width: 332, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay(alignment: .top) {
-            if let transientToast = appState.transientToast {
+            if !isCompact, let transientToast = appState.transientToast {
                 transientToastView(transientToast)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: appState.transientToast)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recording controls dialog")
+        .onChange(of: isCompact, initial: true) { _, compact in
+            onCompactModeChanged(compact)
+        }
         .onChange(of: appState.transientToast?.message) { _, newMessage in
             announceAccessibilityMessage(newMessage)
         }
         .sheet(isPresented: $appState.isPresentingSystemAudioExplainer) {
             SystemAudioExplainerView(appState: appState)
+        }
+    }
+
+    private var isCompact: Bool {
+        appState.status.phase == .recording
+    }
+
+    private var liveControls: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("Recording", systemImage: "record.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.red)
+                Text(recordingTimer.elapsedTimeString)
+                    .monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+
+            Spacer(minLength: 0)
+
+            Button(action: onCaptureScreenshot) {
+                Label("Capture Screenshot", systemImage: "camera")
+                    .labelStyle(.iconOnly)
+            }
+            .help(captureScreenshotHint)
+            .disabled(!canUseLiveControls)
+
+            Button("Stop Recording", action: onStopSession)
+                .buttonStyle(.borderedProminent)
+                .help(stopRecordingHint)
         }
     }
 
@@ -86,26 +148,9 @@ struct RecordingControlPanelView: View {
 
     private var statusSummary: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                if appState.status.phase == .recording {
-                    Circle()
-                        .fill(.red)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                }
-
-                Text(statusHeadline)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                if appState.status.phase == .recording {
-                    Text(recordingTimer.elapsedTimeString)
-                        .font(.system(.body, design: .monospaced))
-                        .fontWeight(.semibold)
-                }
-            }
+            Text(statusHeadline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
 
             Text(statusMessage)
                 .font(.footnote)
@@ -121,10 +166,6 @@ struct RecordingControlPanelView: View {
 
             if showsRecoveryButton {
                 recoveryButton
-            } else if appState.status.phase == .recording {
-                Text("\(appState.activeTimelineMomentCount) timeline moments • \(appState.activeScreenshotCount) screenshots")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(12)

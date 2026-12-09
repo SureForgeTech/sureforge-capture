@@ -435,12 +435,10 @@ struct AISetupSectionsView: View {
     private var localServerControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if localServer.supported {
-                Text("Local server download: \(localServer.downloadSize). Setup needs an internet connection; model weights download on first start and require additional disk space.")
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
+                localModelCard
                 if localServer.installed {
                     HStack {
-                        Button(localServer.running ? "Stop local server" : (LocalTranscriptionManager.requiresUpgrade(localServer.directory) ? "Update local server" : "Start local server")) {
+                        Button(localServer.running ? (localModelReady ? "Stop local server" : "Stop setup") : (LocalTranscriptionManager.requiresUpgrade(localServer.directory) ? "Update local server" : "Start local setup")) {
                             if localServer.running { appState.stopLocalServer(localServer) } else { localServer.start() }
                         }
                         .disabled(localServer.busy || appState.localServerControlsDisabled)
@@ -448,19 +446,20 @@ struct AISetupSectionsView: View {
                             .disabled(localServer.busy || localServer.running || appState.localServerControlsDisabled)
                     }
                 } else {
-                    Button("Download the local transcription server") { localServer.installAndStart() }
-                        .disabled(localServer.busy || localServer.package == nil || appState.localServerControlsDisabled)
+                    Button("Install local transcription") { localServer.ensureInstalledAndStarted() }
+                        .disabled(localServer.busy || appState.localServerControlsDisabled)
                     if localServer.package == nil && localServer.busy {
                         ProgressView("Checking for a server download…")
                             .controlSize(.small)
                     }
-                    if localServer.package == nil {
-                        Button("Check server download") { Task { await localServer.discover() } }
-                            .disabled(localServer.busy || appState.localServerControlsDisabled)
-                    }
+                }
+                if localServer.installed && !localServer.running {
+                    Button("Update local helper") { Task { await localServer.updateLocalHelper() } }
+                        .disabled(localServer.busy || appState.localServerControlsDisabled)
+                        .help("Installs the latest compatible signed helper and keeps your model files.")
                 }
                 if let progress = localServer.progress {
-                    ProgressView(value: progress)
+                    ProgressView("Downloading local helper", value: progress)
                     Button("Cancel installation") { appState.stopLocalServer(localServer) }
                         .disabled(appState.localServerControlsDisabled)
                 }
@@ -474,7 +473,8 @@ struct AISetupSectionsView: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !localServer.message.isEmpty {
+                if !localModelReady, (!localServer.running || settingsStore.localModelInstall == nil),
+                   !localServer.message.isEmpty {
                     Text(localServer.message).font(.footnote).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -486,6 +486,73 @@ struct AISetupSectionsView: View {
         }
         .task {
             await localServer.discover()
+        }
+    }
+
+    private var localModelReady: Bool {
+        localServer.running && settingsStore.localProviderReachability == .reachable
+    }
+
+    private var localModelCard: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 9) {
+                Label("Parakeet TDT v3", systemImage: "waveform")
+                    .font(.headline)
+                Text("On-device transcription for 25 languages · 2.51 GB of model files")
+                    .foregroundStyle(.secondary)
+                Text("First-time setup needs internet access and space for the model and the \(localServer.downloadSize) helper download.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link("Model source and CC BY 4.0 license", destination: URL(string: "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3")!)
+
+                if localServer.running && settingsStore.localModelInstallSupported == false {
+                    Text("This helper can transcribe. To use model download details, stop it and choose Update local helper when a newer signed helper is available.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if localModelReady {
+                    Label("Ready for transcription", systemImage: "checkmark.circle.fill")
+                } else if localServer.running, let error = settingsStore.localProviderModelError {
+                    Label(error, systemImage: "exclamationmark.circle")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Retry model setup") { localServer.retryModelSetup() }
+                        .disabled(localServer.busy || appState.localServerControlsDisabled)
+                } else if localServer.running, let progress = settingsStore.localModelInstall {
+                    localModelProgress(progress)
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func localModelProgress(_ progress: SettingsStore.LocalModelInstall) -> some View {
+        switch progress.stage {
+        case .downloading:
+            ProgressView(
+                "Downloading Parakeet",
+                value: Double(progress.received_bytes),
+                total: Double(progress.total_bytes)
+            )
+            let received = ByteCountFormatter.string(fromByteCount: progress.received_bytes, countStyle: .file)
+            let total = ByteCountFormatter.string(fromByteCount: progress.total_bytes, countStyle: .file)
+            if progress.bytes_per_second > 0, progress.received_bytes < progress.total_bytes {
+                let rate = ByteCountFormatter.string(fromByteCount: progress.bytes_per_second, countStyle: .file)
+                let remaining = progress.total_bytes - progress.received_bytes
+                let seconds = max(1, remaining / progress.bytes_per_second)
+                let eta = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 1))
+                Text("\(received) of \(total) · \(rate)/s · \(eta) remaining")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(received) of \(total)")
+                    .foregroundStyle(.secondary)
+            }
+        case .verifying:
+            ProgressView("Verifying Parakeet")
+        case .loading:
+            ProgressView("Loading Parakeet")
         }
     }
 

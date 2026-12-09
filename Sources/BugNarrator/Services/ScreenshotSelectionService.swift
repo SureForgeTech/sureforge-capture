@@ -72,7 +72,7 @@ private final class ScreenshotSelectionOverlayController {
         overlayView = ScreenshotSelectionOverlayView(frame: CGRect(origin: .zero, size: overlayFrame.size))
         window = ScreenshotSelectionOverlayWindow(
             contentRect: overlayFrame,
-            styleMask: .borderless,
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -82,6 +82,7 @@ private final class ScreenshotSelectionOverlayController {
         window.hasShadow = false
         window.level = .screenSaver
         window.ignoresMouseEvents = false
+        window.hidesOnDeactivate = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.onResignedKey = { [weak self] in
             self?.cancelSelection()
@@ -111,7 +112,6 @@ private final class ScreenshotSelectionOverlayController {
             didPushCursor = true
             window.makeKeyAndOrderFront(nil)
             window.makeFirstResponder(overlayView)
-            NSApp.activate(ignoringOtherApps: true)
             timeoutTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: Self.selectionTimeoutNanoseconds)
                 guard !Task.isCancelled else {
@@ -153,11 +153,11 @@ private final class ScreenshotSelectionOverlayController {
     }
 }
 
-private final class ScreenshotSelectionOverlayWindow: NSWindow {
+private final class ScreenshotSelectionOverlayWindow: NSPanel {
     var onResignedKey: (() -> Void)?
 
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
 
     override func resignKey() {
         super.resignKey()

@@ -18,6 +18,7 @@ subsequent transcriptions.
 import argparse
 import asyncio
 import contextlib
+import errno
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
@@ -25,6 +26,7 @@ import logging
 import os
 import platform
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
@@ -125,6 +127,13 @@ _model_aliases = {
     "whisper-1",
 }
 _default_model_name = _canonical_model_name
+# The managed Mac helper uses the same Hub cache as previous releases.
+_MANAGED_REVISION = "ed2b7e8c15f9aaa0b5772e2efb986255eaef7e15"
+_MANAGED_FILES = (
+    ("config.json", 244093, "f320f1292511f34ec47f513755fe20fd01dbfc09a925d42730e66059a6e1ef4c"),
+    ("model.safetensors", 2508288736, "05e01c7f396c298cf7d23f61da7b504adeab698f0aaeafd9c82d198625464592"),
+)
+_model_install = None
 
 # Inference backend: MLX exists only on Apple Silicon; the same NVIDIA weights run through
 # ONNX Runtime elsewhere. The request-facing model id stays the MLX name on every platform
@@ -564,9 +573,124 @@ def configure_default_model(model_name: str):
     )
 
 
+class ModelDiskSpaceError(Exception):
+    """The cache volume cannot hold the remaining model download."""
+
+
+def _model_file_matches(path: Path, size: int, digest: str) -> bool:
+    if path.stat().st_size != size:
+        return False
+    with path.open("rb") as model_file:
+        return hashlib.file_digest(model_file, "sha256").hexdigest() == digest
+
+
+def _download_managed_model_file(filename, partial, size, on_progress):
+    import httpx
+
+    # HTTP request logs include the CDN's temporary download URLs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    existing = partial.stat().st_size if partial.is_file() else 0
+    received = existing
+    if received == size:
+        return
+    if received > size:
+        partial.unlink()
+        existing = received = 0
+    if shutil.disk_usage(partial.parent).free < size - received:
+        raise ModelDiskSpaceError
+
+    on_progress(received)
+    url = f"https://huggingface.co/{_canonical_model_name}/resolve/{_MANAGED_REVISION}/{filename}"
+    headers = {"Accept-Encoding": "identity"}
+    if received:
+        headers["Range"] = f"bytes={received}-"
+    with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=30) as response:
+        if response.status_code == 206 and received:
+            if response.headers.get("Content-Range") != f"bytes {received}-{size - 1}/{size}":
+                raise ValueError("Invalid model download range")
+            mode = "ab"
+        elif response.status_code == 200:
+            mode = "wb"
+            received = 0
+            if shutil.disk_usage(partial.parent).free + existing < size:
+                raise ModelDiskSpaceError
+        else:
+            raise ValueError("Unexpected model download response")
+
+        initial = received
+        started = time.monotonic()
+        with partial.open(mode) as target:
+            for chunk in response.iter_raw(chunk_size=1024 * 1024):
+                received += len(chunk)
+                if received > size:
+                    raise ValueError("Model download exceeded its expected size")
+                target.write(chunk)
+                elapsed = time.monotonic() - started
+                rate = int((received - initial) / elapsed) if elapsed >= 0.5 else 0
+                on_progress(received, rate)
+    if received != size:
+        raise OSError("Model download was interrupted")
+
+
+def _verified_managed_snapshot() -> Path:
+    from filelock import FileLock
+    from huggingface_hub import constants, try_to_load_from_cache
+
+    total = sum(size for _, size, _ in _MANAGED_FILES)
+    completed = 0
+    cache = Path(constants.HF_HUB_CACHE) / "sureforge-parakeet" / _MANAGED_REVISION
+    cache.mkdir(parents=True, exist_ok=True)
+
+    def publish(stage: str, received: int, rate: int = 0) -> None:
+        global _model_install
+        # Only fixed stages and numeric transfer data go on the public health route.
+        _model_install = {
+            "stage": stage,
+            "received_bytes": received,
+            "total_bytes": total,
+            "bytes_per_second": rate,
+        }
+
+    def show_download(received: int, rate: int = 0) -> None:
+        publish("downloading", completed + received, rate)
+
+    with FileLock(cache / ".lock", timeout=10):
+        for filename, size, digest in _MANAGED_FILES:
+            path = cache / filename
+            if not path.is_file():
+                previous = try_to_load_from_cache(
+                    _canonical_model_name, filename, revision=_MANAGED_REVISION,
+                )
+                if isinstance(previous, str):
+                    # Reuse the existing Hub cache on this volume without a second
+                    # copy of the weights. Verify the link before loading it.
+                    try:
+                        os.link(Path(previous).resolve(), path)
+                    except OSError as exc:
+                        if exc.errno not in (errno.ENOENT, errno.EXDEV, errno.ENOTSUP, errno.EPERM):
+                            raise
+            if path.is_file():
+                publish("verifying", completed + size)
+                if _model_file_matches(path, size, digest):
+                    completed += size
+                    continue
+
+            partial = path.with_suffix(path.suffix + ".part")
+            _download_managed_model_file(filename, partial, size, show_download)
+            publish("verifying", completed + size)
+            if not _model_file_matches(partial, size, digest):
+                partial.unlink()
+                raise ValueError("Model checksum mismatch")
+            os.replace(partial, path)
+            completed += size
+
+    publish("loading", total)
+    return cache
+
+
 def get_model(model_name: Optional[str] = None):
     """Lazy-load the Parakeet model. Keeps it warm after first load."""
-    global _model, _model_name, _model_load_error, _model_load_state
+    global _model, _model_name, _model_load_error, _model_load_state, _model_install
     resolved_model_name = _resolve_model_id(model_name)
     if _model is not None and _model_name == resolved_model_name:
         return _model
@@ -583,7 +707,10 @@ def get_model(model_name: Optional[str] = None):
         if _backend == "mlx":
             from parakeet_mlx import from_pretrained
 
-            _model = from_pretrained(resolved_model_name)
+            if resolved_model_name == _canonical_model_name and os.getenv("BUGNARRATOR_MANAGED_MODEL") == "1":
+                _model = from_pretrained(str(_verified_managed_snapshot()))
+            else:
+                _model = from_pretrained(resolved_model_name)
         else:
             import onnx_asr
 
@@ -594,6 +721,7 @@ def get_model(model_name: Optional[str] = None):
         _model_name = resolved_model_name
         _model_load_error = None
         _model_load_state = "loaded"
+        _model_install = None
         elapsed = time.time() - start
         logger.info(f"Model loaded in {elapsed:.1f}s")
         return _model
@@ -676,13 +804,24 @@ def _load_model_in_background(model_name: Optional[str]) -> None:
         # Both names are module-level: without `global` here the assignment
         # would create a local, and the server would report the model as
         # "loading" for ever after a failure.
-        global _model_load_error, _model_load_state
+        global _model_load_error, _model_load_state, _model_install
         try:
             _inference_executor.submit(get_model, model_name).result()
         except Exception as exc:  # noqa: BLE001 - the server stays up and says why
-            _model_load_error = _public_model_error(str(exc))
+            stage = _model_install.get("stage") if _model_install else None
+            if isinstance(exc, ModelDiskSpaceError) or getattr(exc, "errno", None) == errno.ENOSPC:
+                _model_load_error = "Free up space on the model drive, then retry the download."
+            elif stage == "downloading":
+                _model_load_error = "Parakeet could not finish downloading. Check your connection and retry."
+            elif stage == "verifying":
+                _model_load_error = "Parakeet could not verify its model files. Retry to repair the download."
+            else:
+                _model_load_error = _public_model_error(str(exc))
             _model_load_state = "failed"
-            logger.error(f"Could not load the model at startup: {exc}")
+            _model_install = None
+            # Managed download errors can contain temporary CDN URLs.
+            detail = type(exc).__name__ if stage else str(exc)
+            logger.error("Could not load the model at startup: %s", detail)
 
     threading.Thread(target=load, name="model-preload", daemon=True).start()
 
@@ -710,6 +849,11 @@ async def health(
         "model_name": _public_model_name(),
         "model_error": _model_load_error,
     }
+    if _backend == "mlx" and os.getenv("BUGNARRATOR_MANAGED_MODEL") == "1":
+        body["model_install_supported"] = True
+    install = _model_install
+    if install is not None and status == "loading":
+        body["model_install"] = install
     if challenge and challenge.strip():
         return JSONResponse(body, headers={PROOF_HEADER: proof_for_nonce(challenge.strip())})
     return body
