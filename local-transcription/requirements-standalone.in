@@ -1,4 +1,4 @@
 -r requirements.txt
-mlx==0.32.4
+mlx==0.32.5
 pip==26.2.2
 pyinstaller==6.22.3
