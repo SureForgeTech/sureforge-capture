@@ -1146,6 +1146,54 @@ server.main()
                             "run local-transcription/relock.sh",
                         )
 
+    # Packages requirements.txt carries that requirements-server.in deliberately
+    # does not. The server lock is compiled universally, so a package with no
+    # Linux wheel cannot be in it; a future package of that kind belongs here,
+    # with the reason, rather than in the server input.
+    SERVER_INPUT_EXCLUSIONS = frozenset({"parakeet-mlx"})
+
+    def test_server_input_carries_the_same_pins_as_requirements_txt(self):
+        # requirements-server.in mirrors requirements.txt minus the packages the
+        # universal server lock cannot carry, and the developer setup installs
+        # the server's own dependencies only from the lock that input produces.
+        # A bump to requirements.txt that does not reach the server input would
+        # leave the hash-locked server file on the old versions while the
+        # repository pins the new ones, and nothing else compares the two: the
+        # lock gates compare each lock with its own input, and the Windows gate
+        # compares the shared web stack with the Windows lock, not with the
+        # server input.
+        here = Path(__file__).parent
+        requirements = self._exact_pins(here / "requirements.txt")
+        server = self._exact_pins(here / "requirements-server.in")
+        self.assertTrue(requirements, "requirements.txt carries no exact pins")
+        self.assertTrue(server, "requirements-server.in carries no exact pins")
+        expected = {
+            package: version
+            for package, version in requirements.items()
+            if package not in self.SERVER_INPUT_EXCLUSIONS
+        }
+        missing = {
+            package: version
+            for package, version in expected.items()
+            if server.get(package) != version
+        }
+        self.assertFalse(
+            missing,
+            "requirements-server.in does not carry these pins requirements.txt carries: "
+            f"{missing}; update it and run local-transcription/relock.sh, or, if the "
+            "package cannot be in a lock that also covers Linux, add it to "
+            "SERVER_INPUT_EXCLUSIONS with that reason",
+        )
+        extra = {
+            package: version for package, version in server.items() if package not in expected
+        }
+        self.assertFalse(
+            extra,
+            "requirements-server.in carries pins the server input is not supposed to "
+            f"carry: {extra}; it mirrors requirements.txt minus "
+            f"{sorted(self.SERVER_INPUT_EXCLUSIONS)}",
+        )
+
     def _exact_pins(self, path):
         pins = {}
         for raw in path.read_text().splitlines():
