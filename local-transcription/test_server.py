@@ -1146,6 +1146,32 @@ server.main()
                             "run local-transcription/relock.sh",
                         )
 
+    def test_server_input_carries_the_same_pins_as_requirements_txt(self):
+        # requirements-server.in is requirements.txt minus parakeet-mlx, and the
+        # developer setup installs the server's own dependencies only from the
+        # lock that input produces. A bump to requirements.txt that does not
+        # reach the server input would leave the hash-locked server file on the
+        # old versions while the repository pins the new ones, and nothing else
+        # compares the two: the lock gates compare each lock with its own input,
+        # and the Windows gate compares the shared web stack with the Windows
+        # lock, not with the server input.
+        here = Path(__file__).parent
+        requirements = self._exact_pins(here / "requirements.txt")
+        server = self._exact_pins(here / "requirements-server.in")
+        self.assertTrue(requirements)
+        self.assertTrue(server)
+        expected = {
+            package: version
+            for package, version in requirements.items()
+            if package != "parakeet-mlx"
+        }
+        self.assertEqual(
+            server,
+            expected,
+            "requirements-server.in does not carry the pins requirements.txt carries; "
+            "update it and run local-transcription/relock.sh",
+        )
+
     def _exact_pins(self, path):
         pins = {}
         for raw in path.read_text().splitlines():
