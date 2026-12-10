@@ -1189,8 +1189,8 @@ server.main()
         }
         self.assertFalse(
             extra,
-            "requirements-server.in carries pins requirements.txt does not: "
-            f"{extra}; it mirrors requirements.txt minus "
+            "requirements-server.in carries pins the server input is not supposed to "
+            f"carry: {extra}; it mirrors requirements.txt minus "
             f"{sorted(self.SERVER_INPUT_EXCLUSIONS)}",
         )
 
