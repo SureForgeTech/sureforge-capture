@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [INTERNAL] Two pieces of code nothing references are gone: the macOS `ExportHistorySummaryView`, which no view ever presented, and the Windows `PermissionState` enum, which the port never used. The export receipts the view rendered are still stored and still shown through the settings surface; only the unused summary view was removed.
+- [INTERNAL] Two pieces of code nothing references are gone: the macOS `ExportHistorySummaryView`, which no view ever presented, and the Windows `PermissionState` enum, which the port never used. The export receipts the view would have rendered are still stored and still reachable — in the privacy-export data, in the export-reveal toast and in the duplicate matches the export review shows; only the unused summary view was removed.
 
 - [INTERNAL] The server's own input file is now checked against `requirements.txt`: `requirements-server.in` must carry the same four pins `requirements.txt` carries, so a bump to `requirements.txt` that does not reach the server input fails the server's tests instead of leaving the hash-locked server file on the old versions.
 
