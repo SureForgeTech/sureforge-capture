@@ -10,7 +10,9 @@ set -euo pipefail
 # a different resolver can produce a different lock from the same pins.
 #
 # Each command matches the one uv records in that lock's header, run from the
-# same directory. The standalone bundle is a macOS arm64 artifact and the
+# same directory; the standalone lock's committed header still records the
+# command without the platform flag and picks it up the first time it is
+# regenerated. The standalone bundle is a macOS arm64 artifact and the
 # server's model stack is Apple-only, so that lock is compiled for macOS
 # explicitly: without the target, a regeneration from another machine resolves
 # a Linux closure and drops the packages the bundle needs. What each lock
@@ -85,6 +87,12 @@ report_lock_changes() {
     fi
     rm -f "$committed" "$current"
 }
+
+# The report reads the locks by their repository-relative paths, so it runs
+# from the root: the Windows compiles above cd'd into local-transcription/ and
+# never came back, and a path that does not resolve greps nothing, which would
+# report every committed pin as deleted.
+cd "$ROOT_DIR"
 
 echo "What moved, against what is committed:"
 report_lock_changes "local-transcription/requirements-standalone.lock"
