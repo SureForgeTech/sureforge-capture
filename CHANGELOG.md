@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] `local-transcription/relock.sh` now compiles the standalone lock for macOS arm64 explicitly and prints what each lock moved against the committed state. Without the target a regeneration from another machine resolves a Linux closure and drops the Apple-only packages the bundle needs — the failure this change exists to prevent — and an unpinned transitive dependency can move with a refresh, which is a change to review rather than a mechanical one. The server's tests now require the standalone lock to keep those packages.
+
 - [INTERNAL] Two pieces of code nothing references are gone: the macOS `ExportHistorySummaryView`, which no view ever presented, and the Windows `PermissionState` enum, which the port never used. The export receipts the view would have rendered are still stored and still reachable — in the privacy-export data, in the export-reveal toast and in the duplicate matches the export review shows; only the unused summary view was removed.
 
 - [INTERNAL] The server's own input file is now checked against `requirements.txt`: `requirements-server.in` must carry the same four pins `requirements.txt` carries, so a bump to `requirements.txt` that does not reach the server input fails the server's tests instead of leaving the hash-locked server file on the old versions.

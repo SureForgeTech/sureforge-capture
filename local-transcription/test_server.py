@@ -1152,6 +1152,15 @@ server.main()
     # with the reason, rather than in the server input.
     SERVER_INPUT_EXCLUSIONS = frozenset({"parakeet-mlx"})
 
+    # The packaged macOS bundle installs only from requirements-standalone.lock,
+    # and the server's model stack is Apple-only: a regeneration that resolved
+    # for another platform would drop these, which is why relock.sh compiles that
+    # lock for macOS arm64 explicitly. build_standalone.sh refuses any other
+    # architecture, so the lock and the bundle have to agree on them.
+    STANDALONE_APPLE_ONLY = frozenset(
+        {"parakeet-mlx", "mlx", "mlx-metal", "macholib", "pyinstaller"}
+    )
+
     def test_server_input_carries_the_same_pins_as_requirements_txt(self):
         # requirements-server.in mirrors requirements.txt minus the packages the
         # universal server lock cannot carry, and the developer setup installs
@@ -1192,6 +1201,18 @@ server.main()
             "requirements-server.in carries pins the server input is not supposed to "
             f"carry: {extra}; it mirrors requirements.txt minus "
             f"{sorted(self.SERVER_INPUT_EXCLUSIONS)}",
+        )
+
+    def test_standalone_lock_keeps_the_packaging_packages(self):
+        here = Path(__file__).parent
+        locked = set(self._exact_pins(here / "requirements-standalone.lock"))
+        self.assertTrue(locked, "requirements-standalone.lock carries no exact pins")
+        missing = sorted(self.STANDALONE_APPLE_ONLY - locked)
+        self.assertFalse(
+            missing,
+            "requirements-standalone.lock is missing the packages the macOS bundle "
+            f"needs: {missing}; relock.sh compiles it for macOS arm64, and a lock "
+            "resolved for another platform cannot carry them",
         )
 
     def _exact_pins(self, path):
