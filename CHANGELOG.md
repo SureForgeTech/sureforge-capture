@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] `local-transcription/relock.sh` now compiles the standalone lock for macOS arm64 explicitly and prints what each lock moved against the committed state. Without the target a regeneration from another machine resolves a Linux closure and drops the Apple-only packages the bundle needs — the failure this change exists to prevent — and an unpinned transitive dependency can move with a refresh, which is a change to review rather than a mechanical one. The server's tests now require the standalone lock to keep those packages.
+
 - [INTERNAL] The server's own input file is now checked against `requirements.txt`: `requirements-server.in` must carry the same four pins `requirements.txt` carries, so a bump to `requirements.txt` that does not reach the server input fails the server's tests instead of leaving the hash-locked server file on the old versions.
 
 - [INTERNAL] Two tests wait for what they need instead of sleeping a fixed span: the macOS recording-timer test waits for the timer's tick with the repository's own monotonic wait helper (up to ten seconds) rather than sleeping 1.3 seconds, and the Windows job-object test waits for the killed children to leave the job on a monotonic stopwatch rather than sleeping 500 milliseconds. A fixed wait is longer than the test needs when the machine is quick and too short when it is loaded.

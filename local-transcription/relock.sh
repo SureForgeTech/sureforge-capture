@@ -10,7 +10,13 @@ set -euo pipefail
 # a different resolver can produce a different lock from the same pins.
 #
 # Each command matches the one uv records in that lock's header, run from the
-# same directory, so a regenerated lock moves only where a pin moved.
+# same directory. The standalone bundle is a macOS arm64 artifact and the
+# server's model stack is Apple-only, so that lock is compiled for macOS
+# explicitly: without the target, a regeneration from another machine resolves
+# a Linux closure and drops the packages the bundle needs. What each lock
+# moved is printed afterwards, because the pins are not the whole closure —
+# an unpinned transitive dependency can move with a refresh, and that is a
+# change to review rather than a mechanical one.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -21,9 +27,21 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 cd "$ROOT_DIR"
+
+# project.yml's macOS deployment target: the wheels of the Apple-only stack
+# (mlx, mlx-metal) start at the version it names, so a compile that targets an
+# older macOS cannot match them.
+MACOSX_DEPLOYMENT_TARGET="$(sed -n 's/^[[:space:]]*deploymentTarget:[[:space:]]*"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' "$ROOT_DIR/project.yml" | head -1 | tr -d '[:space:]')"
+if [[ -z "$MACOSX_DEPLOYMENT_TARGET" ]]; then
+    echo "error: no macOS deployment target found in project.yml" >&2
+    exit 1
+fi
+export MACOSX_DEPLOYMENT_TARGET
+
 uv pip compile local-transcription/requirements-standalone.in \
     --output-file local-transcription/requirements-standalone.lock \
-    --python-version 3.12 --generate-hashes --only-binary=:all: --quiet
+    --python-version 3.12 --python-platform aarch64-apple-darwin \
+    --generate-hashes --only-binary=:all: --quiet
 
 uv pip compile local-transcription/requirements-server.in \
     --output-file local-transcription/requirements-server.lock \
@@ -38,4 +56,40 @@ uv pip compile requirements-windows.in --output-file requirements-windows-arm64.
     --python-version 3.12 --python-platform aarch64-pc-windows-msvc \
     --generate-hashes --only-binary=:all: --quiet
 
-echo "Regenerated requirements-standalone.lock, requirements-server.lock, requirements-windows.lock and requirements-windows-arm64.lock with $(uv --version)."
+# The pins a lock carries, as the lines the lock records them on.
+pins_of() {
+    grep -oE '^[a-zA-Z0-9._-]+==[0-9][^ \\]*' "$1" 2>/dev/null | sort || true
+}
+
+# What a lock moved against the state committed in HEAD, so the diff of a
+# refresh can be reviewed instead of assumed.
+report_lock_changes() {
+    local lock="$1"
+    local committed current
+    committed="$(mktemp)"
+    current="$(mktemp)"
+    git show "HEAD:$lock" >"$committed" 2>/dev/null || true
+    pins_of "$lock" >"$current"
+    if [[ ! -s "$committed" ]]; then
+        echo "  $lock: nothing committed to compare against"
+        rm -f "$committed" "$current"
+        return 0
+    fi
+    local moved
+    moved="$(diff <(pins_of "$committed") "$current" || true)"
+    if [[ -z "$moved" ]]; then
+        echo "  $lock: no package or version moved"
+    else
+        echo "  $lock: $(grep -c '^[<>]' <<<"$moved") package-version line(s) moved"
+        sed 's/^/      /' <<<"$moved"
+    fi
+    rm -f "$committed" "$current"
+}
+
+echo "What moved, against what is committed:"
+report_lock_changes "local-transcription/requirements-standalone.lock"
+report_lock_changes "local-transcription/requirements-server.lock"
+report_lock_changes "local-transcription/requirements-windows.lock"
+report_lock_changes "local-transcription/requirements-windows-arm64.lock"
+
+echo "Regenerated requirements-standalone.lock, requirements-server.lock, requirements-windows.lock and requirements-windows-arm64.lock with $(uv --version) for macOS arm64 (MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET)."
