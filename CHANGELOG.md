@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] Two pieces of code nothing references are gone: the macOS `ExportHistorySummaryView`, which no view ever presented, and the Windows `PermissionState` enum, which the port never used. The export receipts the view rendered are still stored and still shown through the settings surface; only the unused summary view was removed.
+
 - [INTERNAL] The server's own input file is now checked against `requirements.txt`: `requirements-server.in` must carry the same four pins `requirements.txt` carries, so a bump to `requirements.txt` that does not reach the server input fails the server's tests instead of leaving the hash-locked server file on the old versions.
 
 - [INTERNAL] Two tests wait for what they need instead of sleeping a fixed span: the macOS recording-timer test waits for the timer's tick with the repository's own monotonic wait helper (up to ten seconds) rather than sleeping 1.3 seconds, and the Windows job-object test waits for the killed children to leave the job on a monotonic stopwatch rather than sleeping 500 milliseconds. A fixed wait is longer than the test needs when the machine is quick and too short when it is loaded.
