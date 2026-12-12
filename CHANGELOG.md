@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] `contract/archive/` says what its seven files are: machine-written contract snapshots in the `orc.contract-archive.v1` schema that nothing in the repository reads, with the counts the archiving process recorded rather than a status — task state stays on the external board. The directory also sits next to `contract-fixtures/`, which *is* read by both platforms' tests, and the two are easy to mistake for each other.
+
 - [INTERNAL] `local-transcription/relock.sh` now compiles the standalone lock for macOS arm64 explicitly and prints what each lock moved against the committed state. Without the target a regeneration from another machine resolves a Linux closure and drops the Apple-only packages the bundle needs — the failure this change exists to prevent — and an unpinned transitive dependency can move with a refresh, which is a change to review rather than a mechanical one. The server's tests now require the standalone lock to keep those packages.
 
 - [INTERNAL] Two pieces of code nothing references are gone: the macOS `ExportHistorySummaryView`, which no view ever presented, and the Windows `PermissionState` enum, which the port never used. The export receipts the view would have rendered are still stored and still reachable — in the privacy-export data, in the export-reveal toast and in the duplicate matches the export review shows; only the unused summary view was removed.
