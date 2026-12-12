@@ -13,7 +13,7 @@ Every file here carries the same four top-level keys:
 | key | contents |
 | --- | --- |
 | `schema` | `orc.contract-archive.v1`, identical in all seven files |
-| `ticket` | the ticket number the contract was written for (433, 909, 910, 911, 914, 915, 987) |
+| `ticket` | the ticket number the contract was written for, as a string (`"433"`, `"909"`, `"910"`, `"911"`, `"914"`, `"915"`, `"987"`) |
 | `provenance` | `pr`, `head_sha`, `done_when_total`, `machine_backed`, `checks`, `satisfied`, `class_counts`, `classified_ratio`, `clauses` |
 | `contract` | `scope`, `depends_on`, `done_when`, `validation`, `references`, `acceptance_criteria` |
 
@@ -31,9 +31,11 @@ how many checks it found. They are a record of that moment, not a status.
 
 - **Not status.** The status of a ticket lives on the external board, per this
   repository's rule that task state stays off repository Markdown. Nothing here
-  says whether a ticket is open, done or blocked, and `provenance.pr` and
-  `provenance.head_sha` are `null` in every file — no archive in this directory
-  is attached to a merged pull request.
+  says whether a ticket is open, done or blocked, and the files record no
+  pull-request linkage of their own: `provenance.pr` and `provenance.head_sha`
+  are `null` in every file. How the files themselves arrived, and what happened
+  to the tickets afterwards, is history and board state — neither is asserted
+  here.
 - **Not inputs.** No script, test, gate or workflow reads `contract/`; the
   `contract-fixtures/` directory next door is a different thing and *is* read by
   both platforms' tests.
