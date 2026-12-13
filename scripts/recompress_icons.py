@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Recompress the app icon PNGs losslessly and prove the pixels did not move.
+
+The icons in Resources/ are written by the icon pipeline at whatever
+compression level it happened to use, and the two 1024x1024 files alone are
+about a megabyte. Re-encoding them with zlib level 9 and per-row filter
+selection shrinks them by roughly a quarter to a third without touching a
+single pixel: the recompressed file is decoded again and compared row by row
+with the original before it is written, and a file that does not decode
+identically is never written.
+
+Usage:
+
+    python3 scripts/recompress_icons.py            # recompress in place
+    python3 scripts/recompress_icons.py --check    # report only, write nothing
+
+Only 8-bit RGBA, non-interlaced PNGs are handled; anything else is left alone.
+A file that does not shrink is left untouched, so re-running is a no-op.
+"""
+
+import pathlib
+import struct
+import sys
+import zlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ICON_DIR = ROOT / "Resources" / "Assets.xcassets" / "AppIcon.appiconset"
+ICON_FILES = sorted(ICON_DIR.glob("*.png")) + [ROOT / "Resources" / "AppIconSource.png"]
+
+
+def read_chunks(data):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG")
+    pos = 8
+    chunks = []
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos : pos + 4])[0]
+        kind = data[pos + 4 : pos + 8]
+        chunks.append((kind, data[pos + 8 : pos + 8 + length]))
+        pos += 12 + length
+    return chunks
+
+
+def decode(data):
+    """Return (width, height, rows) for an 8-bit RGBA, non-interlaced PNG."""
+    chunks = read_chunks(data)
+    header = next(body for kind, body in chunks if kind == b"IHDR")
+    width, height, depth, colour, _compression, _filter, interlace = struct.unpack(
+        ">IIBBBBB", header
+    )
+    if depth != 8 or colour != 6 or interlace != 0:
+        raise ValueError(f"unsupported PNG (depth={depth}, colour={colour}, interlace={interlace})")
+    raw = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
+    stride = width * 4
+    rows = []
+    previous = bytearray(stride)
+    pos = 0
+    for _ in range(height):
+        filter_type = raw[pos]
+        line = bytearray(raw[pos + 1 : pos + 1 + stride])
+        pos += 1 + stride
+        if filter_type == 1:
+            for index in range(4, stride):
+                line[index] = (line[index] + line[index - 4]) & 0xFF
+        elif filter_type == 2:
+            for index in range(stride):
+                line[index] = (line[index] + previous[index]) & 0xFF
+        elif filter_type == 3:
+            for index in range(stride):
+                left = line[index - 4] if index >= 4 else 0
+                line[index] = (line[index] + ((left + previous[index]) >> 1)) & 0xFF
+        elif filter_type == 4:
+            for index in range(stride):
+                left = line[index - 4] if index >= 4 else 0
+                up = previous[index]
+                up_left = previous[index - 4] if index >= 4 else 0
+                estimate = left + up - up_left
+                pa, pb, pc = abs(estimate - left), abs(estimate - up), abs(estimate - up_left)
+                predictor = left if pa <= pb and pa <= pc else (up if pb <= pc else up_left)
+                line[index] = (line[index] + predictor) & 0xFF
+        elif filter_type != 0:
+            raise ValueError(f"unexpected filter {filter_type}")
+        rows.append(bytes(line))
+        previous = line
+    return width, height, rows
+
+
+def _paeth(row, previous):
+    out = bytearray(len(row))
+    for index in range(len(row)):
+        left = row[index - 4] if index >= 4 else 0
+        up = previous[index]
+        up_left = previous[index - 4] if index >= 4 else 0
+        estimate = left + up - up_left
+        pa, pb, pc = abs(estimate - left), abs(estimate - up), abs(estimate - up_left)
+        predictor = left if pa <= pb and pa <= pc else (up if pb <= pc else up_left)
+        out[index] = (row[index] - predictor) & 0xFF
+    return bytes(out)
+
+
+def _sub(row):
+    return bytes((row[index] - (row[index - 4] if index >= 4 else 0)) & 0xFF for index in range(len(row)))
+
+
+def _up(row, previous):
+    return bytes((row[index] - previous[index]) & 0xFF for index in range(len(row)))
+
+
+def _average(row, previous):
+    return bytes(
+        (row[index] - (((row[index - 4] if index >= 4 else 0) + previous[index]) >> 1)) & 0xFF
+        for index in range(len(row))
+    )
+
+
+def encode(width, height, rows):
+    """Re-encode with zlib level 9 and the cheapest filter per row."""
+    filtered = bytearray()
+    previous = bytes(len(rows[0]))
+    for row in rows:
+        candidates = (
+            (0, row),
+            (1, _sub(row)),
+            (2, _up(row, previous)),
+            (3, _average(row, previous)),
+            (4, _paeth(row, previous)),
+        )
+        best_type, best_line = min(
+            candidates, key=lambda item: sum(min(byte, 256 - byte) for byte in item[1])
+        )
+        filtered.append(best_type)
+        filtered.extend(best_line)
+        previous = row
+
+    def chunk(kind, body):
+        return (
+            struct.pack(">I", len(body))
+            + kind
+            + body
+            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(filtered), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def recompress(path, write):
+    """Return (original_bytes, new_bytes, wrote) for one icon."""
+    original = path.read_bytes()
+    width, height, rows = decode(original)
+    recompressed = encode(width, height, rows)
+    if len(recompressed) >= len(original):
+        return original, original, False
+    # The proof: the recompressed bytes must decode to the same pixels.
+    if decode(recompressed) != (width, height, rows):
+        raise SystemExit(f"{path}: the recompressed file does not decode identically; not written")
+    if write:
+        path.write_bytes(recompressed)
+    return original, recompressed, write
+
+
+def main(argv):
+    check_only = "--check" in argv
+    total_before = total_after = 0
+    changed = 0
+    for path in ICON_FILES:
+        if not path.is_file():
+            continue
+        try:
+            before, after, wrote = recompress(path, write=not check_only)
+        except ValueError as error:
+            print(f"{path.relative_to(ROOT)}: skipped ({error})")
+            continue
+        total_before += len(before)
+        total_after += len(after)
+        if before != after:
+            changed += 1
+            state = "rewritten" if wrote else "would rewrite"
+            saved = len(before) - len(after)
+            print(
+                f"{path.relative_to(ROOT)}: {len(before)} -> {len(after)} bytes "
+                f"({saved} saved, {saved / len(before) * 100:.1f}%), pixels identical: {state}"
+            )
+    print(
+        f"{changed} file(s) {'rewritten' if not check_only else 'would change'}; "
+        f"{total_before} -> {total_after} bytes "
+        f"({total_before - total_after} saved)"
+    )
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

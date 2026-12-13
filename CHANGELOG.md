@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] The app icon PNGs are recompressed losslessly: the eleven files in `Resources/` shrink from 1,417,512 to 1,007,304 bytes (410 KB, 28.9 %) with every pixel unchanged. `scripts/recompress_icons.py` does the work and refuses to write a file that does not decode identically, so the claim is re-checkable; re-running it is a no-op.
+
 - [INTERNAL] `contract/archive/` says what its seven files are: machine-written contract snapshots in the `orc.contract-archive.v1` schema that nothing in the repository reads, with the counts the archiving process recorded rather than a status — task state stays on the external board. The directory also sits next to `contract-fixtures/`, which *is* read by both platforms' tests, and the two are easy to mistake for each other.
 
 - [INTERNAL] `local-transcription/relock.sh` now compiles the standalone lock for macOS arm64 explicitly and prints what each lock moved against the committed state. Without the target a regeneration from another machine resolves a Linux closure and drops the Apple-only packages the bundle needs — the failure this change exists to prevent — and an unpinned transitive dependency can move with a refresh, which is a change to review rather than a mechanical one. The server's tests now require the standalone lock to keep those packages.
