@@ -18,6 +18,7 @@ Only 8-bit RGBA, non-interlaced PNGs are handled; anything else is left alone.
 A file that does not shrink is left untouched, so re-running is a no-op.
 """
 
+import os
 import pathlib
 import struct
 import sys
@@ -42,8 +43,16 @@ def read_chunks(data):
 
 
 def decode(data):
-    """Return (width, height, rows) for an 8-bit RGBA, non-interlaced PNG."""
+    """Return (width, height, rows, chunks) for an 8-bit RGBA, non-interlaced PNG.
+
+    `chunks` is the file's chunk list in order, so a caller can compare
+    everything that is not the image data: the ancillary chunks (colour
+    profile, EXIF, XMP) are part of the file, and a rewrite that dropped them
+    would be invisible to a comparison of pixels alone.
+    """
     chunks = read_chunks(data)
+    if chunks[-1][0] != b"IEND":
+        raise ValueError("the file does not end with an IEND chunk")
     header = next(body for kind, body in chunks if kind == b"IHDR")
     width, height, depth, colour, _compression, _filter, interlace = struct.unpack(
         ">IIBBBBB", header
@@ -52,6 +61,8 @@ def decode(data):
         raise ValueError(f"unsupported PNG (depth={depth}, colour={colour}, interlace={interlace})")
     raw = zlib.decompress(b"".join(body for kind, body in chunks if kind == b"IDAT"))
     stride = width * 4
+    if len(raw) != height * (1 + stride):
+        raise ValueError("the decompressed image stream is not exactly the rows it claims")
     rows = []
     previous = bytearray(stride)
     pos = 0
@@ -82,7 +93,7 @@ def decode(data):
             raise ValueError(f"unexpected filter {filter_type}")
         rows.append(bytes(line))
         previous = line
-    return width, height, rows
+    return width, height, rows, chunks
 
 
 def _paeth(row, previous):
@@ -113,8 +124,12 @@ def _average(row, previous):
     )
 
 
-def encode(width, height, rows):
-    """Re-encode with zlib level 9 and the cheapest filter per row."""
+def encode(width, height, rows, chunks):
+    """Re-encode the image data, keeping every other chunk where it was.
+
+    The original chunk order is preserved and only the IDAT run is replaced, so
+    the colour profile, EXIF and XMP blocks survive exactly as they were.
+    """
     filtered = bytearray()
     previous = bytes(len(rows[0]))
     for row in rows:
@@ -140,27 +155,63 @@ def encode(width, height, rows):
             + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
         )
 
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(bytes(filtered), 9))
-        + chunk(b"IEND", b"")
-    )
+    image_data = chunk(b"IDAT", zlib.compress(bytes(filtered), 9))
+    out = [b"\x89PNG\r\n\x1a\n"]
+    wrote_image_data = False
+    for kind, body in chunks:
+        if kind == b"IDAT":
+            if not wrote_image_data:
+                out.append(image_data)
+                wrote_image_data = True
+            continue
+        out.append(chunk(kind, body))
+    return b"".join(out)
+
+
+def _collapsed_chunks(chunks):
+    """The chunk list with the IDAT run collapsed to a single entry.
+
+    Re-encoding writes one IDAT where the original may have had several, so a
+    comparison of everything else has to normalise that first. Every other
+    chunk is compared by kind and body, which is what catches a dropped colour
+    profile, EXIF or XMP block.
+    """
+    collapsed = []
+    for kind, body in chunks:
+        if kind == b"IDAT":
+            if collapsed and collapsed[-1][0] == b"IDAT":
+                continue
+            collapsed.append((b"IDAT", b""))
+        else:
+            collapsed.append((kind, body))
+    return collapsed
 
 
 def recompress(path, write):
     """Return (original_bytes, new_bytes, wrote) for one icon."""
     original = path.read_bytes()
-    width, height, rows = decode(original)
-    recompressed = encode(width, height, rows)
+    width, height, rows, chunks = decode(original)
+    recompressed = encode(width, height, rows, chunks)
     if len(recompressed) >= len(original):
         return original, original, False
-    # The proof: the recompressed bytes must decode to the same pixels.
-    if decode(recompressed) != (width, height, rows):
-        raise SystemExit(f"{path}: the recompressed file does not decode identically; not written")
+    # The proof: the recompressed bytes must decode to the same pixels and
+    # keep every chunk that is not the image data, in the same order. A
+    # comparison of pixels alone cannot see a dropped colour profile.
+    kept_width, kept_height, kept_rows, kept_chunks = decode(recompressed)
+    if (kept_width, kept_height, kept_rows) != (width, height, rows):
+        raise SystemExit(f"{path}: the recompressed file does not decode to the same pixels; not written")
+    # The image data legitimately collapses from several IDAT chunks into one,
+    # so the comparison runs over the chunk list with the IDAT run collapsed.
+    if _collapsed_chunks(kept_chunks) != _collapsed_chunks(chunks):
+        raise SystemExit(
+            f"{path}: the recompressed file changed a chunk that is not the image data; not written"
+        )
     if write:
-        path.write_bytes(recompressed)
+        # Replace the file whole, the way the repository's own writers do: a
+        # reader must never see half of a written PNG.
+        temporary = path.with_name(path.name + ".recompress-tmp")
+        temporary.write_bytes(recompressed)
+        os.replace(temporary, path)
     return original, recompressed, write
 
 
@@ -173,7 +224,7 @@ def main(argv):
             continue
         try:
             before, after, wrote = recompress(path, write=not check_only)
-        except ValueError as error:
+        except (ValueError, zlib.error, struct.error, IndexError) as error:
             print(f"{path.relative_to(ROOT)}: skipped ({error})")
             continue
         total_before += len(before)
