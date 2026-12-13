@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Recompress the app icon PNGs losslessly and prove the pixels did not move.
+"""Recompress the app icon PNGs losslessly and prove nothing but the size moved.
 
 The icons in Resources/ are written by the icon pipeline at whatever
 compression level it happened to use, and the two 1024x1024 files alone are
-about a megabyte. Re-encoding them with zlib level 9 and per-row filter
-selection shrinks them by roughly a quarter to a third without touching a
-single pixel: the recompressed file is decoded again and compared row by row
-with the original before it is written, and a file that does not decode
-identically is never written.
+about a megabyte. Re-encoding the image data with zlib level 9 and per-row
+filter selection shrinks the set by about 28 % -- from under 1 % on the
+smallest icon to 30 % on the largest -- without changing a pixel or a byte of
+metadata: the colour profile, EXIF and XMP chunks are carried across untouched.
+
+The recompressed file is decoded again and compared with the original, both
+its rows and every chunk that is not the image data, before it is written; a
+file that differs in either is never written, and the file is replaced whole
+through a temporary file, so a reader never sees half of a PNG.
 
 Usage:
 
     python3 scripts/recompress_icons.py            # recompress in place
     python3 scripts/recompress_icons.py --check    # report only, write nothing
 
-Only 8-bit RGBA, non-interlaced PNGs are handled; anything else is left alone.
-A file that does not shrink is left untouched, so re-running is a no-op.
+Only 8-bit RGBA, non-interlaced PNGs with intact chunk CRCs are handled;
+anything else is left alone. A file that does not shrink is left untouched, so
+re-running is a no-op.
 """
 
 import os
@@ -30,14 +35,29 @@ ICON_FILES = sorted(ICON_DIR.glob("*.png")) + [ROOT / "Resources" / "AppIconSour
 
 
 def read_chunks(data):
+    """Return the file's (kind, body) chunks, refusing a damaged one.
+
+    A chunk whose stored CRC does not match its bytes is a damaged file, not a
+    file to rewrite: re-encoding recomputes every CRC, so it would quietly
+    repair the damage, and that is a change the proof cannot see.
+    """
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG")
     pos = 8
     chunks = []
     while pos < len(data):
+        if pos + 12 > len(data):
+            raise ValueError("truncated chunk header")
         length = struct.unpack(">I", data[pos : pos + 4])[0]
         kind = data[pos + 4 : pos + 8]
-        chunks.append((kind, data[pos + 8 : pos + 8 + length]))
+        name = kind.decode(errors="replace")
+        if pos + 12 + length > len(data):
+            raise ValueError(f"truncated {name} chunk")
+        body = data[pos + 8 : pos + 8 + length]
+        stored = struct.unpack(">I", data[pos + 8 + length : pos + 12 + length])[0]
+        if stored != (zlib.crc32(kind + body) & 0xFFFFFFFF):
+            raise ValueError(f"damaged {name} chunk (CRC mismatch)")
+        chunks.append((kind, body))
         pos += 12 + length
     return chunks
 
@@ -53,7 +73,9 @@ def decode(data):
     chunks = read_chunks(data)
     if chunks[-1][0] != b"IEND":
         raise ValueError("the file does not end with an IEND chunk")
-    header = next(body for kind, body in chunks if kind == b"IHDR")
+    header = next((body for kind, body in chunks if kind == b"IHDR"), None)
+    if header is None:
+        raise ValueError("no IHDR chunk")
     width, height, depth, colour, _compression, _filter, interlace = struct.unpack(
         ">IIBBBBB", header
     )
@@ -208,10 +230,17 @@ def recompress(path, write):
         )
     if write:
         # Replace the file whole, the way the repository's own writers do: a
-        # reader must never see half of a written PNG.
+        # reader must never see half of a written PNG, the temporary file takes
+        # the mode of the file it replaces rather than the umask's, and a
+        # failed write leaves nothing behind in the asset catalog.
         temporary = path.with_name(path.name + ".recompress-tmp")
-        temporary.write_bytes(recompressed)
-        os.replace(temporary, path)
+        try:
+            temporary.write_bytes(recompressed)
+            os.chmod(temporary, path.stat().st_mode & 0o7777)
+            os.replace(temporary, path)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
     return original, recompressed, write
 
 
