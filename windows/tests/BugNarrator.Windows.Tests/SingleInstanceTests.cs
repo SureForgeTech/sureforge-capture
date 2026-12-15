@@ -14,7 +14,7 @@ namespace BugNarrator.Windows.Tests;
 /// must run on the owning thread). Same-thread acquisition would succeed and prove nothing.
 ///
 /// These are Windows-only by construction: named EventWaitHandle and Mutex are Windows primitives,
-/// which is why the whole test project targets net8.0-windows and CI runs it on windows-latest.
+/// which is why the whole test project targets net10.0-windows and CI runs it on windows-latest.
 /// </summary>
 public sealed class SingleInstanceTests
 {

@@ -106,7 +106,7 @@ function Resolve-Dlib {
         $projectPath = Join-Path $restoreDir "restore.csproj"
         @(
             '<Project Sdk="Microsoft.NET.Sdk">',
-            '  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>',
+            '  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>',
             '  <ItemGroup>',
             "    <PackageReference Include=""Microsoft.Trusted.Signing.Client"" Version=""$Version"" />",
             '  </ItemGroup>',
