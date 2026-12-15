@@ -5,6 +5,7 @@
 - [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.
 - [INTERNAL] The macOS and Windows test jobs publish coverage reports with their build results.
 - [SECURITY] Capture for Windows builds and tests with the supported .NET 10 LTS runtime.
+- [FIX] Swift code scanning uses the Mac destination that Xcode detects on the runner.
 
 - [SECURITY] Capture's automated tests install the transcription server dependencies from the same hash-checked lock file as developer setup.
 
