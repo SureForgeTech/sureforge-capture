@@ -48,7 +48,7 @@ extension MenuBarView {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Finish setup to start recording")
+                Text(setupBannerTitle)
                     .font(.subheadline.weight(.semibold))
 
                 Text(setupBannerDetail)
@@ -86,9 +86,15 @@ extension MenuBarView {
         .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    /// Recording does not wait for the provider (#1401), so the title promises only
+    /// what the missing item actually blocks.
+    var setupBannerTitle: String {
+        microphoneSetupIncomplete ? "Finish setup to start recording" : "Finish setup to transcribe"
+    }
+
     var setupBannerDetail: String {
         if appState.needsAPIKeySetup && microphoneSetupIncomplete {
-            return "SureForge Capture needs microphone access and a configured AI provider before it can record and transcribe."
+            return "SureForge Capture needs microphone access before it can record, and a configured AI provider before it can transcribe."
         }
 
         if microphoneSetupIncomplete {

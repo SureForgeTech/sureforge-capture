@@ -39,7 +39,7 @@ final class RemotePlaintextEndpointReadinessTests: XCTestCase {
         XCTAssertEqual(store.aiProviderCompatibilityIssue, issue, "The block must surface as the compatibility issue.")
         XCTAssertFalse(
             store.aiProviderConfigurationIsReady,
-            "Readiness is what actually gates recording; a warning nothing reads is not a control."
+            "Readiness is what actually gates transcription; a warning nothing reads is not a control."
         )
     }
 
