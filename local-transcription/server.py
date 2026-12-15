@@ -174,12 +174,13 @@ TOKEN_FILE_NAME = "bugnarrator-transcription.token"
 TOKEN_ENVIRONMENT_VARIABLE = "BUGNARRATOR_TRANSCRIPTION_TOKEN"
 DEFAULT_MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
-# A configurable resident-memory ceiling for transcription work (#1229): the
-# window shrinks while the process is over the ceiling, down to a floor of
-# _min_window_seconds, instead of driving a small machine into swap; a job that
-# starts with the process already over the ceiling is refused with a clear
-# error. The floor is not an error: the job keeps going at the smallest window.
-# 0 disables the ceiling.
+# A configurable resident-memory ceiling for transcription work (#1229), enforced
+# on the MLX backend: the window shrinks while the process is over the ceiling,
+# down to a floor of _min_window_seconds, instead of driving a small machine
+# into swap; a job that starts with the process already over the ceiling is
+# refused with a clear error. The floor is not an error: the job keeps going at
+# the smallest window. The ONNX backend transcribes in fixed windows and does
+# not enforce the ceiling; main() warns when one is set there. 0 disables it.
 DEFAULT_MAX_MEMORY_MB = 0
 _min_window_seconds = 15.0
 
@@ -502,8 +503,9 @@ class _SignalPreservingServer(uvicorn.Server):
 class MemoryCeilingError(RuntimeError):
     """The process is already over its memory ceiling when the job starts, so
     no window size can bring it under; the job is refused with a clear message
-    instead of growing into swap. Once a job has started the window shrinks to
-    its floor and the job keeps going; no error is raised at the floor."""
+    instead of growing into swap. Once a job has started, a window that would
+    take the process over the ceiling shrinks, down to a floor, and the job
+    keeps going; no error is raised at the floor."""
 
 
 def _memory_ceiling_message() -> str:
@@ -1415,10 +1417,10 @@ def main():
         "--max-memory-mb",
         type=int,
         default=DEFAULT_MAX_MEMORY_MB,
-        help="Resident-memory ceiling for transcription, in megabytes: the "
-        "transcription window shrinks while the process is over it, down to a "
-        "floor, and a job that starts over the ceiling is refused "
-        "(default: %(default)s, no ceiling)",
+        help="Resident-memory ceiling for transcription on the MLX backend, in "
+        "megabytes: the transcription window shrinks while the process is over "
+        "it, down to a floor, and a job that starts over the ceiling is refused "
+        "(default: %(default)s, no ceiling; the ONNX backend ignores it)",
     )
     parser.add_argument(
         "--max-upload-mb",
