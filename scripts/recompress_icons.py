@@ -16,7 +16,7 @@ through a temporary file, so a reader never sees half of a PNG.
 Usage:
 
     python3 scripts/recompress_icons.py            # recompress in place
-    python3 scripts/recompress_icons.py --check    # report only, write nothing
+    python3 scripts/recompress_icons.py --check    # report only, write nothing, exit 1 if a file would change
 
 Only 8-bit RGBA, non-interlaced PNGs with intact chunk CRCs are handled;
 anything else is left alone. A file that does not shrink is left untouched, so
@@ -26,6 +26,7 @@ re-running is a no-op.
 import os
 import pathlib
 import struct
+import tempfile
 import sys
 import zlib
 
@@ -59,6 +60,8 @@ def read_chunks(data):
             raise ValueError(f"damaged {name} chunk (CRC mismatch)")
         chunks.append((kind, body))
         pos += 12 + length
+    if not chunks:
+        raise ValueError("not a PNG (no chunks)")
     return chunks
 
 
@@ -232,8 +235,12 @@ def recompress(path, write):
         # Replace the file whole, the way the repository's own writers do: a
         # reader must never see half of a written PNG, the temporary file takes
         # the mode of the file it replaces rather than the umask's, and a
-        # failed write leaves nothing behind in the asset catalog.
-        temporary = path.with_name(path.name + ".recompress-tmp")
+        # failed write leaves nothing behind in the asset catalog. Its name is
+        # unique, so a second run on the same icon cannot truncate the file this
+        # one is about to rename into place.
+        descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".recompress-tmp")
+        os.close(descriptor)
+        temporary = pathlib.Path(name)
         try:
             temporary.write_bytes(recompressed)
             os.chmod(temporary, path.stat().st_mode & 0o7777)
@@ -271,6 +278,9 @@ def main(argv):
         f"{total_before} -> {total_after} bytes "
         f"({total_before - total_after} saved)"
     )
+    if check_only and changed:
+        # A check that always exits 0 cannot gate anything.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

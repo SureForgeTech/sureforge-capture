@@ -3,6 +3,7 @@
 ## Unreleased
 
 - [INTERNAL] The app icon PNGs are recompressed: the eleven files in `Resources/` shrink from 1,417,512 to 1,016,062 bytes (401 KB, 28.3 %) with every pixel and every ancillary chunk unchanged — the embedded colour profile, EXIF and XMP blocks are carried across rather than dropped. `scripts/recompress_icons.py` does the work, writes the file whole rather than in place, and refuses to write a file that does not decode to the same pixels with the same non-image chunks, so the claim is re-checkable; re-running it is a no-op.
+- [INTERNAL] `scripts/recompress_icons.py` can now gate a script: `--check` exits non-zero when an icon would change, where it always exited 0. The temporary file it writes has a unique name, so two runs on the same icon can no longer leave a truncated PNG in a tracked file, and a file that is only a PNG signature is reported as `not a PNG (no chunks)` instead of `list index out of range`.
 
 - [INTERNAL] `contract/archive/` says what its seven files are: machine-written contract snapshots in the `orc.contract-archive.v1` schema that nothing in the repository reads, with the counts the archiving process recorded rather than a status — task state stays on the external board. The directory also sits next to `contract-fixtures/`, which *is* read by both platforms' tests, and the two are easy to mistake for each other.
 
