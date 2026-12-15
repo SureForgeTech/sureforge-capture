@@ -3,6 +3,7 @@
 ## Unreleased
 
 - [INTERNAL] The app icon PNGs are recompressed: the eleven files in `Resources/` shrink from 1,417,512 to 1,016,062 bytes (401 KB, 28.3 %) with every pixel and every ancillary chunk unchanged — the embedded colour profile, EXIF and XMP blocks are carried across rather than dropped. `scripts/recompress_icons.py` does the work, writes the file whole rather than in place, and refuses to write a file that does not decode to the same pixels with the same non-image chunks, so the claim is re-checkable; re-running it is a no-op.
+- [INTERNAL] The Windows validation checklist (`docs/validation/win-014-checklist.md`) no longer calls the mixed-scale screenshot case an automation gap, or its oversized cross-scale capture "expected": a second look on 2026-12-15 found three defects in the one-window-per-monitor overlay (#1407), recorded on #1133.
 
 - [INTERNAL] `contract/archive/` says what its seven files are: machine-written contract snapshots in the `orc.contract-archive.v1` schema that nothing in the repository reads, with the counts the archiving process recorded rather than a status — task state stays on the external board. The directory also sits next to `contract-fixtures/`, which *is* read by both platforms' tests, and the two are easy to mistake for each other.
 
