@@ -16,7 +16,10 @@ through a temporary file, so a reader never sees half of a PNG.
 Usage:
 
     python3 scripts/recompress_icons.py            # recompress in place
-    python3 scripts/recompress_icons.py --check    # report only, write nothing
+    python3 scripts/recompress_icons.py --check    # report only, write nothing, exit 1 if a file would change
+
+A run that is killed outright can leave one `*.recompress-tmp` file beside the icon
+it was writing; the next run removes it once it is an hour old.
 
 Only 8-bit RGBA, non-interlaced PNGs with intact chunk CRCs are handled;
 anything else is left alone. A file that does not shrink is left untouched, so
@@ -27,6 +30,8 @@ import os
 import pathlib
 import struct
 import sys
+import tempfile
+import time
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -59,6 +64,8 @@ def read_chunks(data):
             raise ValueError(f"damaged {name} chunk (CRC mismatch)")
         chunks.append((kind, body))
         pos += 12 + length
+    if not chunks:
+        raise ValueError("not a PNG (no chunks)")
     return chunks
 
 
@@ -232,16 +239,45 @@ def recompress(path, write):
         # Replace the file whole, the way the repository's own writers do: a
         # reader must never see half of a written PNG, the temporary file takes
         # the mode of the file it replaces rather than the umask's, and a
-        # failed write leaves nothing behind in the asset catalog.
-        temporary = path.with_name(path.name + ".recompress-tmp")
+        # failed write leaves nothing behind in the asset catalog. Its name is
+        # unique, so a second run on the same icon cannot truncate the file this
+        # one is about to rename into place.
+        temporary = None
         try:
+            descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".recompress-tmp")
+            temporary = pathlib.Path(name)
+            os.close(descriptor)
             temporary.write_bytes(recompressed)
             os.chmod(temporary, path.stat().st_mode & 0o7777)
             os.replace(temporary, path)
         except BaseException:
-            temporary.unlink(missing_ok=True)
+            # The file exists from the moment mkstemp returns, so a failure to close the
+            # descriptor or to write must remove it too.
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
             raise
     return original, recompressed, write
+
+
+def remove_stale_temporaries(path):
+    """Remove temporary files a killed run left beside an icon.
+
+    A unique temporary name is never reused, so nothing else reclaims one, and a
+    stray file inside an asset catalog is an unassigned child for the asset
+    compiler. Only files older than an hour are removed, so a run that is still
+    writing its own temporary file is not disturbed. Reporting mode leaves them
+    alone: `--check` writes nothing.
+    """
+    cutoff = time.time() - 3600
+    # Both names a temporary file has ever had: the unique one this script writes, and
+    # the fixed `<icon>.recompress-tmp` an earlier version wrote.
+    for pattern in (path.name + ".*.recompress-tmp", path.name + ".recompress-tmp"):
+        for candidate in path.parent.glob(pattern):
+            try:
+                if candidate.stat().st_mtime < cutoff:
+                    candidate.unlink()
+            except OSError:
+                continue
 
 
 def main(argv):
@@ -251,6 +287,8 @@ def main(argv):
     for path in ICON_FILES:
         if not path.is_file():
             continue
+        if not check_only:
+            remove_stale_temporaries(path)
         try:
             before, after, wrote = recompress(path, write=not check_only)
         except (ValueError, zlib.error, struct.error, IndexError) as error:
@@ -271,6 +309,9 @@ def main(argv):
         f"{total_before} -> {total_after} bytes "
         f"({total_before - total_after} saved)"
     )
+    if check_only and changed:
+        # A check that always exits 0 cannot gate anything.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
