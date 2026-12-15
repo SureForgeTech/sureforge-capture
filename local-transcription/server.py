@@ -175,9 +175,11 @@ TOKEN_ENVIRONMENT_VARIABLE = "BUGNARRATOR_TRANSCRIPTION_TOKEN"
 DEFAULT_MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 
 # A configurable resident-memory ceiling for transcription work (#1229): the
-# window shrinks while the process is over the ceiling and the job stops with
-# a clear error at the smallest window, instead of driving a small machine
-# into swap. 0 disables the ceiling.
+# window shrinks while the process is over the ceiling, down to a floor of
+# _min_window_seconds, instead of driving a small machine into swap; a job that
+# starts with the process already over the ceiling is refused with a clear
+# error. The floor is not an error: the job keeps going at the smallest window.
+# 0 disables the ceiling.
 DEFAULT_MAX_MEMORY_MB = 0
 _min_window_seconds = 15.0
 
@@ -498,9 +500,10 @@ class _SignalPreservingServer(uvicorn.Server):
 
 
 class MemoryCeilingError(RuntimeError):
-    """The transcription window is already at its smallest and the process is
-    still over its memory ceiling; the job stops with a clear message instead
-    of growing into swap."""
+    """The process is already over its memory ceiling when the job starts, so
+    no window size can bring it under; the job is refused with a clear message
+    instead of growing into swap. Once a job has started the window shrinks to
+    its floor and the job keeps going; no error is raised at the floor."""
 
 
 def _memory_ceiling_message() -> str:
@@ -516,6 +519,22 @@ def _memory_ceiling_message() -> str:
 def configure_memory_ceiling(max_memory_mb: int) -> None:
     global _max_memory_bytes
     _max_memory_bytes = max(0, int(max_memory_mb)) * 1024 * 1024
+
+
+def _warn_if_memory_ceiling_is_inert(max_memory_mb: int) -> bool:
+    """Warn when a memory ceiling is set on a backend that does not enforce one.
+
+    Only the MLX path reads the ceiling; the ONNX path transcribes in fixed
+    windows, so a ceiling set there would look active and do nothing.
+    """
+    if max_memory_mb <= 0 or _backend == "mlx":
+        return False
+    logger.warning(
+        "--max-memory-mb has no effect on the %s backend: its transcription window is fixed at %s seconds",
+        _backend,
+        _chunk_duration_seconds,
+    )
+    return True
 
 
 def _resident_bytes() -> int:
@@ -1397,8 +1416,9 @@ def main():
         type=int,
         default=DEFAULT_MAX_MEMORY_MB,
         help="Resident-memory ceiling for transcription, in megabytes: the "
-        "transcription window shrinks while the process is over it and the job "
-        "stops with a clear error at the smallest window (default: %(default)s, no ceiling)",
+        "transcription window shrinks while the process is over it, down to a "
+        "floor, and a job that starts over the ceiling is refused "
+        "(default: %(default)s, no ceiling)",
     )
     parser.add_argument(
         "--max-upload-mb",
@@ -1410,6 +1430,7 @@ def main():
     args = parser.parse_args()
     configure_default_model(args.model)
     configure_memory_ceiling(args.max_memory_mb)
+    _warn_if_memory_ceiling_is_inert(args.max_memory_mb)
 
     token_file = Path(args.token_file).expanduser() if args.token_file else default_token_file()
     token = resolve_auth_token(

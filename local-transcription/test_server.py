@@ -2186,5 +2186,19 @@ class ServerTokenFileAndChildProcessTests(unittest.TestCase):
         self.assertNotIn(server.TOKEN_ENVIRONMENT_VARIABLE, child_environment)
 
 
+class MemoryCeilingBackendTests(unittest.TestCase):
+    def test_a_ceiling_on_a_backend_that_ignores_it_warns(self):
+        with patch.object(server, "_backend", "onnx"), self.assertLogs(server.logger, level="WARNING") as captured:
+            self.assertTrue(server._warn_if_memory_ceiling_is_inert(2048))
+
+        self.assertIn("--max-memory-mb has no effect on the onnx backend", " ".join(captured.output))
+
+    def test_no_ceiling_and_the_mlx_backend_are_silent(self):
+        with patch.object(server, "_backend", "onnx"):
+            self.assertFalse(server._warn_if_memory_ceiling_is_inert(0))
+        with patch.object(server, "_backend", "mlx"):
+            self.assertFalse(server._warn_if_memory_ceiling_is_inert(2048))
+
+
 if __name__ == "__main__":
     unittest.main()
