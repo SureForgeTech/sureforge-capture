@@ -103,6 +103,10 @@ def transcribe(url: str, wav_path: str, token: str, timeout: int) -> tuple:
     `-H @file`, so it is never in curl's arguments, where any local process
     could read it from `ps` for the length of the request. An empty token
     sends no Authorization header at all.
+
+    A run that is killed outright (SIGKILL, a power loss) cannot remove the
+    header file. It is mode 0600, so only the user who could already read the
+    token file can read it; remove it from the temporary directory by hand.
     """
     if "\n" in token or "\r" in token:
         raise ValueError("the bearer token must be a single line")
@@ -147,7 +151,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--minutes", type=float, default=60.0, help="synthetic recording length")
     parser.add_argument("--url", default="http://127.0.0.1:8422/v1/audio/transcriptions")
-    parser.add_argument("--token", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--token", default=None, help=argparse.SUPPRESS)
     parser.add_argument("--token-file", default="", help="file carrying the bearer token")
     parser.add_argument("--server-pid", type=int, required=True, help="pid of the transcription server")
     parser.add_argument("--interval", type=float, default=0.5, help="resident-memory sampling interval")
@@ -156,7 +160,7 @@ def main() -> int:
     parser.add_argument("--out", default="", help="markdown snippet output file (default: stdout only)")
     args = parser.parse_args()
 
-    if args.token:
+    if args.token is not None:
         parser.error(
             "--token would put the bearer token in this process's command line, where any "
             "local process can read it; pass --token-file instead"
@@ -168,6 +172,11 @@ def main() -> int:
                 token = handle.read().strip()
         except OSError as error:
             print(f"cannot read the token file: {error}", file=sys.stderr)
+            return 2
+        if "\n" in token or "\r" in token:
+            # Refused here, before the recording is written, and in the script's own
+            # voice; transcribe() checks again for a caller that passes a token directly.
+            print("the bearer token must be a single line", file=sys.stderr)
             return 2
 
     tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)

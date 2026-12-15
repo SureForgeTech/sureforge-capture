@@ -78,6 +78,29 @@ class TokenOptionIsRefused(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("--token-file", stderr.getvalue())
 
+    def test_an_empty_token_argument_is_still_refused(self):
+        stderr = io.StringIO()
+        argv = ["profile_memory.py", "--token", "", "--server-pid", "1"]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised:
+                profile_memory.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--token-file", stderr.getvalue())
+
+    def test_a_multiline_token_file_is_refused_before_any_work(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "token")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("line-one\nline-two\n")
+            stderr = io.StringIO()
+            argv = ["profile_memory.py", "--server-pid", "1", "--token-file", path]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(
+                profile_memory, "write_synthetic_wav", side_effect=AssertionError("the recording must not be written")
+            ), contextlib.redirect_stderr(stderr):
+                code = profile_memory.main()
+        self.assertEqual(code, 2)
+        self.assertIn("single line", stderr.getvalue())
+
     def test_a_quoted_home_path_is_expanded(self):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, "token"), "w", encoding="utf-8") as handle:
