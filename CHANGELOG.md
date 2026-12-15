@@ -3,6 +3,7 @@
 ## Unreleased
 
 - [INTERNAL] The app icon PNGs are recompressed: the eleven files in `Resources/` shrink from 1,417,512 to 1,016,062 bytes (401 KB, 28.3 %) with every pixel and every ancillary chunk unchanged — the embedded colour profile, EXIF and XMP blocks are carried across rather than dropped. `scripts/recompress_icons.py` does the work, writes the file whole rather than in place, and refuses to write a file that does not decode to the same pixels with the same non-image chunks, so the claim is re-checkable; re-running it is a no-op.
+- [SECURITY] The local transcription profiling script (`local-transcription/profile_memory.py`) no longer puts the server's bearer token on a command line. It was passed to `curl` as an argument, where any local process could read it from `ps` for the length of the request, and `--token` put it in the script's own arguments; the token is now read from `--token-file` and handed to `curl` through a private header file, and `--token` is refused. The usage example also names the token file the server actually writes and expands a quoted `~`.
 
 - [INTERNAL] `contract/archive/` says what its seven files are: machine-written contract snapshots in the `orc.contract-archive.v1` schema that nothing in the repository reads, with the counts the archiving process recorded rather than a status — task state stays on the external board. The directory also sits next to `contract-fixtures/`, which *is* read by both platforms' tests, and the two are easy to mistake for each other.
 

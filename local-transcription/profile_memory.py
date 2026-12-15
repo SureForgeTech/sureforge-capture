@@ -10,7 +10,12 @@ Usage on the target Mac, with the local server already running:
 
     python3 local-transcription/profile_memory.py --minutes 60 \
         --server-pid "$(pgrep -f bugnarrator-transcription | head -1)" \
-        --token-file ~/.local/share/bugnarrator-transcription/token
+        --token-file "~/Library/Application Support/BugNarrator/LocalTranscription/bugnarrator-transcription.token"
+
+The token is read from that file (the path the server itself writes on
+macOS) and handed to curl through a private header file, never on a command
+line: a process's arguments can be read by every other local process for as
+long as it runs.
 
 The summary is printed and written as a markdown snippet ready to paste into
 the documentation alongside the measured bound.
@@ -92,7 +97,15 @@ class ResidentSampler:
 
 
 def transcribe(url: str, wav_path: str, token: str, timeout: int) -> tuple:
-    """POST the recording to the server with curl; returns (exit code, tail)."""
+    """POST the recording to the server with curl; returns (exit code, tail).
+
+    The bearer token travels in a private header file that curl reads with
+    `-H @file`, so it is never in curl's arguments, where any local process
+    could read it from `ps` for the length of the request. An empty token
+    sends no Authorization header at all.
+    """
+    if "\n" in token or "\r" in token:
+        raise ValueError("the bearer token must be a single line")
     command = [
         "curl",
         "-sS",
@@ -101,16 +114,32 @@ def transcribe(url: str, wav_path: str, token: str, timeout: int) -> tuple:
         "-X",
         "POST",
         url,
-        "-H",
-        f"Authorization: Bearer {token}",
+    ]
+    header_path = ""
+    if token:
+        descriptor, header_path = tempfile.mkstemp(prefix="bugnarrator-auth-", suffix=".header")
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(f"Authorization: Bearer {token}\n")
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(header_path)
+            raise
+        command += ["-H", f"@{header_path}"]
+    command += [
         "-F",
         f"file=@{wav_path}",
         "-F",
         "response_format=verbose_json",
     ]
-    # Fixed executable and separate argv values; no shell interprets the path.
-    # nosemgrep: security.semgrep.python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 30)
+    try:
+        # Fixed executable and separate argv values; no shell interprets the path.
+        # nosemgrep: security.semgrep.python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout + 30)
+    finally:
+        if header_path:
+            with contextlib.suppress(OSError):
+                os.unlink(header_path)
     return result.returncode, (result.stdout or result.stderr)[-2000:]
 
 
@@ -118,7 +147,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--minutes", type=float, default=60.0, help="synthetic recording length")
     parser.add_argument("--url", default="http://127.0.0.1:8422/v1/audio/transcriptions")
-    parser.add_argument("--token", default="", help="bearer token the server expects")
+    parser.add_argument("--token", default="", help=argparse.SUPPRESS)
     parser.add_argument("--token-file", default="", help="file carrying the bearer token")
     parser.add_argument("--server-pid", type=int, required=True, help="pid of the transcription server")
     parser.add_argument("--interval", type=float, default=0.5, help="resident-memory sampling interval")
@@ -127,10 +156,15 @@ def main() -> int:
     parser.add_argument("--out", default="", help="markdown snippet output file (default: stdout only)")
     args = parser.parse_args()
 
-    token = args.token
-    if not token and args.token_file:
+    if args.token:
+        parser.error(
+            "--token would put the bearer token in this process's command line, where any "
+            "local process can read it; pass --token-file instead"
+        )
+    token = ""
+    if args.token_file:
         try:
-            with open(args.token_file, "r", encoding="utf-8") as handle:
+            with open(os.path.expanduser(args.token_file), "r", encoding="utf-8") as handle:
                 token = handle.read().strip()
         except OSError as error:
             print(f"cannot read the token file: {error}", file=sys.stderr)
