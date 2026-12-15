@@ -2,7 +2,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [string]$CoverageDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,7 +24,12 @@ try {
     }
 
     foreach ($testProject in $testProjects) {
-        dotnet test $testProject -c $Configuration --no-build
+        $testArgs = @("test", $testProject, "-c", $Configuration, "--no-build")
+        if ($CoverageDirectory) {
+            $projectName = [System.IO.Path]::GetFileNameWithoutExtension($testProject)
+            $testArgs += @("--collect", "XPlat Code Coverage", "--results-directory", (Join-Path $CoverageDirectory $projectName))
+        }
+        dotnet @testArgs
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet test failed for $testProject."
         }

@@ -27,7 +27,7 @@ The next Windows priority is runtime validation on Windows, followed by the next
 This workspace targets:
 
 - C#
-- .NET 8
+- .NET 10
 - WPF for the Windows UI shell
 
 WPF restore, build, and launch validation must happen on Windows. This macOS workspace can prepare the project structure and non-Windows-specific files, but it cannot honestly validate the Windows UI project.
@@ -47,7 +47,7 @@ the result could not be determined and offers the releases page, never a false
 up-to-date result.
 
 ## Intended Windows Commands
-Run these on a Windows machine with the .NET 8 SDK installed:
+Run these on a Windows machine with the .NET 10 SDK installed:
 
 ```powershell
 dotnet restore windows/BugNarrator.Windows.sln

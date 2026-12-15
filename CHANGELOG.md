@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.
+- [INTERNAL] The macOS and Windows test jobs publish coverage reports with their build results.
+- [SECURITY] Capture for Windows builds and tests with the supported .NET 10 LTS runtime.
+
 - [SECURITY] Capture's automated tests install the transcription server dependencies from the same hash-checked lock file as developer setup.
 
 - [INTERNAL] The app icon PNGs are recompressed: the eleven files in `Resources/` shrink from 1,417,512 to 1,016,062 bytes (401 KB, 28.3 %) with every pixel and every ancillary chunk unchanged — the embedded colour profile, EXIF and XMP blocks are carried across rather than dropped. `scripts/recompress_icons.py` does the work, writes the file whole rather than in place, and refuses to write a file that does not decode to the same pixels with the same non-image chunks, so the claim is re-checkable; re-running it is a no-op.
