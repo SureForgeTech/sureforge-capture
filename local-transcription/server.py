@@ -503,9 +503,10 @@ class _SignalPreservingServer(uvicorn.Server):
 class MemoryCeilingError(RuntimeError):
     """The process is already over its memory ceiling when the job starts, so
     no window size can bring it under; the job is refused with a clear message
-    instead of growing into swap. Once a job has started, a window that would
-    take the process over the ceiling shrinks, down to a floor, and the job
-    keeps going; no error is raised at the floor."""
+    instead of growing into swap. Once a job has started, each next window is
+    sized from the resident memory measured after the previous one: while the
+    process is over the ceiling the window shrinks, down to a floor, and the
+    job keeps going; no error is raised at the floor."""
 
 
 def _memory_ceiling_message() -> str:
