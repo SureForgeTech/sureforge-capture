@@ -116,19 +116,20 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
     {
         base.OnSourceInitialized(e);
         ApplyPhysicalBounds();
+        // Window has no WndProc to override, so the DPI message is hooked on the source instead.
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WindowMessageHook);
     }
 
-    protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private IntPtr WindowMessageHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
         if (msg == WmDpiChanged)
         {
-            // Moving onto a monitor with a different scale makes WPF suggest a rectangle; the
-            // monitor's own physical bounds are authoritative.
-            ApplyPhysicalBounds();
+            // Moving onto a monitor with a different scale makes WPF resize the window to its own
+            // suggestion; re-assert the monitor's physical bounds once the message is processed.
+            Dispatcher.BeginInvoke(new Action(ApplyPhysicalBounds));
         }
 
-        return result;
+        return IntPtr.Zero;
     }
 
     private void ApplyPhysicalBounds()
