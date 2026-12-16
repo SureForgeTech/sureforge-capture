@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [INTERNAL] The Windows implementation roadmap's deliverables no longer say ".NET 8 solution builds": the retarget to .NET 10 landed in #1455 and this line was the one it did not take.
 - [FIX] Swift code scanning uses the standard Intel macOS runner and builds with the external Swift compiler driver and build caches disabled so CodeQL can trace every compile.
 
 - [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.
