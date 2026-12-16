@@ -125,10 +125,12 @@ jobs:
       - name: Build Swift app
         if: matrix.language == 'swift'
         run: |
-          # Use the local Mac destination Xcode discovers under CodeQL tracing.
+          # CodeQL needs the external Swift driver and a full compile to trace.
           xcodebuild -project BugNarrator.xcodeproj -scheme BugNarrator \
             -configuration Debug -destination 'platform=macOS' \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO \
+            SWIFT_USE_INTEGRATED_DRIVER=NO build
 
       - name: Autobuild
         if: matrix.language != 'csharp' && matrix.language != 'swift'
