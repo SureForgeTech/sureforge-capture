@@ -1,23 +1,25 @@
 using BugNarrator.Core.Workflow;
 using BugNarrator.Windows.Services.Capture;
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
 namespace BugNarrator.Windows.Capture;
 
 /// <summary>
-/// One overlay window per monitor (#1192, committee design b).
+/// One overlay window per monitor (#1192, #1133).
 ///
-/// Each window covers exactly its monitor's DIP space and measures its mouse points against the
-/// shared logical space through the <see cref="ScreenshotSelectionSession"/> every window shares,
-/// so one drag crosses monitor boundaries without any window knowing its neighbours' scales. The
-/// monitor's scale comes from the enumeration (GetDpiForMonitor); a window handed a monitor
-/// without one falls back to its own measured DPI (VisualTreeHelper.GetDpi), which is the same
-/// number once PerMonitorV2 has placed it.
+/// Each window covers exactly its monitor: WPF places it from the monitor's 96-DPI rectangle and
+/// <see cref="OnSourceInitialized"/> pins the device rectangle, because under mixed scales two
+/// monitors' 96-DPI rectangles overlap and the first one EnumDisplayMonitors returns would claim
+/// the window. The drag is reported in physical pixels (<see cref="CursorPoint"/>), so a drag can
+/// cross monitor boundaries without any window knowing its neighbours' scales, and each window
+/// draws its own piece of the shared selection in its own DIPs.
 /// </summary>
 internal sealed class ScreenshotSelectionOverlayWindow : Window
 {
@@ -27,25 +29,23 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
     private readonly TextBlock hintText;
     private readonly Rectangle selectionRectangle;
 
-    private ScreenshotSelectionSession.LogicalPoint dragStartLogical;
+    private PhysicalPoint dragStartPhysical;
     private bool isDragging;
 
     internal ScreenshotSelectionOverlayWindow(MonitorGeometry monitor, ScreenshotSelectionSession session)
     {
-        this.monitor = monitor.Scale > 0
-            ? monitor
-            : new MonitorGeometry(
-                monitor.LogicalBounds,
-                monitor.PhysicalBounds,
-                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        this.monitor = monitor;
         this.session = session;
 
-        // One window per monitor: it covers exactly that monitor's DIP space.
-        var bounds = this.monitor.LogicalBounds;
-        Left = bounds.X;
-        Top = bounds.Y;
-        Width = bounds.Width;
-        Height = bounds.Height;
+        // One window per monitor. The placement is WPF's 96-DPI rectangle for this monitor — the
+        // physical bounds divided by its scale — and the device rectangle is pinned once the
+        // handle exists, because that rectangle overlaps its neighbours under mixed scales.
+        var placement = monitor.LogicalBounds;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = placement.X;
+        Top = placement.Y;
+        Width = placement.Width;
+        Height = placement.Height;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -92,17 +92,12 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
         MouseMove += OnMouseMove;
         MouseLeftButtonUp += OnMouseLeftButtonUp;
         KeyDown += OnKeyDown;
+        Closed += (_, _) => session.Cancel();
 
         session.Register(this);
     }
 
     internal MonitorGeometry Monitor => monitor;
-
-    /// <summary>This window's own DIP scale, as WPF measures it once placed.</summary>
-    internal double DpiScale => VisualTreeHelper.GetDpi(this).PixelsPerDip;
-
-    /// <summary>Asks the shared session to cancel; every window's Esc and the service's cancellation land here.</summary>
-    public void CancelSelection() => session.Cancel();
 
     internal void CloseFromSession()
     {
@@ -113,33 +108,83 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
     }
 
     /// <summary>
-    /// Draws this monitor's piece of the shared drag: the selection rectangle clipped to this
-    /// window's bounds, in this window's own coordinates.
+    /// Pins the device rectangle to the monitor's physical bounds once the window has a handle.
+    /// WPF has already chosen a position from the 96-DPI point it was given; SetWindowPos removes
+    /// that guess, which matters because two monitors' 96-DPI rectangles overlap under mixed scales.
     /// </summary>
-    internal void RedrawSelection()
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        var bounds = monitor.LogicalBounds;
-        if (!session.IsDragging || session.CurrentSelection is not { } selection)
+        base.OnSourceInitialized(e);
+        ApplyPhysicalBounds();
+    }
+
+    protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        var result = base.WndProc(hwnd, msg, wParam, lParam, ref handled);
+        if (msg == WmDpiChanged)
         {
-            selectionRectangle.Visibility = Visibility.Collapsed;
+            // Moving onto a monitor with a different scale makes WPF suggest a rectangle; the
+            // monitor's own physical bounds are authoritative.
+            ApplyPhysicalBounds();
+        }
+
+        return result;
+    }
+
+    private void ApplyPhysicalBounds()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
             return;
         }
 
-        var left = Math.Max(selection.X, bounds.X);
-        var top = Math.Max(selection.Y, bounds.Y);
-        var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
-        var bottom = Math.Min(selection.Y + selection.Height, bounds.Y + bounds.Height);
-        if (right <= left || bottom <= top)
+        var bounds = monitor.PhysicalBounds;
+        SetWindowPos(handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder);
+    }
+
+    /// <summary>The cursor in physical screen pixels, whichever window the drag started in.</summary>
+    private static PhysicalPoint CursorPoint() =>
+        GetCursorPos(out var point) ? new PhysicalPoint(point.X, point.Y) : default;
+
+    private const int WmDpiChanged = 0x02E0;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>
+    /// Draws this monitor's piece of the shared selection: the physical rectangle converted into
+    /// this window's own DIPs and clipped to it, or nothing when the selection misses this monitor.
+    /// </summary>
+    internal void RedrawSelection()
+    {
+        if (!session.IsDragging ||
+            session.CurrentSelection is not { } selection ||
+            ScreenshotCaptureGeometry.LocalRectFor(selection, monitor) is not { } local)
         {
             selectionRectangle.Visibility = Visibility.Collapsed;
             return;
         }
 
         selectionRectangle.Visibility = Visibility.Visible;
-        Canvas.SetLeft(selectionRectangle, left - bounds.X);
-        Canvas.SetTop(selectionRectangle, top - bounds.Y);
-        selectionRectangle.Width = right - left;
-        selectionRectangle.Height = bottom - top;
+        Canvas.SetLeft(selectionRectangle, local.X);
+        Canvas.SetTop(selectionRectangle, local.Y);
+        selectionRectangle.Width = local.Width;
+        selectionRectangle.Height = local.Height;
     }
 
     private void OnKeyDown(object sender, KeyEventArgs eventArgs)
@@ -153,8 +198,8 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
     private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs eventArgs)
     {
         isDragging = true;
-        dragStartLogical = LogicalPointFor(eventArgs.GetPosition(canvas));
-        session.BeginDrag(dragStartLogical);
+        dragStartPhysical = CursorPoint();
+        session.BeginDrag(dragStartPhysical);
         Mouse.Capture(this);
     }
 
@@ -165,7 +210,7 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
             return;
         }
 
-        session.UpdateDrag(LogicalPointFor(eventArgs.GetPosition(canvas)));
+        session.UpdateDrag(CursorPoint());
     }
 
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs eventArgs)
@@ -177,17 +222,7 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
 
         isDragging = false;
         Mouse.Capture(null);
-        session.CompleteDrag(dragStartLogical, LogicalPointFor(eventArgs.GetPosition(canvas)));
+        session.CompleteDrag(dragStartPhysical, CursorPoint());
     }
 
-    /// <summary>
-    /// A point in this window's own DIPs becomes a point in the shared logical space: this
-    /// monitor's logical origin plus the point. That translation is the whole mapping — each
-    /// window's DIP space is its monitor's own DPI space under PerMonitorV2.
-    /// </summary>
-    private ScreenshotSelectionSession.LogicalPoint LogicalPointFor(Point local)
-    {
-        var bounds = monitor.LogicalBounds;
-        return new ScreenshotSelectionSession.LogicalPoint(bounds.X + local.X, bounds.Y + local.Y);
-    }
 }

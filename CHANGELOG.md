@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [FIX] The Windows screenshot overlay now works on every monitor and across monitors (#1133): the windows are shown without a modal dialog, so a drag can start on any of them; each window is placed on its own monitor in physical pixels, so a scaled secondary no longer gets an overlay at `origin × scale`; and the drag is measured in physical pixels end to end, so a cross-monitor capture is the region the user selected rather than one mapped through the starting monitor's scale. Closing the overlay directly now ends the selection, and the dead code and stale comments the review found are gone.
 - [FIX] Swift code scanning uses the standard Intel macOS runner and builds with the external Swift compiler driver and build caches disabled so CodeQL can trace every compile.
 
 - [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.

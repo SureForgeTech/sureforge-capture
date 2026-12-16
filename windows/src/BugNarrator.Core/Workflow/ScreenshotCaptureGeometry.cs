@@ -6,12 +6,16 @@ public readonly record struct LogicalRect(double X, double Y, double Width, doub
 /// <summary>A rectangle in physical screen pixels — what GDI CopyFromScreen and the saved PNG use.</summary>
 public readonly record struct PhysicalRect(int X, int Y, int Width, int Height);
 
+/// <summary>A point in physical screen pixels — what GetCursorPos reports.</summary>
+public readonly record struct PhysicalPoint(int X, int Y);
+
 /// <summary>
-/// One monitor: its logical bounds in the DIP space the overlay measures drags in, its physical
-/// bounds in the virtual screen (EnumDisplayMonitors), and its native scale. Under system-DPI
-/// awareness every monitor shares one scale and <see cref="FromLogical"/> derives the physical
-/// bounds; under PerMonitorV2 the physical bounds are authoritative and each monitor has its own
-/// scale (#1186).
+/// One monitor: where its overlay window is placed in WPF's 96-DPI space (<see cref="LogicalBounds"/>),
+/// its physical bounds in the virtual screen (EnumDisplayMonitors), and its native scale. Under
+/// PerMonitorV2 the physical bounds are authoritative and each monitor has its own scale (#1186).
+///
+/// The two rectangles are deliberately different spaces: WPF places a window from 96-DPI units,
+/// while the capture and the saved PNG are physical pixels (#1133).
 /// </summary>
 public readonly record struct MonitorGeometry(LogicalRect LogicalBounds, PhysicalRect PhysicalBounds, double Scale)
 {
@@ -26,22 +30,14 @@ public readonly record struct MonitorGeometry(LogicalRect LogicalBounds, Physica
         new(logicalBounds, ScreenshotCaptureGeometry.ToPhysical(logicalBounds, scale, scale), scale);
 }
 
-/// <summary>The part of a selection that falls on one monitor, in that monitor's native pixels.</summary>
-public readonly record struct MonitorPart(MonitorGeometry Monitor, PhysicalRect Physical);
-
 /// <summary>
-/// The pure DIP → physical-pixel mapping behind the screenshot overlay (#1134). The overlay measures
-/// a drag in DIPs over a VirtualScreen-spanning window; the capture and the PNG are in physical
-/// pixels, so a 100-DIP drag on a 125 % monitor must produce a 125-pixel-wide image, not 100.
+/// The pure geometry behind the screenshot overlay (#1134, #1192, #1133).
 ///
-/// The WPF app is system-DPI-aware (no manifest opts into per-monitor V2), so one scale factor —
-/// the system DPI's — applies to the whole virtual screen: Windows presents every monitor to the
-/// process in that one coordinate space and bitmap-scales the overlay on monitors whose native
-/// scale differs. Under that model a region crossing a monitor boundary maps with the same factor
-/// on both sides, which is what <see cref="ToPhysical"/> encodes and what the tests pin. Native
-/// pixels on a monitor whose scale differs from the system's need per-monitor V2 awareness and a
-/// per-monitor mapping — <see cref="ToPhysicalPerMonitor"/> is that mapping (#1186); the PerMonitorV2 switch and
-/// per-monitor overlay windows are #1192.
+/// The drag is measured in physical screen pixels end to end: the cursor position is physical, the
+/// selection the capture service receives is that rectangle clamped to the desktop, and each
+/// overlay window draws it in its own DIPs through <see cref="LocalRectFor"/>. Nothing maps through
+/// a shared logical frame — that is what made a cross-monitor drag land on the wrong pixels, because
+/// the same physical point had a different logical coordinate depending on which window measured it.
 /// </summary>
 public static class ScreenshotCaptureGeometry
 {
@@ -84,65 +80,58 @@ public static class ScreenshotCaptureGeometry
         return new LogicalRect(left, top, right - left, bottom - top);
     }
 
+    /// <summary>The bounding rectangle of a drag between two physical points.</summary>
+    public static PhysicalRect SelectionBetween(PhysicalPoint start, PhysicalPoint end) =>
+        new(
+            Math.Min(start.X, end.X),
+            Math.Min(start.Y, end.Y),
+            Math.Abs(end.X - start.X),
+            Math.Abs(end.Y - start.Y));
+
     /// <summary>
-    /// Maps a logical selection piecewise: the part on each monitor is clipped to that monitor,
-    /// expressed relative to the monitor's logical origin, scaled by the monitor's own scale, and
-    /// placed at the monitor's physical origin — so each part is in that monitor's native pixels
-    /// whatever the neighbours' scales are. Parts come back in monitor order; monitors the
-    /// selection does not touch are omitted. When every monitor is at one scale and each
-    /// monitor's physical origin is an exact multiple of that scale (which is how Windows reports
-    /// logical origins under system-DPI awareness), this equals <see cref="PhysicalPartOn"/> per
-    /// monitor; with a fractional origin × scale the two round in different frames and can differ
-    /// by one pixel at the seam.
+    /// The selection clamped to the desktop's bounding box, so a drag can never hand the capture
+    /// service a rectangle that asks for pixels outside the virtual screen.
     /// </summary>
-    public static IReadOnlyList<MonitorPart> ToPhysicalPerMonitor(LogicalRect selection, IReadOnlyList<MonitorGeometry> monitors)
+    public static PhysicalRect ClampToMonitors(PhysicalRect selection, IReadOnlyList<MonitorGeometry> monitors)
     {
         if (monitors.Count == 0)
         {
             throw new ArgumentException("At least one monitor is required.", nameof(monitors));
         }
 
-        var parts = new List<MonitorPart>();
-        foreach (var monitor in monitors)
-        {
-            var bounds = monitor.LogicalBounds;
-            var left = Math.Max(selection.X, bounds.X);
-            var top = Math.Max(selection.Y, bounds.Y);
-            var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
-            var bottom = Math.Min(selection.Y + selection.Height, bounds.Y + bounds.Height);
-            if (right <= left || bottom <= top)
-            {
-                continue;
-            }
-
-            // Edges are scaled and rounded relative to the monitor's own origin, so the seam
-            // between two monitors lands on each monitor's edge pixel exactly.
-            var local = ToPhysical(new LogicalRect(left - bounds.X, top - bounds.Y, right - left, bottom - top), monitor.Scale, monitor.Scale);
-            parts.Add(new MonitorPart(
-                monitor,
-                new PhysicalRect(monitor.PhysicalBounds.X + local.X, monitor.PhysicalBounds.Y + local.Y, local.Width, local.Height)));
-        }
-
-        return parts;
+        var left = monitors.Min(monitor => monitor.PhysicalBounds.X);
+        var top = monitors.Min(monitor => monitor.PhysicalBounds.Y);
+        var right = monitors.Max(monitor => monitor.PhysicalBounds.X + monitor.PhysicalBounds.Width);
+        var bottom = monitors.Max(monitor => monitor.PhysicalBounds.Y + monitor.PhysicalBounds.Height);
+        var x = Math.Max(selection.X, left);
+        var y = Math.Max(selection.Y, top);
+        var width = Math.Min(selection.X + selection.Width, right) - x;
+        var height = Math.Min(selection.Y + selection.Height, bottom) - y;
+        return new PhysicalRect(x, y, Math.Max(0, width), Math.Max(0, height));
     }
 
     /// <summary>
-    /// The physical pixels of <paramref name="selection"/> that fall on <paramref name="monitor"/>,
-    /// under the single system scale. Empty (zero size) when they do not overlap. Used to prove a
-    /// region crossing a monitor boundary is mapped consistently on both sides.
+    /// The part of a physical selection that falls on one monitor, in that window's own DIPs — what
+    /// the window draws on its canvas. Empty (null) when the selection misses the monitor, so a
+    /// window never draws a rectangle it does not own.
     /// </summary>
-    public static PhysicalRect PhysicalPartOn(LogicalRect selection, MonitorGeometry monitor, double systemScale)
+    public static LogicalRect? LocalRectFor(PhysicalRect selection, MonitorGeometry monitor)
     {
-        var bounds = monitor.LogicalBounds;
+        var bounds = monitor.PhysicalBounds;
         var left = Math.Max(selection.X, bounds.X);
         var top = Math.Max(selection.Y, bounds.Y);
         var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
         var bottom = Math.Min(selection.Y + selection.Height, bounds.Y + bounds.Height);
         if (right <= left || bottom <= top)
         {
-            return new PhysicalRect(0, 0, 0, 0);
+            return null;
         }
 
-        return ToPhysical(new LogicalRect(left, top, right - left, bottom - top), systemScale, systemScale);
+        var scale = monitor.Scale;
+        return new LogicalRect(
+            (left - bounds.X) / scale,
+            (top - bounds.Y) / scale,
+            (right - left) / scale,
+            (bottom - top) / scale);
     }
 }
