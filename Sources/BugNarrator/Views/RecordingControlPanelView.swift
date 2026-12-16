@@ -236,11 +236,12 @@ struct RecordingControlPanelView: View {
             return "A recording is already in progress."
         case .transcribing:
             return "Wait for the current transcription to finish before starting a new recording."
-        default:
-            let provider = appState.settingsStore.aiProvider
-            return provider.requiresAPIKey
-                ? "Record now — the session waits for transcription until your \(provider.displayName) API key is in Settings."
-                : "Record now — the session waits for transcription until \(provider.displayName) setup is finished."
+        case .idle, .success, .error:
+            // Unreachable: canStartSession is FirstRunFunnel.canStartRecording(phaseAllowsStart: true),
+            // which is true for these three phases, so the branch above has already returned. The
+            // switch still has to be exhaustive, so it says what the button would say; the provider
+            // strings that used to live here were dead since #1403 made recording not wait for one.
+            return "Start a narrated recording session."
         }
     }
 
