@@ -61,7 +61,9 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: languages
-    runs-on: ${{ matrix.language == 'swift' && 'macos-26' || matrix.language == 'csharp' && 'windows-latest' || 'ubuntu-latest' }}
+    # CodeQL's traced Swift build uses x86_64. Use a standard Intel runner
+    # so Xcode can compile the traced app without translating the toolchain.
+    runs-on: ${{ matrix.language == 'swift' && 'macos-26-intel' || matrix.language == 'csharp' && 'windows-latest' || 'ubuntu-latest' }}
     # Measured 2026-10-31 over the last 8 completed runs: actions, python and
     # javascript-typescript finish in about 1 min and csharp in at most 4 min, so
     # 15 min covers them. Swift builds the Xcode project first: its successful
@@ -91,7 +93,7 @@ jobs:
           developer_dir=${xcode_app:+$xcode_app/Contents/Developer}
           version=$(DEVELOPER_DIR="$developer_dir" xcodebuild -version)
           if [[ "$version" != "Xcode 26."* ]]; then
-            echo "::error::Expected Xcode 26 on the macos-26 runner. Found: $version"
+            echo "::error::Expected Xcode 26 on the macos-26-intel runner. Found: $version"
             exit 1
           fi
           if [[ -n "$developer_dir" ]]; then
