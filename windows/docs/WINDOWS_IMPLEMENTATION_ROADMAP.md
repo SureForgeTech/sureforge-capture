@@ -256,7 +256,7 @@ Deliverables:
 
 Outcomes:
 
-- .NET 8 solution builds
+- .NET 10 solution builds
 - WPF shell launches
 - test project runs
 - logging/config/path plumbing exists
