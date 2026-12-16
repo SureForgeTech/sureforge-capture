@@ -239,8 +239,9 @@ struct RecordingControlPanelView: View {
         case .idle, .success, .error:
             // Unreachable: canStartSession is FirstRunFunnel.canStartRecording(phaseAllowsStart: true),
             // which is true for these three phases, so the branch above has already returned. The
-            // switch still has to be exhaustive, so it says what the button would say; the provider
-            // strings that used to live here were dead since #1403 made recording not wait for one.
+            // switch still has to be exhaustive, so it returns the hint the enabled path returns. The
+            // provider strings that used to live here died when #959/#985 made that gate
+            // unconditional (28ed553); #1403 only reworded them.
             return "Start a narrated recording session."
         }
     }

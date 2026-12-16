@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- [INTERNAL] The menu bar's start-recording hint no longer keeps an unreachable branch: since #1403 recording does not wait for a provider, the idle, success and error phases always take the startable path, so the two provider strings in the default branch were dead code. The switch now names those phases and says why. No behaviour changes.
+- [INTERNAL] The menu bar's start-recording hint no longer keeps an unreachable branch: since #959/#985 made the start gate unconditional (28ed553), the idle, success and error phases always take the startable path, so the two provider strings in the default branch have been dead code since then (#1403 only reworded them). The switch now names those phases and says why. No behaviour changes.
 - [FIX] Swift code scanning uses the standard Intel macOS runner and builds with the external Swift compiler driver and build caches disabled so CodeQL can trace every compile.
 
 - [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.
