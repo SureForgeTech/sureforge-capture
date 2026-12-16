@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] Swift code scanning uses the standard Intel macOS runner and builds with the external Swift compiler driver and build caches disabled so CodeQL can trace every compile.
+
 - [INTERNAL] Capture CI reuses macOS build products when retrying the same revision and retains Windows NuGet downloads.
 - [INTERNAL] The macOS and Windows test jobs publish coverage reports with their build results.
 - [SECURITY] Capture for Windows builds and tests with the supported .NET 10 LTS runtime.
