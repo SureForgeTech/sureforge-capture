@@ -118,8 +118,10 @@ public sealed class ScreenshotCaptureGeometryTests
             ScreenshotCaptureGeometry.LocalRectFor(new PhysicalRect(1840, 100, 200, 100), primary));
         var onSecondary = ScreenshotCaptureGeometry.LocalRectFor(new PhysicalRect(1840, 100, 200, 100), secondary);
         Assert.NotNull(onSecondary);
-        Assert.Equal(0, onSecondary!.X, 3);
-        Assert.Equal(120 / 1.5, onSecondary.Width, 3);
+        // Assert.NotNull does not unwrap the nullable struct, so the value is taken explicitly.
+        var piece = onSecondary.Value;
+        Assert.Equal(0, piece.X, 3);
+        Assert.Equal(120 / 1.5, piece.Width, 3);
     }
 
     [Fact]
