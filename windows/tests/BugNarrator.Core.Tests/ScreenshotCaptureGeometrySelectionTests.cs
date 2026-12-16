@@ -78,7 +78,8 @@ public sealed class ScreenshotCaptureGeometrySelectionTests
     public void LocalRectFor_WhenTheSelectionMissesTheMonitor_IsEmpty()
     {
         Assert.Null(ScreenshotCaptureGeometry.LocalRectFor(new PhysicalRect(0, 0, 100, 100), Secondary));
-        Assert.Null(ScreenshotCaptureGeometry.LocalRectFor(new PhysicalRect(1000, 0, 10, 10), Primary));
+        // Past both monitors: the desktop ends at x = 3840, so nothing is drawn here.
+        Assert.Null(ScreenshotCaptureGeometry.LocalRectFor(new PhysicalRect(5000, 0, 10, 10), Primary));
     }
 
     [Fact]
