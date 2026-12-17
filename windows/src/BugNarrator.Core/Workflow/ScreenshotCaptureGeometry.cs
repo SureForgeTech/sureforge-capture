@@ -89,8 +89,11 @@ public static class ScreenshotCaptureGeometry
             Math.Abs(end.Y - start.Y));
 
     /// <summary>
-    /// The selection clamped to the desktop's bounding box, so a drag can never hand the capture
-    /// service a rectangle that asks for pixels outside the virtual screen.
+    /// The selection reduced to the bounding box of the parts that land on a monitor. Clamping to
+    /// the desktop's bounding box alone would ask the capture service for pixels no monitor shows —
+    /// the space below a shorter neighbour copies as black — so each monitor's overlap is taken
+    /// first and only the parts' bounding box is returned. Empty when the selection misses every
+    /// monitor, which the caller treats as a cancel.
     /// </summary>
     public static PhysicalRect ClampToMonitors(PhysicalRect selection, IReadOnlyList<MonitorGeometry> monitors)
     {
@@ -99,15 +102,30 @@ public static class ScreenshotCaptureGeometry
             throw new ArgumentException("At least one monitor is required.", nameof(monitors));
         }
 
-        var left = monitors.Min(monitor => monitor.PhysicalBounds.X);
-        var top = monitors.Min(monitor => monitor.PhysicalBounds.Y);
-        var right = monitors.Max(monitor => monitor.PhysicalBounds.X + monitor.PhysicalBounds.Width);
-        var bottom = monitors.Max(monitor => monitor.PhysicalBounds.Y + monitor.PhysicalBounds.Height);
-        var x = Math.Max(selection.X, left);
-        var y = Math.Max(selection.Y, top);
-        var width = Math.Min(selection.X + selection.Width, right) - x;
-        var height = Math.Min(selection.Y + selection.Height, bottom) - y;
-        return new PhysicalRect(x, y, Math.Max(0, width), Math.Max(0, height));
+        var parts = new List<PhysicalRect>();
+        foreach (var monitor in monitors)
+        {
+            var bounds = monitor.PhysicalBounds;
+            var left = Math.Max(selection.X, bounds.X);
+            var top = Math.Max(selection.Y, bounds.Y);
+            var right = Math.Min(selection.X + selection.Width, bounds.X + bounds.Width);
+            var bottom = Math.Min(selection.Y + selection.Height, bounds.Y + bounds.Height);
+            if (right > left && bottom > top)
+            {
+                parts.Add(new PhysicalRect(left, top, right - left, bottom - top));
+            }
+        }
+
+        if (parts.Count == 0)
+        {
+            return new PhysicalRect(0, 0, 0, 0);
+        }
+
+        return new PhysicalRect(
+            parts.Min(part => part.X),
+            parts.Min(part => part.Y),
+            parts.Max(part => part.X + part.Width) - parts.Min(part => part.X),
+            parts.Max(part => part.Y + part.Height) - parts.Min(part => part.Y));
     }
 
     /// <summary>

@@ -125,6 +125,27 @@ public sealed class ScreenshotCaptureGeometryTests
     }
 
     [Fact]
+    public void AWindowClosedDuringShutdown_DoesNotOverwriteTheResult()
+    {
+        // WPF raises Closed synchronously inside Close(), so the window's handler fires while
+        // Finish() is still sweeping the windows. It must not turn a completed selection into a
+        // cancel, or no screenshot could ever be captured.
+        var (result, published) = OnStaThread(() =>
+        {
+            var monitor = MonitorGeometry.FromLogical(new LogicalRect(0, 0, 1280, 800), 1.5);
+            var session = new ScreenshotSelectionSession([monitor]);
+            var seen = new List<ScreenshotSelectionResult>();
+            session.Finished += seen.Add;
+            session.CompleteDrag(new PhysicalPoint(40, 24), new PhysicalPoint(140, 84));
+            session.Cancel();
+            return (session.SelectionResult, seen);
+        });
+
+        Assert.Equal(ScreenshotSelectionStatus.Selected, result.Status);
+        Assert.Equal(ScreenshotSelectionStatus.Selected, Assert.Single(published).Status);
+    }
+
+    [Fact]
     public void VirtualScreen_WithANegativeOriginMonitor_KeepsTheOffset()
     {
         // A monitor to the left of the primary has a negative logical X; the overlay's Left must be negative too.

@@ -88,6 +88,14 @@ internal sealed class ScreenshotSelectionSession
 
     public void Cancel()
     {
+        if (finished)
+        {
+            // The windows are closing as part of finishing, and WPF raises Closed synchronously
+            // inside Close(): a window closed during that sweep must not overwrite the result the
+            // drag already produced, or every successful selection would be reported as cancelled.
+            return;
+        }
+
         IsDragging = false;
         SelectionResult = new ScreenshotSelectionResult(
             ScreenshotSelectionStatus.Cancelled,
@@ -106,8 +114,11 @@ internal sealed class ScreenshotSelectionSession
         }
 
         finished = true;
+        // Take the result before the windows close: WPF raises Closed synchronously inside Close(),
+        // and whatever those handlers do must not change what the caller is told.
+        var result = SelectionResult;
         CloseAll();
-        Finished?.Invoke(SelectionResult);
+        Finished?.Invoke(result);
     }
 
     private void Redraw()

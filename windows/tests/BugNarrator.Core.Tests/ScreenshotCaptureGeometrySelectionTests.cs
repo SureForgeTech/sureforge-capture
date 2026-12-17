@@ -83,6 +83,28 @@ public sealed class ScreenshotCaptureGeometrySelectionTests
     }
 
     [Fact]
+    public void ClampToMonitors_DoesNotAskForPixelsNoMonitorShows()
+    {
+        // The primary is 1080 tall and the secondary 1440, so the desktop's bounding box reaches
+        // below the primary into space no monitor covers — which would copy as black.
+        var monitors = new[]
+        {
+            new MonitorGeometry(new LogicalRect(0, 0, 1920, 1080), new PhysicalRect(0, 0, 1920, 1080), 1.0),
+            new MonitorGeometry(new LogicalRect(1280, 0, 1280, 960), new PhysicalRect(1920, 0, 1920, 1440), 1.5),
+        };
+
+        var belowTheShorterMonitor = ScreenshotCaptureGeometry.ClampToMonitors(
+            new PhysicalRect(100, 1000, 1400, 400), monitors);
+
+        // Only the primary covers that range, so the capture stops at its bottom edge.
+        Assert.Equal(new PhysicalRect(100, 1000, 1400, 80), belowTheShorterMonitor);
+
+        // A selection that really does span both monitors keeps its full extent.
+        var spanning = ScreenshotCaptureGeometry.ClampToMonitors(new PhysicalRect(1800, 100, 400, 100), monitors);
+        Assert.Equal(new PhysicalRect(1800, 100, 400, 100), spanning);
+    }
+
+    [Fact]
     public void ToPhysical_WithFractionalCoordinates_TilesAdjacentRegionsWithoutGapOrOverlap()
     {
         // Mouse positions are fractional DIPs; edges are rounded, not origin and size separately.

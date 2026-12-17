@@ -145,9 +145,13 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
             SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder);
     }
 
-    /// <summary>The cursor in physical screen pixels, whichever window the drag started in.</summary>
-    private static PhysicalPoint CursorPoint() =>
-        GetCursorPos(out var point) ? new PhysicalPoint(point.X, point.Y) : default;
+    /// <summary>
+    /// The cursor in physical screen pixels, whichever window the drag started in, or null when the
+    /// read fails. A failure must never become a point: the callers treat it as "no drag" rather
+    /// than as a selection toward the desktop's origin.
+    /// </summary>
+    private static PhysicalPoint? CursorPoint() =>
+        GetCursorPos(out var point) ? new PhysicalPoint(point.X, point.Y) : null;
 
     private const int WmDpiChanged = 0x02E0;
     private const uint SwpNoZOrder = 0x0004;
@@ -198,8 +202,13 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
 
     private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs eventArgs)
     {
+        if (CursorPoint() is not { } start)
+        {
+            return;
+        }
+
         isDragging = true;
-        dragStartPhysical = CursorPoint();
+        dragStartPhysical = start;
         session.BeginDrag(dragStartPhysical);
         Mouse.Capture(this);
     }
@@ -211,7 +220,10 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
             return;
         }
 
-        session.UpdateDrag(CursorPoint());
+        if (CursorPoint() is { } point)
+        {
+            session.UpdateDrag(point);
+        }
     }
 
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs eventArgs)
@@ -223,7 +235,14 @@ internal sealed class ScreenshotSelectionOverlayWindow : Window
 
         isDragging = false;
         Mouse.Capture(null);
-        session.CompleteDrag(dragStartPhysical, CursorPoint());
+        if (CursorPoint() is not { } end)
+        {
+            // The cursor could not be read: cancel rather than select toward the origin.
+            session.Cancel();
+            return;
+        }
+
+        session.CompleteDrag(dragStartPhysical, end);
     }
 
 }
