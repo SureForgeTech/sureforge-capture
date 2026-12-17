@@ -34,8 +34,9 @@ public readonly record struct MonitorGeometry(LogicalRect LogicalBounds, Physica
 /// The pure geometry behind the screenshot overlay (#1134, #1192, #1133).
 ///
 /// The drag is measured in physical screen pixels end to end: the cursor position is physical, the
-/// selection the capture service receives is that rectangle clamped to the desktop, and each
-/// overlay window draws it in its own DIPs through <see cref="LocalRectFor"/>. Nothing maps through
+/// selection the capture service receives is that rectangle reduced to the parts that land on a
+/// monitor, and each overlay window draws it in its own DIPs through <see cref="LocalRectFor"/>.
+/// Nothing maps through
 /// a shared logical frame — that is what made a cross-monitor drag land on the wrong pixels, because
 /// the same physical point had a different logical coordinate depending on which window measured it.
 /// </summary>

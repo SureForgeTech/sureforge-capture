@@ -5,7 +5,8 @@ namespace BugNarrator.Core.Tests;
 
 /// <summary>
 /// The pure geometry behind the overlay (#1134, #1133): a drag is measured in physical pixels, the
-/// selection is clamped to the desktop, and each window renders its own piece in its own DIPs.
+/// selection is reduced to the parts that land on a monitor, and each window renders its own piece
+/// in its own DIPs.
 /// </summary>
 public sealed class ScreenshotCaptureGeometrySelectionTests
 {

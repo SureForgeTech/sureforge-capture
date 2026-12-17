@@ -8,7 +8,7 @@ namespace BugNarrator.Windows.Capture;
 ///
 /// Every window reports the cursor in physical screen pixels, so one drag can cross monitor
 /// boundaries without any window knowing its neighbours' scales: the selection is the bounding
-/// rectangle of the drag clamped to the desktop, already in the pixels CopyFromScreen wants, and
+/// box of the drag's parts that land on a monitor, already in the pixels CopyFromScreen wants, and
 /// each window draws its own piece of it in its own DIPs through
 /// <see cref="ScreenshotCaptureGeometry.LocalRectFor"/>. A drag smaller than the minimum is a
 /// cancel, as before.
