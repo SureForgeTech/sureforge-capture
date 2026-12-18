@@ -18,6 +18,7 @@ extension LocalTranscriptionManager {
     // merely because it occupies the transcription port or shares a name.
     nonisolated static func retireVerifiedProcesses(
         _ binary: URL,
+        orphanedOnly: Bool = false,
         authenticate: (pid_t) -> Bool = authenticatedServer
     ) throws {
         let expectedPath = binary.resolvingSymlinksInPath().standardizedFileURL.path
@@ -25,27 +26,36 @@ extension LocalTranscriptionManager {
         var pids = [pid_t](repeating: 0, count: capacity)
         let count = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress, Int32($0.count)) }
         guard count > 0, count < capacity else { throw Failure("Could not safely enumerate local server processes. Try again.") }
-        func matches(_ pid: pid_t) -> Bool {
+        func processStart(_ pid: pid_t, orphanedOnly: Bool) -> UInt64? {
             var info = proc_bsdinfo()
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout.size(ofValue: info))) > 0,
-                  info.pbi_uid == getuid() else { return false }
+                  info.pbi_uid == getuid(),
+                  !orphanedOnly || info.pbi_ppid == 1 else { return nil }
             var path = [CChar](repeating: 0, count: 4096)
-            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return false }
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
             let reportedPath = String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             let canonicalPath = URL(fileURLWithPath: reportedPath).resolvingSymlinksInPath().standardizedFileURL.path
-            return canonicalPath == expectedPath && authenticate(pid)
+            guard canonicalPath == expectedPath else { return nil }
+            return info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
         }
-        for pid in pids.prefix(Int(count)) where pid != getpid() && matches(pid) {
+        let recovery = "Quit Capture, stop bugnarrator-transcription in Activity Monitor (Force Quit if needed), then reopen Capture and retry local setup."
+        for pid in pids.prefix(Int(count)) where pid != getpid() {
             try Task.checkCancellation()
-            // Recheck identity immediately before signaling; don't escalate to
-            // SIGKILL or act on a PID whose identity has changed.
-            guard matches(pid) else { continue }
+            guard let started = processStart(pid, orphanedOnly: orphanedOnly) else { continue }
+            // Replacing the file while a process still uses it would also
+            // prevent later signature checks of the running copy.
+            guard authenticate(pid) else {
+                if processStart(pid, orphanedOnly: orphanedOnly) != started { continue }
+                throw Failure("Could not verify the previous local helper. \(recovery)")
+            }
+            guard processStart(pid, orphanedOnly: orphanedOnly) == started else { continue }
             if kill(pid, SIGTERM) != 0 && errno != ESRCH { throw Failure("Could not stop the previous local server.") }
             let deadline = Date().addingTimeInterval(5)
-            while matches(pid), Date() < deadline {
+            while processStart(pid, orphanedOnly: false) == started, Date() < deadline {
+                try Task.checkCancellation()
                 Thread.sleep(forTimeInterval: 0.05)
             }
-            if matches(pid) { throw Failure("The previous local server did not stop. Open Activity Monitor, find bugnarrator-transcription, stop it (Force Quit if needed), then retry Update local server in Settings.") }
+            if processStart(pid, orphanedOnly: false) == started { throw Failure("The previous local helper did not stop. \(recovery)") }
         }
     }
 

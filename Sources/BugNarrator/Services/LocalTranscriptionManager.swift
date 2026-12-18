@@ -270,7 +270,7 @@ final class LocalTranscriptionManager: ObservableObject {
                 launchVerifiedServer()
             } catch is CancellationError {
                 message = "Server start canceled."
-            } catch { message = "Could not start the server: \(error.localizedDescription). Remove and reinstall it if verification failed." }
+            } catch { message = "Could not start the server. \(error.localizedDescription)" }
         }
     }
 
@@ -489,7 +489,12 @@ final class LocalTranscriptionManager: ObservableObject {
             install: { image, checksum, size, directory in
                 try await background { try installImage(image, checksum: checksum, expectedSize: size, directory: directory) }
             },
-            verify: { binary in try await background { try verifyBinary(binary) } },
+            verify: { binary in
+                try await background {
+                    try verifyBinary(binary)
+                    try retireVerifiedProcesses(binary, orphanedOnly: true)
+                }
+            },
             launch: { binary, models, token, onExit in
                 try ManagedLocalServerProcess(binary: binary, models: models, token: token, onExit: onExit)
             }
