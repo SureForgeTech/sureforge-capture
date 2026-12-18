@@ -50,6 +50,7 @@ cd "$ROOT"
 CHECK_SCRIPT_NAME="scripts/check-release-environment.sh"
 RELEASE_WORKFLOWS=(
   ".github/workflows/windows-tester-release.yml"
+  ".github/workflows/macos-release.yml"
   ".github/workflows/local-transcription-windows.yml"
 )
 
@@ -133,7 +134,8 @@ parse_jobs() {
             else if (value ~ /^'"'"'.*'"'"'$/) { value = substr(value, 2, length(value) - 2) }
             return value
         }
-        # Whether an action publishes a release. The name is the last segment
+        # Whether an action publishes or imports release signing credentials.
+        # The name is the last segment
         # of the action path, without the version.
         function is_release_action(value,   name) {
             name = value
@@ -142,7 +144,7 @@ parse_jobs() {
             # release-drafter writes a changelog into a pull request; it does
             # not publish a release.
             if (name == "release-drafter") { return 0 }
-            return name ~ /release/
+            return name == "import-codesign-certs" || name ~ /release/
         }
         # A command counts only when it runs the thing. A comment that names
         # the script does not run it, and a command that merely mentions it
@@ -350,7 +352,7 @@ check_tree() {
         fail "$CHECK_SCRIPT_NAME names an environment itself; the caller must name it with RELEASE_ENVIRONMENT."
     fi
 
-    # The two release workflows have to exist and have to run the gate. A
+    # The release workflows have to exist and have to run the gate. A
     # workflow that stopped running it would publish into an environment
     # nobody checked.
     local workflow
@@ -430,10 +432,10 @@ check_tree() {
             # its own environment key the release would publish with no
             # approval, whatever another job in the same file declares.
             if [[ -z "$envs" ]]; then
-                fail "$workflow: job \"$job\" publishes a release but declares no environment."
+                fail "$workflow: job \"$job\" signs or publishes a release but declares no environment."
             fi
             if [[ "$gate" != "1" ]]; then
-                fail "$workflow: job \"$job\" publishes a release without running the environment gate."
+                fail "$workflow: job \"$job\" signs or publishes a release without running the environment gate."
             fi
 
             # The gate has to run before the release exists: a gate that runs
@@ -442,16 +444,16 @@ check_tree() {
             # reusable workflow, or a script that assembles the path at run
             # time -- has no publish step to compare against.
             if [[ "$publish_step" -gt 0 && "$gate_step" -ge "$publish_step" ]]; then
-                fail "$workflow: job \"$job\" publishes a release in step $publish_step, before the gate runs in step $gate_step."
+                fail "$workflow: job \"$job\" signs or publishes a release in step $publish_step, before the gate runs in step $gate_step."
             fi
         done <<<"$jobs"
 
         if [[ "$publishing" == "0" ]]; then
-            fail "$workflow runs $CHECK_SCRIPT_NAME but no job publishes a release to compare against."
+            fail "$workflow runs $CHECK_SCRIPT_NAME but no job signs or publishes a release to compare against."
         fi
 
         # The preflight runs the gate too, so a broken environment is caught
-        # before a Windows runner is reserved. The preflight is the job that
+        # before a release runner is reserved. The preflight is the job that
         # runs the gate and declares no environment of its own.
         if [[ "$preflights" -lt 1 ]]; then
             fail "$workflow runs the environment gate only in the gated job; the preflight has to run it as well."
@@ -533,13 +535,15 @@ def run_content(step):
 
 
 def publishes(step):
-    """Whether a step publishes a release.
+    """Whether a step signs or publishes a release.
 
     The release is created, replaced or edited into a published release, by
     the gh commands or by the API behind them. Quotes are dropped so a path
     split across quotes is still one path, and whitespace is collapsed so a
     command split across lines is still one command.
     """
+    if re.search(r"(?mi)^\s*uses:\s*Apple-Actions/import-codesign-certs@", step):
+        return True
     for command in run_content(step):
         collapsed = re.sub(r"[\"']", "", command)
         collapsed = re.sub(r"\s+", " ", collapsed)
@@ -908,6 +912,13 @@ if (check_tree "$workspace") >/dev/null 2>&1; then
     fail 'the wiring check accepted a publishing job that runs a repository script'
 fi
 restore_workflow ".github/workflows/windows-tester-release.yml"
+
+# Certificate import must remain inside the protected signing job.
+mutate_workflow "$workspace/.github/workflows/macos-release.yml" remove-environment
+if (check_tree "$workspace") >/dev/null 2>&1; then
+    fail 'the wiring check accepted a certificate import without an environment'
+fi
+restore_workflow ".github/workflows/macos-release.yml"
 
 # Permission spelling must not hide a job that can publish. These fixtures
 # inspect the same parser used by check_tree; no workflow is executed.

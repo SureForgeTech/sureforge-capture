@@ -79,7 +79,9 @@ single-point-of-failure is credential custody, not the script.
 
 BugNarrator is currently released as a macOS DMG through GitHub Releases.
 
-The authoritative production release path is the locally controlled signing and packaging flow described in `scripts/build_dmg.sh` and the detailed companion docs. macOS build, signing, notarization, and packaging are intentionally local-only so release work does not consume GitHub Actions runner minutes.
+The **Capture macOS release package** workflow runs `scripts/build_dmg.sh` and `local-transcription/build_standalone.sh` on the standard GitHub-hosted Apple Silicon runner. Dispatch it from `main` after the release owner has tagged the version declared in `VERSION`. The workflow verifies the tag is on `main`, then stages signed and notarized app and Parakeet helper disk images with their checksums and provenance records as a workflow artifact. The release owner verifies the package before uploading it to GitHub Releases.
+
+The `macos-release` environment must admit only `main` and require an owner review. Set `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `MACOS_NOTARY_APPLE_ID`, `MACOS_NOTARY_APP_PASSWORD`, and `MACOS_NOTARY_TEAM_ID` in that environment. The runner imports the Developer ID Application certificate into a temporary keychain and creates a notarization profile for that job.
 
 ## Release Decision Gates
 
@@ -151,7 +153,7 @@ These workflows support:
 - docs-site build validation
 - code scanning through `.github/workflows/codeql.yml`, which runs on a weekly and a monthly schedule and can be run on demand; the Swift analysis is included on the monthly schedule and on an on-demand run with `include_swift` enabled, while the non-macOS languages are covered on every run
 
-They do not build, sign, notarize, or package the macOS app. Release packaging remains local-only.
+The release packaging workflow runs separately from pull-request checks.
 
 ## Release Notes Source Of Truth
 

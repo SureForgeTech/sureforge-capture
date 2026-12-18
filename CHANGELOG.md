@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [INTERNAL] Build, sign, and notarize the macOS release package on a standard GitHub-hosted runner after owner approval.
+
 - [FEATURE] macOS recording controls shrink to a timer, screenshot button, and Stop Recording while a session is active. Opening the controls from the start shortcut or restoring them after screenshot selection leaves keyboard focus with the app under test.
 - [FEATURE] macOS local transcription setup shows Parakeet's model size, license, download progress, and readiness. The managed helper verifies the pinned model files, keeps resumable downloads in its cache, and can retry model setup without reinstalling the helper.
 
