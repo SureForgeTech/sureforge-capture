@@ -696,6 +696,9 @@ def _verified_managed_snapshot() -> Path:
                 if _model_file_matches(path, size, digest):
                     completed += size
                     continue
+                # Discard only the invalid managed name before checking
+                # space for its replacement. A legacy Hub link stays intact.
+                path.unlink()
 
             partial = path.with_suffix(path.suffix + ".part")
             _download_managed_model_file(filename, partial, size, show_download)

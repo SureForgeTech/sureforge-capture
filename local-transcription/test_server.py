@@ -82,14 +82,30 @@ class ManagedModelDownloadTests(unittest.TestCase):
         self.assertFalse(self.partial.exists())
         self.assertEqual(server._model_install["stage"], "loading")
 
-    def test_corrupt_download_does_not_replace_existing_file(self):
+    def test_corrupt_download_does_not_publish_or_change_legacy_cache(self):
         corrupt = b"!" * len(self.weights)
-        self.path.write_bytes(corrupt)
-        with patch("httpx.stream", return_value=self.response(corrupt)), self.assertRaisesRegex(ValueError, "checksum"):
+        previous = self.cache.parent / self.path.name
+        previous.write_bytes(corrupt)
+        with patch("huggingface_hub.try_to_load_from_cache", return_value=str(previous)), patch(
+            "httpx.stream", return_value=self.response(corrupt)
+        ), self.assertRaisesRegex(ValueError, "checksum"):
             server._verified_managed_snapshot()
-        self.assertEqual(self.path.read_bytes(), corrupt)
+        self.assertEqual(previous.read_bytes(), corrupt)
+        self.assertFalse(self.path.exists())
         self.assertFalse(self.partial.exists())
         self.assertEqual(server._model_install["stage"], "verifying")
+
+    def test_repair_reclaims_invalid_managed_file_before_checking_space(self):
+        self.path.write_bytes(b"!" * len(self.weights))
+
+        def disk_usage(_):
+            return Mock(free=0 if self.path.exists() else len(self.weights))
+
+        with patch("server.shutil.disk_usage", side_effect=disk_usage), patch(
+            "httpx.stream", side_effect=lambda *args, **kwargs: self.response(self.weights)
+        ):
+            server._verified_managed_snapshot()
+        self.assertEqual(self.path.read_bytes(), self.weights)
 
     def test_ignored_range_restarts_from_zero(self):
         self.partial.write_bytes(b"!!!!!!")
