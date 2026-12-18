@@ -1,0 +1,140 @@
+name: Capture macOS release package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: capture-macos-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the release gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the protected signing environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ENVIRONMENT: macos-release
+        run: ./scripts/check-release-environment.sh
+
+  package:
+    needs: preflight
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: macos-release
+    timeout-minutes: 90
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Recheck the protected signing environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ENVIRONMENT: macos-release
+        run: ./scripts/check-release-environment.sh
+
+      - name: Resolve the approved version tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r version < VERSION
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          release_commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          git merge-base --is-ancestor "$release_commit" "$GITHUB_SHA"
+          git switch --detach "$release_commit"
+          [[ "$(cat VERSION)" == "$version" ]]
+          echo "CAPTURE_RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set up Python for the Parakeet helper
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Prepare release build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+
+      - name: Import Developer ID certificate
+        uses: Apple-Actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        with:
+          p12-file-base64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          p12-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+
+      - name: Set up the temporary notarization profile
+        shell: bash
+        env:
+          BUGNARRATOR_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_APP_PASSWORD: ${{ secrets.MACOS_NOTARY_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          : "${BUGNARRATOR_NOTARY_APPLE_ID:?Missing notarization Apple ID}"
+          : "${MACOS_NOTARY_APP_PASSWORD:?Missing notarization app password}"
+          : "${APPLE_TEAM_ID:?Missing Apple Developer team}"
+          profile="capture-ci-$GITHUB_RUN_ID"
+          keychain="$HOME/Library/Keychains/signing_temp.keychain-db"
+          test -r "$keychain"
+          security default-keychain -d user -s "$keychain"
+          printf '%s\n' "$MACOS_NOTARY_APP_PASSWORD" | xcrun notarytool store-credentials "$profile" \
+            --apple-id "$BUGNARRATOR_NOTARY_APPLE_ID" --team-id "$APPLE_TEAM_ID" --keychain "$keychain"
+          xcrun notarytool history --keychain-profile "$profile" --output-format json > /dev/null
+          printf '%s=%s\n' BUGNARRATOR_NOTARY_PROFILE "$profile" >> "$GITHUB_ENV"
+
+      - name: Build and verify the signed disk images
+        shell: bash
+        env:
+          BUGNARRATOR_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          CODE_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          CODE_SIGNING_ALLOWED: "YES"
+          NOTARIZE: "YES"
+          PUBLIC_RELEASE: "YES"
+        run: |
+          set -euo pipefail
+          [[ "$CODE_SIGN_IDENTITY" == 'Developer ID Application:'* ]]
+          export BUGNARRATOR_DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+          git diff --exit-code
+          PYTHON="$(command -v python3)" ./local-transcription/build_standalone.sh
+          ./scripts/build_dmg.sh
+          cd dist
+          for image in "BugNarrator-v$CAPTURE_RELEASE_VERSION-macOS.dmg" \
+            "bugnarrator-transcription-v$CAPTURE_RELEASE_VERSION-macos-arm64.dmg"; do
+            codesign --verify --strict "$image"
+            xcrun stapler validate "$image"
+            shasum -a 256 -c "$image.sha256"
+          done
+
+      - name: Retain the verified package for the release owner
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capture-macos-${{ env.CAPTURE_RELEASE_VERSION }}
+          if-no-files-found: error
+          path: |
+            dist/BugNarrator-v${{ env.CAPTURE_RELEASE_VERSION }}-macOS.dmg
+            dist/BugNarrator-v${{ env.CAPTURE_RELEASE_VERSION }}-macOS.dmg.sha256
+            dist/BugNarrator-v${{ env.CAPTURE_RELEASE_VERSION }}-macOS.dmg.provenance.txt
+            dist/bugnarrator-transcription-v${{ env.CAPTURE_RELEASE_VERSION }}-macos-arm64.dmg
+            dist/bugnarrator-transcription-v${{ env.CAPTURE_RELEASE_VERSION }}-macos-arm64.dmg.sha256
+            dist/bugnarrator-transcription-v${{ env.CAPTURE_RELEASE_VERSION }}-macos-arm64.dmg.provenance.txt

@@ -127,7 +127,7 @@ detach_attachment() {
             target="$mountpoint"
         fi
 
-        if [[ -n "$mountpoint" && -d "$mountpoint" ]] && mount | grep -Fq "on $mountpoint "; then
+        if [[ -n "$mountpoint" && -d "$mountpoint" ]] && grep -Fq "on $mountpoint " < <(mount); then
             for _ in 1 2 3; do
                 if hdiutil detach "$target" -quiet >/dev/null 2>&1; then
                     break
@@ -135,7 +135,7 @@ detach_attachment() {
                 sleep 1
             done
 
-            if mount | grep -Fq "on $mountpoint "; then
+            if grep -Fq "on $mountpoint " < <(mount); then
                 hdiutil detach "$target" -force -quiet >/dev/null 2>&1 || true
                 sleep 1
             fi
