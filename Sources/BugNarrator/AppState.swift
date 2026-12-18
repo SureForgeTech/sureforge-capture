@@ -318,6 +318,9 @@ final class AppState: ObservableObject {
 
         if !runtimeEnvironment.usesIsolatedRuntime {
             let localTranscriptionManager = self.localTranscriptionManager
+            localTranscriptionManager.onHelperLaunch = { [weak settingsStore] in
+                settingsStore?.refreshAfterLocalHelperLaunch()
+            }
             localTranscriptionProviderObserver = settingsStore.$aiProvider
                 .removeDuplicates()
                 .sink { [weak localTranscriptionManager] provider in

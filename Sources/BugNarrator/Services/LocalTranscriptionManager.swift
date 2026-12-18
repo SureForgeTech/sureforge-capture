@@ -59,6 +59,8 @@ final class LocalTranscriptionManager: ObservableObject {
     }
 
     @Published private(set) var package: Package?
+    var onHelperLaunch: (() -> Void)?
+
     @Published private(set) var progress: Double?
     @Published private(set) var busy = false
     @Published private(set) var installed: Bool
@@ -320,6 +322,7 @@ final class LocalTranscriptionManager: ObservableObject {
                 }
             }
             server = process
+            onHelperLaunch?()
             running = true
             message = "Starting the local helper. The first start may download model files before transcription is ready."
         } catch { message = "Could not start the server: \(error.localizedDescription). Remove and reinstall it if verification failed." }

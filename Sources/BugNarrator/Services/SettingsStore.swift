@@ -1276,6 +1276,17 @@ final class SettingsStore: ObservableObject {
         return components.url
     }
 
+    func refreshAfterLocalHelperLaunch() {
+        guard aiProvider == .parakeetLocal else { return }
+        localProviderReachability = .unknown
+        localProviderModelError = nil
+        localModelInstall = nil
+        localModelInstallSupported = nil
+        localProviderTokenProblem = nil
+        // This cancels and invalidates any proof request for the prior process.
+        refreshLocalProviderReachabilityIfNeeded()
+    }
+
     private func refreshLocalProviderReachabilityIfNeeded() {
         localProviderRefresh?.cancel()
         localProviderTask?.cancel()
