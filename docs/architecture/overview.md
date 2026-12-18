@@ -130,7 +130,7 @@ sequenceDiagram
     Shot-->>Coord: PNG written
     Coord-->>Ctl: captured screenshot with its elapsed time
     Ctl->>App: update the active recording session with the screenshot and a timeline marker
-    Note over App: Happy path only. Failures, cancellation and optional issue extraction are described in the text.
+    Note over App: Happy path only. Failure, cancellation and optional issue extraction branches are not drawn.
     T->>UI: Stop Recording
     App->>Tx: transcribe, in bounded chunks when long
     Tx-->>App: transcript
