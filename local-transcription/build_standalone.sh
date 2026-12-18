@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # Output: dist/bugnarrator-transcription (single executable, no Python required)
 #
-# Prerequisites: Python 3.12, Xcode command-line tools, and ffmpeg.
+# Prerequisites: Python 3.12 and Xcode command-line tools.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -141,6 +141,11 @@ if [[ "$CODE_SIGNING_ALLOWED" == "YES" ]]; then
     )
 fi
 
+DECODER_DIR="$SCRIPT_DIR/build/audio-decoder"
+mkdir -p "$DECODER_DIR"
+DECODER_BINARY="$DECODER_DIR/parakeet-audio-window"
+xcrun swiftc -O -target arm64-apple-macos14.0 "$SCRIPT_DIR/macos_audio_window.swift" -o "$DECODER_BINARY"
+
 echo "Building standalone binary..."
 "$BUILD_VENV_DIR/bin/python" -m PyInstaller \
     --name "$APP_NAME" \
@@ -150,6 +155,7 @@ echo "Building standalone binary..."
     --distpath "$DIST_DIR" \
     --workpath "$SCRIPT_DIR/build/pyinstaller" \
     --specpath "$SCRIPT_DIR/build/pyinstaller" \
+    --add-binary "$DECODER_BINARY:." \
     --collect-all parakeet_mlx \
     --collect-all mlx \
     --hidden-import uvicorn.logging \

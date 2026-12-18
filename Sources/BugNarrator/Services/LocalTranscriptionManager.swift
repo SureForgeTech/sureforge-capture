@@ -37,7 +37,7 @@ final class LocalTranscriptionManager: ObservableObject {
     /// that the team reached the bundle, so a published artifact always
     /// carries the pin.
     nonisolated static var publisherRequirement: String {
-        let anchor = "=anchor apple generic"
+        let anchor = "anchor apple generic"
         guard let team = publisherTeam else { return anchor }
         return anchor + " and certificate leaf[subject.OU] = \"\(team)\""
     }
@@ -113,14 +113,13 @@ final class LocalTranscriptionManager: ObservableObject {
 
     static func selectPackage(from releases: [Release]) -> Package? {
         for release in releases where !release.draft && !release.prerelease {
-            // v1.1.1 is the first published authenticated-proof server. Never
-            // mark an older signed package as upgraded merely because it installs.
+            // v1.2.1 is the first Apple Silicon helper that decodes without
+            // ffmpeg. An older signed package must not get the new receipt.
             guard let tag = release.tag_name, tag.hasPrefix("v") else { continue }
             let parts = tag.dropFirst().split(separator: ".", omittingEmptySubsequences: false)
             let version = parts.compactMap { Int($0) }
             guard parts.count == 3, version.count == 3, version.allSatisfy({ $0 >= 0 }),
-                  version[0] > 1 || (version[0] == 1 && version[1] > 1) ||
-                    (version[0] == 1 && version[1] == 1 && version[2] >= 1) else { continue }
+                  !version.lexicographicallyPrecedes([1, 2, 1]) else { continue }
             if let image = release.assets.first(where: { $0.name == assetName }),
                let checksum = release.assets.first(where: { $0.name == assetName + ".sha256" }),
                image.size > 0, image.size < 1_000_000_000,
@@ -270,7 +269,7 @@ final class LocalTranscriptionManager: ObservableObject {
                 launchVerifiedServer()
             } catch is CancellationError {
                 message = "Server start canceled."
-            } catch { message = "Could not start the server: \(error.localizedDescription). Remove and reinstall it if verification failed." }
+            } catch { message = "Could not start the server. \(error.localizedDescription)" }
         }
     }
 
@@ -394,13 +393,13 @@ final class LocalTranscriptionManager: ObservableObject {
     nonisolated static func verifyBinary(_ binary: URL, command: Command = run) throws {
         let values = try binary.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw Failure("Invalid server executable") }
-        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", publisherRequirement + " and identifier \"bugnarrator-transcription\"", binary.path])
+        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", "=" + publisherRequirement + " and identifier \"bugnarrator-transcription\"", binary.path])
     }
 
     nonisolated static func installImage(_ image: URL, checksum: Data, expectedSize: Int64, directory: URL, command: Command = run, retire: @Sendable (URL) throws -> Void = { try retireVerifiedProcesses($0) }) throws {
         try Task.checkCancellation()
         try verifyChecksum(file: image, manifest: checksum, expectedSize: expectedSize)
-        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", publisherRequirement, image.path])
+        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", "=" + publisherRequirement, image.path])
         try Task.checkCancellation()
         let files = FileManager.default
         let mount = files.temporaryDirectory.appendingPathComponent("BugNarrator-Server-\(UUID().uuidString)")
@@ -434,7 +433,7 @@ final class LocalTranscriptionManager: ObservableObject {
         try retire(target)
         try Task.checkCancellation()
         guard Darwin.rename(staging.path, target.path) == 0 else { throw Failure("Could not replace the local server. Try updating again.") }
-        try Data("1\n".utf8).write(to: directory.appendingPathComponent(protocolReceipt), options: .atomic)
+        try Data(currentHelperReceipt.utf8).write(to: directory.appendingPathComponent(protocolReceipt), options: .atomic)
     }
 
     typealias Command = @Sendable (String, [String]) throws -> Void
@@ -489,7 +488,12 @@ final class LocalTranscriptionManager: ObservableObject {
             install: { image, checksum, size, directory in
                 try await background { try installImage(image, checksum: checksum, expectedSize: size, directory: directory) }
             },
-            verify: { binary in try await background { try verifyBinary(binary) } },
+            verify: { binary in
+                try await background {
+                    try verifyBinary(binary)
+                    try retireVerifiedProcesses(binary, orphanedOnly: true)
+                }
+            },
             launch: { binary, models, token, onExit in
                 try ManagedLocalServerProcess(binary: binary, models: models, token: token, onExit: onExit)
             }
@@ -579,6 +583,22 @@ private enum LocalServerProcessLifecycleError: LocalizedError {
     var errorDescription: String? { "Could not isolate the local helper process lifecycle" }
 }
 
+enum LocalServerLaunchCommand {
+    static let shell = URL(fileURLWithPath: "/bin/sh")
+    // macOS's /bin/sh executes one of these system shells via /var/select/sh.
+    // Include all choices because orphan recovery may follow a selection change.
+    static let shellImages: Set<String> = [shell.path, "/bin/bash", "/bin/dash", "/bin/zsh"]
+
+    static func arguments(executable: String, arguments: [String]) -> [String] {
+        [
+            "-c",
+            "set -m; ( read ready && exec \"$@\" ) >/dev/null & child=$!; set +m; trap '' TERM; printf '%s\\n' \"$child\"; exec 1>/dev/null 2>/dev/null; wait \"$child\"",
+            "bug-narrator-process-lifecycle",
+            executable,
+        ] + arguments
+    }
+}
+
 private final class LocalServerProcessLifecycle: @unchecked Sendable {
     let process = Process()
     private let errors = Pipe()
@@ -604,13 +624,8 @@ private final class LocalServerProcessLifecycle: @unchecked Sendable {
         // disposition): Process.terminate() targets the shell, and a shell that
         // died of TERM reported status 15 for every stop, clean or not, instead
         // of the child's own exit status (#1128).
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [
-            "-c",
-            "set -m; ( read ready && exec \"$@\" ) >/dev/null & child=$!; set +m; trap '' TERM; printf '%s\\n' \"$child\"; exec 1>/dev/null 2>/dev/null; wait \"$child\"",
-            "bug-narrator-process-lifecycle",
-            executable,
-        ] + arguments
+        process.executableURL = LocalServerLaunchCommand.shell
+        process.arguments = LocalServerLaunchCommand.arguments(executable: executable, arguments: arguments)
         process.environment = environment
         process.standardInput = startupInput
         process.standardOutput = processGroupOutput

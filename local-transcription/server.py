@@ -1330,14 +1330,17 @@ def _release_accelerator_cache():
 
 
 _mlx_window_sample_rate = 16000  # parakeet's preprocessor rate: windows stay tiny
+_packaged_audio_decoder = (
+    os.path.join(sys._MEIPASS, "parakeet-audio-window")
+    if sys.platform == "darwin" and getattr(sys, "frozen", False)
+    else None
+)
 
 
 def _decode_audio_window(
     audio_path: str, start: float, duration: Optional[float] = None
 ) -> Optional[str]:
-    """Decode one bounded window of the recording to a temp 16 kHz mono WAV, or None past
-    the end. ffmpeg seeks to `start` and reads at most `duration` seconds, so only one
-    window's audio exists in memory at a time instead of the whole file (#1229)."""
+    """Decode one bounded window to a temp 16 kHz mono WAV, or None past the end."""
     if duration is None:
         duration = _chunk_duration_seconds
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
@@ -1372,6 +1375,8 @@ def _decode_audio_window(
         "-y",
         destination,
     ]
+    if _packaged_audio_decoder is not None:
+        command = [_packaged_audio_decoder, audio_path, destination, str(start), str(duration)]
     try:
         # Fixed executable and separate argv values; no shell interprets uploaded data.
         # nosemgrep: security.semgrep.python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
@@ -1383,21 +1388,20 @@ def _decode_audio_window(
             timeout=_ffmpeg_timeout_seconds,
         )
         if _wav_data_size(destination) == 0:
-            # Seek past the end decodes to nothing (ffmpeg exits 0 with an empty file):
-            # the recording is fully consumed.
+            # The decoder writes an empty WAV when the recording is fully consumed.
             _unlink_quietly(destination)
             return None
         return destination
     except subprocess.TimeoutExpired as error:
         _unlink_quietly(destination)
         raise RuntimeError(
-            f"ffmpeg did not finish within {_ffmpeg_timeout_seconds} seconds"
+            f"Audio decoding did not finish within {_ffmpeg_timeout_seconds} seconds"
         ) from error
     except subprocess.CalledProcessError as error:
         _unlink_quietly(destination)
         detail = (error.stderr or b"").decode(errors="replace")
         detail = "".join(character if character.isprintable() else " " for character in detail)
-        raise RuntimeError(f"ffmpeg could not decode {audio_path}: {detail[-500:].strip()}") from error
+        raise RuntimeError(f"Could not decode the audio window: {detail[-500:].strip()}") from error
     except BaseException:
         _unlink_quietly(destination)
         raise
@@ -1407,6 +1411,22 @@ def _wav_data_size(path: str) -> int:
     with open(path, "rb") as handle:
         *_, data_size = _parse_wav(handle)
     return data_size
+
+
+def _transcribe_mlx_window(parakeet, window: str, window_seconds: float):
+    if _packaged_audio_decoder is None:
+        return parakeet.transcribe(window, chunk_duration=window_seconds)
+
+    # parakeet-mlx's path-based API calls ffmpeg even for normalized WAV.
+    # Feed the bounded PCM from the bundled decoder straight into the same model.
+    import mlx.core as mx
+    from parakeet_mlx.audio import get_logmel
+
+    samples, rate = _read_wav(window)
+    config = parakeet.preprocessor_config
+    if rate != config.sample_rate or len(samples) < config.hop_length:
+        raise ValueError("Audio window has too few samples or the wrong sample rate")
+    return parakeet.generate(get_logmel(mx.array(samples), config))[0]
 
 
 def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
@@ -1432,10 +1452,7 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
             if window is None:
                 break
             try:
-                result = parakeet.transcribe(
-                    window,
-                    chunk_duration=window_seconds,
-                )
+                result = _transcribe_mlx_window(parakeet, window, window_seconds)
                 text = getattr(result, "text", "") or ""
                 if text.strip():
                     texts.append(text.strip())

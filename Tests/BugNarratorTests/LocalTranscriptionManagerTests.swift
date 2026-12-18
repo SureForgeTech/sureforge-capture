@@ -1,10 +1,18 @@
 import AppKit
 import CryptoKit
 import Darwin
+import Security
 import XCTest
 @testable import BugNarrator
 
 final class LocalTranscriptionManagerTests: XCTestCase {
+    func testManagedHelperRequirementCanAuthenticateRunningCode() {
+        var requirement: SecRequirement?
+        let expression = LocalTranscriptionManager.publisherRequirement + " and identifier \"bugnarrator-transcription\""
+        XCTAssertEqual(SecRequirementCreateWithString(expression as CFString, [], &requirement), errSecSuccess)
+        XCTAssertNotNil(requirement)
+    }
+
     func testUpgradeRetiresOldManagedHelperAndPreservesModelsAndToken() throws {
         let fixture = try InstallerFixture()
         defer { fixture.remove() }
@@ -26,6 +34,8 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertTrue(old.isRunning, "Legacy stand-in must be alive before the upgrade")
         defer { if old.isRunning { old.terminate(); old.waitUntilExit() } }
+        let receipt = fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt)
+        try Data("1\n".utf8).write(to: receipt)
         XCTAssertTrue(LocalTranscriptionManager.requiresUpgrade(fixture.destination))
         try fixture.install { path in
             try LocalTranscriptionManager.retireVerifiedProcesses(path, authenticate: { $0 == old.processIdentifier })
@@ -37,7 +47,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: binary, encoding: .utf8), "verified server")
         XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), "model fixture")
         XCTAssertEqual(try String(contentsOf: token, encoding: .utf8), "fixture-token")
-        XCTAssertEqual(try String(contentsOf: fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt), encoding: .utf8), "1\n")
+        XCTAssertEqual(try String(contentsOf: fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt), encoding: .utf8), "2\n")
     }
 
     func testUpgradeThatCannotRetireHelperPreservesInstallationAndExplainsRecovery() throws {
@@ -89,7 +99,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             XCTAssertTrue(message.contains("Activity Monitor"))
             XCTAssertTrue(message.contains("bugnarrator-transcription"))
             XCTAssertTrue(message.contains("Force Quit"))
-            XCTAssertTrue(message.contains("retry Update local server in Settings"))
+            XCTAssertTrue(message.contains("retry local setup"))
         }
         XCTAssertTrue(old.isRunning, "Automatic retirement must not escalate to SIGKILL")
         XCTAssertEqual(try Data(contentsOf: binary), originalBinary)
@@ -113,8 +123,79 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertTrue(other.isRunning)
         defer { other.terminate(); other.waitUntilExit() }
-        try LocalTranscriptionManager.retireVerifiedProcesses(binary)
+        try LocalTranscriptionManager.retireVerifiedProcesses(binary, orphanedOnly: true) { _ in
+            XCTFail("Startup must leave helpers still owned by another process alone")
+            return true
+        }
+        XCTAssertThrowsError(try fixture.install { path in
+            try LocalTranscriptionManager.retireVerifiedProcesses(path, authenticate: { _ in false })
+        }) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Could not verify the previous local helper"))
+        }
         XCTAssertTrue(other.isRunning)
+        XCTAssertTrue(LocalTranscriptionManager.requiresUpgrade(fixture.destination))
+    }
+
+    func testStartupRetiresVerifiedOrphanAtManagedPath() throws {
+        let fixture = try InstallerFixture()
+        defer { fixture.remove() }
+        try FileManager.default.createDirectory(at: fixture.destination, withIntermediateDirectories: true)
+        let binary = fixture.destination.appendingPathComponent("bugnarrator-transcription")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: binary)
+        try signExecutableFixture(binary)
+
+        let launcher = Process()
+        let pidFile = fixture.destination.appendingPathComponent("orphan-pid")
+        let startupInput = fixture.destination.appendingPathComponent("startup-input")
+        try Data("ready\n".utf8).write(to: startupInput)
+        launcher.executableURL = LocalServerLaunchCommand.shell
+        // Exit the launching controller while the real lifecycle shell waits
+        // for its managed process, just like an abruptly terminated Capture.
+        launcher.arguments = [
+            "-c", #"input="$1"; output="$2"; shift 2; /bin/sh "$@" <"$input" >"$output" 2>/dev/null &"#,
+            "fixture", startupInput.path, pidFile.path,
+        ] + LocalServerLaunchCommand.arguments(executable: binary.path, arguments: ["60"])
+        try launcher.run()
+        launcher.waitUntilExit()
+        XCTAssertEqual(launcher.terminationStatus, 0)
+        func reportedPID() -> pid_t? {
+            guard let text = try? String(contentsOf: pidFile, encoding: .utf8) else { return nil }
+            return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while reportedPID() == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        let child = try XCTUnwrap(reportedPID())
+        defer {
+            // Retire a surviving fixture even if the orphan filter fails.
+            try? LocalTranscriptionManager.retireVerifiedProcesses(binary, authenticate: { $0 == child })
+        }
+        var info = proc_bsdinfo()
+        var parent = proc_bsdinfo()
+        var runningAtManagedPath = false
+        repeat {
+            _ = proc_pidinfo(child, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout.size(ofValue: info)))
+            if info.pbi_ppid > 1,
+               proc_pidinfo(pid_t(info.pbi_ppid), PROC_PIDTBSDINFO, 0, &parent, Int32(MemoryLayout.size(ofValue: parent))) > 0,
+               parent.pbi_ppid == 1 {
+                var path = [CChar](repeating: 0, count: 4096)
+                if proc_pidpath(child, &path, UInt32(path.count)) > 0 {
+                    let pathBytes = path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                    runningAtManagedPath = String(decoding: pathBytes, as: UTF8.self).hasSuffix("/bugnarrator-transcription")
+                    if runningAtManagedPath { break }
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        } while Date() < deadline
+        XCTAssertTrue(runningAtManagedPath)
+        XCTAssertEqual(parent.pbi_ppid, 1)
+        XCTAssertNotEqual(info.pbi_ppid, 1)
+
+        var checked = false
+        try LocalTranscriptionManager.retireVerifiedProcesses(binary, orphanedOnly: true) { pid in
+            checked = pid == child
+            return checked
+        }
+        XCTAssertTrue(checked, "The orphan must pass running-process verification before retirement")
     }
 
     private func signExecutableFixture(_ url: URL) throws {
@@ -137,9 +218,9 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         MockURLProtocol.requestHandler = { request in
             let data: Data
             if request.url!.host == "api.github.com" {
-                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.1.2", "draft": false, "prerelease": false, "assets": [
-                    ["name": LocalTranscriptionManager.assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.1.2/image"],
-                    ["name": LocalTranscriptionManager.assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.1.2/checksum"]
+                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
+                    ["name": LocalTranscriptionManager.assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.2.1/image"],
+                    ["name": LocalTranscriptionManager.assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.2.1/checksum"]
                 ]]])
             } else { data = Data("image".utf8) }
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
@@ -361,7 +442,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)), data)
         }
 
-        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.2") }
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.2.1") }
         let installed = expectation(description: "Selected release reaches the installer")
         let gate = ShutdownTestGate()
         let launched = expectation(description: "Only the updated helper launches")
@@ -382,12 +463,12 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         try XCTSkipUnless(manager.supported, "Server packages require Apple Silicon")
 
         await manager.discover()
-        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.2/") == true)
-        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.3") }
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.2.1/") == true)
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.2.2") }
 
         await manager.updateLocalHelper()
 
-        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.3/") == true)
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.2.2/") == true)
         await fulfillment(of: [installed], timeout: 3)
         manager.start()
         await waitUntil { manager.running }
@@ -410,7 +491,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             if request.url!.path.contains("releases/download") {
                 data = request.url!.path.hasSuffix("checksum") ? manifest : Data("image".utf8)
             } else {
-                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": [
+                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
                     ["name": assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/image"],
                     ["name": assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/checksum"]
                 ]]])
@@ -503,11 +584,11 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         let checksum = LocalTranscriptionManager.Asset(name: LocalTranscriptionManager.assetName + ".sha256", size: 100,
             browser_download_url: URL(string: "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/server.dmg.sha256")!)
         let releases = [
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: true, prerelease: false, assets: [image, checksum], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.1.0"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.1.1")
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: true, prerelease: false, assets: [image, checksum], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.2.0"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.2.1")
         ]
         XCTAssertEqual(LocalTranscriptionManager.selectPackage(from: releases)?.image, image)
         XCTAssertNil(LocalTranscriptionManager.selectPackage(from: Array(releases.prefix(4))))
@@ -624,8 +705,8 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         MockURLProtocol.requestHandler = { @Sendable request in
             let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "page" }!.value!
             let releases: [[String: Any]] = page == "1"
-                ? Array(repeating: ["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": []], count: 30)
-                : [["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": [
+                ? Array(repeating: ["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": []], count: 30)
+                : [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
                     ["name": image, "size": 100, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/server/a"],
                     ["name": image + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/server/b"]
                 ]]]

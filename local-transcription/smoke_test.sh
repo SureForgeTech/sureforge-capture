@@ -4,7 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_BINARY="${SERVER_BINARY:-$SCRIPT_DIR/dist/bugnarrator-transcription}"
 SMOKE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bugnarrator-transcription-smoke.XXXXXX")"
-AUDIO_PATH="$SMOKE_ROOT/fixture.aiff"
+SPEECH_PATH="$SMOKE_ROOT/fixture.aiff"
+AUDIO_PATH="$SMOKE_ROOT/fixture.m4a"
 HEALTH_PATH="$SMOKE_ROOT/health.json"
 RESPONSE_PATH="$SMOKE_ROOT/response.json"
 SERVER_LOG_PATH="$SMOKE_ROOT/server.log"
@@ -30,7 +31,7 @@ if [[ ! -x "$SERVER_BINARY" ]]; then
     exit 1
 fi
 
-for command in curl say python3; do
+for command in afconvert curl say python3; do
     if ! command -v "$command" >/dev/null 2>&1; then
         echo "error: $command is required for the transcription smoke test" >&2
         exit 1
@@ -46,8 +47,9 @@ with socket.socket() as sock:
 PY
 )}"
 
-say -r 175 -o "$AUDIO_PATH" \
-    "Bug Narrator local transcription is ready."
+say -r 175 -o "$SPEECH_PATH" \
+    "Local transcription is ready. The green light means the recording is ready."
+afconvert -f m4af -d aac "$SPEECH_PATH" "$AUDIO_PATH"
 
 # Every route of the packaged server requires the bearer token (#1270). The
 # one exception is the health check's proof challenge, which carries a nonce
@@ -61,7 +63,10 @@ export BUGNARRATOR_TRANSCRIPTION_TOKEN="$TOKEN"
 # overwrite it with the smoke token.
 TOKEN_PATH="$SMOKE_ROOT/token"
 
-"$SERVER_BINARY" --host 127.0.0.1 --port "$PORT" --preload --token-file "$TOKEN_PATH" \
+# Match an app launched from Finder so a developer's Homebrew setup cannot
+# hide a missing dependency in the downloadable helper.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    "$SERVER_BINARY" --host 127.0.0.1 --port "$PORT" --preload --token-file "$TOKEN_PATH" \
     >"$SERVER_LOG_PATH" 2>&1 &
 SERVER_PID="$!"
 
@@ -132,7 +137,10 @@ with open(sys.argv[1], encoding="utf-8") as handle:
     response = json.load(handle)
 
 text = response.get("text", "").strip().lower()
-if not text or "bug" not in text or "narrator" not in text:
+segments = response.get("segments", [])
+if "transcription" not in text or "green light" not in text or not any(
+    segment["start"] < segment["end"] for segment in segments
+):
     print(json.dumps(response, indent=2), file=sys.stderr)
     raise SystemExit("packaged server returned an empty or incorrect smoke transcript")
 
