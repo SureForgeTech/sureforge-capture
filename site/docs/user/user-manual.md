@@ -9,7 +9,7 @@ This is the canonical structured user manual for SureForge Capture.
 
 Detailed companion guide:
 
-- [docs/UserGuide.md](https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/UserGuide.md)
+- [docs/UserGuide.md](https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/UserGuide.md)
 
 ## What SureForge Capture Is
 
@@ -47,11 +47,11 @@ System Settings lists the app as BugNarrator (in Privacy & Security and Login It
 4. Enter the required API key or base URL, or leave the key blank for `Local (Parakeet)`.
 5. Optionally validate the key or connection.
 
-SureForge Capture does not ship with built-in AI access or credits. `OpenAI` remains the hosted default provider and requires your own API key. `OpenAI-Compatible` and `Local-Compatible` endpoints can also be configured when they expose the APIs SureForge Capture needs. `Local (Parakeet)` transcribes on this Mac through `http://127.0.0.1:8422`, does not use an API key, and does not upload audio. SureForge Capture and that local server share a private access token, so no process that cannot read the user's own token file can drive the model or receive the recording. When an older managed local server needs the authenticated protocol, SureForge Capture updates it before launch, preserving downloaded models and the shared token. Settings also offers Update local server. A compatible download and verification must succeed before replacement; only verified, same-user managed helper processes are stopped. If the previous helper does not stop, the update leaves the installed server unchanged. Open Activity Monitor, find `bugnarrator-transcription`, stop it (Force Quit if needed), then retry **Update local server** in Settings. If another program occupies the server port, stop that program yourself. If you run this repository's `server.py` by hand, update the source and restart it.
+SureForge Capture does not ship with built-in AI access or credits. `OpenAI` remains the hosted default provider and requires your own API key. `OpenAI-Compatible` and `Local-Compatible` endpoints can also be configured when they expose the APIs SureForge Capture needs. `Local (Parakeet)` transcribes on this Mac through `http://127.0.0.1:8422`, does not use an API key, and does not upload audio. SureForge Capture and that local server share a private access token, so no process that cannot read the user's own token file can drive the model or receive the recording. When an older managed local server needs the authenticated protocol, SureForge Capture updates it before launch, preserving downloaded models and the shared token. Settings also offers Update local helper. A compatible download and verification must succeed before replacement; only verified, same-user managed helper processes are stopped. If the previous helper does not stop, the update leaves the installed server unchanged. Open Activity Monitor, find `bugnarrator-transcription`, stop it (Force Quit if needed), then retry **Update local helper** in Settings. If another program occupies the server port, stop that program yourself. If you run this repository's `server.py` by hand, update the source and restart it.
 
 `Local (Parakeet)` is transcription-only. Review summary and issue extraction still require an OpenAI-compatible chat provider.
 
-To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choose `Local (Parakeet)`, and click **Install local transcription**. First-time setup downloads the helper and about 2.51 GB of model files. The app shows **Ready for transcription** once the model is loaded. If an older helper is running, stop it and choose **Update local helper** to install the latest compatible signed helper, keeping your model files. The local server requires an Apple silicon Mac; on other Macs, choose another provider.
+To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choose `Local (Parakeet)`, and click **Install local transcription**. First-time setup downloads the helper and about 2.51 GB of model files. The app shows **Ready for transcription** once the model is loaded. If an older helper is running, stop it and choose **Update local helper** to install the latest compatible signed helper, keeping your model files. Settings can also show **Update local server** for a helper that needs an upgrade. The local server requires an Apple silicon Mac; on other Macs, choose another provider.
 
 ## Recording Workflow
 
@@ -108,6 +108,6 @@ For support, hold `Option` while the menu bar window is open to reveal `Export D
 
 ## Related Docs
 
-- [Detailed User Guide](https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/UserGuide.md)
-- [Tester Narration Guide](https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/UserGuide.md#tester-narration-guide)
-- [Onboarding Guide](https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/onboarding/getting-started.md)
+- [Detailed User Guide](https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/UserGuide.md)
+- [Tester Narration Guide](https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/UserGuide.md#tester-narration-guide)
+- [Onboarding Guide](https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/onboarding/getting-started.md)

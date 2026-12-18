@@ -18,7 +18,7 @@ import re
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-BLOB = "https://github.com/ABD-Enterprises/bug-narrator/blob/main"
+BLOB = "https://github.com/SureForgeTech/sureforge-capture/blob/main"
 
 # canonical source -> generated site mirror
 MIRRORS = {
