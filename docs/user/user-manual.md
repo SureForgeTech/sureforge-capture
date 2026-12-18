@@ -46,7 +46,7 @@ SureForge Capture does not ship with built-in AI access or credits. `OpenAI` rem
 
 `Local (Parakeet)` is transcription-only. Review summary and issue extraction still require an OpenAI-compatible chat provider.
 
-To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choose `Local (Parakeet)`, and click **Install local transcription**. First-time setup downloads the helper and about 2.51 GB of model files. The app shows **Ready for transcription** once the model is loaded. If an older helper is running, stop it and choose **Update local helper** to install the latest compatible signed helper, keeping your model files. The local server requires an Apple silicon Mac; on other Macs, choose another provider.
+To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choose `Local (Parakeet)`, and click **Install local transcription**. First-time setup downloads the helper and about 2.51 GB of model files. The app shows **Ready for transcription** once the model is loaded. If an older helper is running, stop it and choose **Update local helper** to install the latest compatible signed helper, keeping your model files. Settings can also show **Update local server** for a helper that needs an upgrade. The local server requires an Apple silicon Mac; on other Macs, choose another provider.
 
 ## Recording Workflow
 

@@ -83,7 +83,8 @@ downloads the helper and about 2.51 GB of Parakeet model files. The app reports
 progress, verifies the files, and shows **Ready for transcription** once the model
 is loaded. If a download stops, retry setup to reuse what was already downloaded.
 If an older helper is running, stop it and choose **Update local helper** to install
-the latest compatible signed helper; your downloaded model files are kept.
+the latest compatible signed helper; your downloaded model files are kept. Settings can also
+show **Update local server** for a helper that needs an upgrade.
 
 To install by hand, the server ships as a signed, notarized download: no source
 checkout, no Python, no build step:
