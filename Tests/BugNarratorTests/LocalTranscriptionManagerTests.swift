@@ -1,10 +1,18 @@
 import AppKit
 import CryptoKit
 import Darwin
+import Security
 import XCTest
 @testable import BugNarrator
 
 final class LocalTranscriptionManagerTests: XCTestCase {
+    func testManagedHelperRequirementCanAuthenticateRunningCode() {
+        var requirement: SecRequirement?
+        let expression = LocalTranscriptionManager.publisherRequirement + " and identifier \"bugnarrator-transcription\""
+        XCTAssertEqual(SecRequirementCreateWithString(expression as CFString, [], &requirement), errSecSuccess)
+        XCTAssertNotNil(requirement)
+    }
+
     func testUpgradeRetiresOldManagedHelperAndPreservesModelsAndToken() throws {
         let fixture = try InstallerFixture()
         defer { fixture.remove() }
@@ -89,7 +97,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             XCTAssertTrue(message.contains("Activity Monitor"))
             XCTAssertTrue(message.contains("bugnarrator-transcription"))
             XCTAssertTrue(message.contains("Force Quit"))
-            XCTAssertTrue(message.contains("retry Update local server in Settings"))
+            XCTAssertTrue(message.contains("retry local setup"))
         }
         XCTAssertTrue(old.isRunning, "Automatic retirement must not escalate to SIGKILL")
         XCTAssertEqual(try Data(contentsOf: binary), originalBinary)
@@ -113,8 +121,79 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertTrue(other.isRunning)
         defer { other.terminate(); other.waitUntilExit() }
-        try LocalTranscriptionManager.retireVerifiedProcesses(binary)
+        try LocalTranscriptionManager.retireVerifiedProcesses(binary, orphanedOnly: true) { _ in
+            XCTFail("Startup must leave helpers still owned by another process alone")
+            return true
+        }
+        XCTAssertThrowsError(try fixture.install { path in
+            try LocalTranscriptionManager.retireVerifiedProcesses(path, authenticate: { _ in false })
+        }) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Could not verify the previous local helper"))
+        }
         XCTAssertTrue(other.isRunning)
+        XCTAssertTrue(LocalTranscriptionManager.requiresUpgrade(fixture.destination))
+    }
+
+    func testStartupRetiresVerifiedOrphanAtManagedPath() throws {
+        let fixture = try InstallerFixture()
+        defer { fixture.remove() }
+        try FileManager.default.createDirectory(at: fixture.destination, withIntermediateDirectories: true)
+        let binary = fixture.destination.appendingPathComponent("bugnarrator-transcription")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: binary)
+        try signExecutableFixture(binary)
+
+        let launcher = Process()
+        let pidFile = fixture.destination.appendingPathComponent("orphan-pid")
+        let startupInput = fixture.destination.appendingPathComponent("startup-input")
+        try Data("ready\n".utf8).write(to: startupInput)
+        launcher.executableURL = LocalServerLaunchCommand.shell
+        // Exit the launching controller while the real lifecycle shell waits
+        // for its managed process, just like an abruptly terminated Capture.
+        launcher.arguments = [
+            "-c", #"input="$1"; output="$2"; shift 2; /bin/sh "$@" <"$input" >"$output" 2>/dev/null &"#,
+            "fixture", startupInput.path, pidFile.path,
+        ] + LocalServerLaunchCommand.arguments(executable: binary.path, arguments: ["60"])
+        try launcher.run()
+        launcher.waitUntilExit()
+        XCTAssertEqual(launcher.terminationStatus, 0)
+        func reportedPID() -> pid_t? {
+            guard let text = try? String(contentsOf: pidFile, encoding: .utf8) else { return nil }
+            return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while reportedPID() == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        let child = try XCTUnwrap(reportedPID())
+        defer {
+            // Retire a surviving fixture even if the orphan filter fails.
+            try? LocalTranscriptionManager.retireVerifiedProcesses(binary, authenticate: { $0 == child })
+        }
+        var info = proc_bsdinfo()
+        var parent = proc_bsdinfo()
+        var runningAtManagedPath = false
+        repeat {
+            _ = proc_pidinfo(child, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout.size(ofValue: info)))
+            if info.pbi_ppid > 1,
+               proc_pidinfo(pid_t(info.pbi_ppid), PROC_PIDTBSDINFO, 0, &parent, Int32(MemoryLayout.size(ofValue: parent))) > 0,
+               parent.pbi_ppid == 1 {
+                var path = [CChar](repeating: 0, count: 4096)
+                if proc_pidpath(child, &path, UInt32(path.count)) > 0 {
+                    let pathBytes = path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                    runningAtManagedPath = String(decoding: pathBytes, as: UTF8.self).hasSuffix("/bugnarrator-transcription")
+                    if runningAtManagedPath { break }
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        } while Date() < deadline
+        XCTAssertTrue(runningAtManagedPath)
+        XCTAssertEqual(parent.pbi_ppid, 1)
+        XCTAssertNotEqual(info.pbi_ppid, 1)
+
+        var checked = false
+        try LocalTranscriptionManager.retireVerifiedProcesses(binary, orphanedOnly: true) { pid in
+            checked = pid == child
+            return checked
+        }
+        XCTAssertTrue(checked, "The orphan must pass running-process verification before retirement")
     }
 
     private func signExecutableFixture(_ url: URL) throws {
