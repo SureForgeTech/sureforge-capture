@@ -144,7 +144,7 @@ flowchart TD
     capture["DesktopScreenshotImageCaptureService writes the PNG"]
 
     start --> select --> overlays --> drag --> release
-    release -->|"Esc, Alt+F4 or token cancelled"| cancelled
+    drag -->|"Esc, Alt+F4 or token cancelled at any point"| cancelled
     release -->|"button up"| clamp
     clamp -->|"no"| cancelled
     clamp -->|"yes"| publish --> capture
