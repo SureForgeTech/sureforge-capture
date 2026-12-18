@@ -46,7 +46,7 @@ final class ManualIssueExtractionStatusPresenter {
     func presentPreflightFailure(_ error: AppError, sessionID: UUID) {
         logger.warning(
             "issue_extraction_preflight_failed",
-            error.userMessage,
+            "Issue extraction could not start. See the in-app error for details.",
             metadata: ["session_id": sessionID.uuidString]
         )
         presentError(error)
