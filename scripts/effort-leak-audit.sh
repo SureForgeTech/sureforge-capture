@@ -47,7 +47,7 @@ gh pr list \
   --repo "$REPO" \
   --state open \
   --limit 200 \
-  --json number,title,labels,url,closingIssuesReferences,author,body \
+  --json number,title,labels,url,closingIssuesReferences,author,body,isDraft \
   >"$prs_json"
 
 jq -r -e -n \
@@ -103,12 +103,23 @@ jq -r -e -n \
       [
         $prs_list[]
         | select(
+            ((.isDraft // false) | not) and
             ((.closingIssuesReferences // []) | length) == 0 and
             (((.body // "") | test("(?i)\\b(refs|part of)\\s+#[0-9]+")) | not) and
             (has_label("chore:trivial") | not) and
             (((.author.is_bot // false) or ((.author.login // "") | (endswith("[bot]") or . == "dependabot" or . == "app/dependabot"))) | not)
           )
         | "PR #\(.number) has no linked closing issue and is not labeled chore:trivial."
+      ] +
+      [
+        $prs_list[]
+        | select(
+            (.isDraft // false) and
+            ((.closingIssuesReferences // []) | length) == 0 and
+            (((.body // "") | test("(?i)\\b(refs|part of)\\s+#[0-9]+")) | not) and
+            (has_label("chore:trivial") | not)
+          )
+        | "NOTE: draft PR #\(.number) has no linked closing issue; not enforced while it is a draft."
       ]
     ) as $findings |
     if ($findings | length) == 0 then
@@ -136,7 +147,7 @@ if [[ -z "$scope_pr" && "${GITHUB_REF:-}" =~ ^refs/pull/([0-9]+)/ ]]; then
   scope_pr="${BASH_REMATCH[1]}"
 fi
 
-findings="$(grep -v '^PASS:' "$audit_output" || true)"
+findings="$(grep -v -e '^PASS:' -e '^NOTE:' "$audit_output" || true)"
 [[ -z "$findings" ]] && exit 0
 
 if [[ -n "$scope_pr" ]]; then
