@@ -56,7 +56,7 @@ To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choos
 4. Use `Capture Screenshot` when something important or broken appears.
 5. Click `Stop Recording`.
 
-The recording controls window stays open until you close it. When a session starts from the start shortcut, the compact recording controls open without taking keyboard focus from the app you are testing.
+The recording controls window stays open until you close it. Once microphone access is granted, a session started from the start shortcut opens the compact recording controls without taking keyboard focus from the app you are testing. The first microphone prompt, a blocked microphone state, and a start that needs attention bring SureForge Capture forward.
 
 If the AI provider configuration is missing, invalid, or revoked when the recording finishes, SureForge Capture preserves the finished session in the library so you can restore the configuration and retry transcription later.
 

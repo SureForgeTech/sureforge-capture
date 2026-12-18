@@ -140,7 +140,7 @@ flowchart TD
     release{"Button released"}
     cancelled["Cancelled: no image, recording continues"]
     clamp{"Clamped to the monitors, at least 6 physical pixels each way"}
-    publish["Publish the Selected result, then close the overlays"]
+    publish["Fix the Selected result, close the overlays, then return it"]
     capture["DesktopScreenshotImageCaptureService writes the PNG"]
 
     start --> select --> overlays --> drag --> release
