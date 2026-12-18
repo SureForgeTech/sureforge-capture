@@ -82,10 +82,10 @@ The easiest route is inside the app: open `Settings` > `AI Engines`, choose
 downloads the helper and about 2.51 GB of Parakeet model files. The app reports
 progress, verifies the files, and shows **Ready for transcription** once the model
 is loaded. If a download stops, retry setup to reuse what was already downloaded.
-If an older helper is running, stop it and choose **Update local helper** once an
-updated signed helper is available.
+If an older helper is running, stop it and choose **Update local helper** to install
+the latest compatible signed helper; your downloaded model files are kept.
 
-To install by hand, the server ships as a signed, notarized download — no source
+To install by hand, the server ships as a signed, notarized download: no source
 checkout, no Python, no build step:
 
 1. Download `bugnarrator-transcription-macos-arm64.dmg` from the
