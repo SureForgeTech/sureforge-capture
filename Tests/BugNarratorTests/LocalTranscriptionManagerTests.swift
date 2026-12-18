@@ -153,8 +153,10 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             _ = proc_pidinfo(child, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout.size(ofValue: info)))
             if info.pbi_ppid == 1 {
                 var path = [CChar](repeating: 0, count: 4096)
-                if proc_pidpath(child, &path, UInt32(path.count)) > 0,
-                   String(cString: path).hasSuffix("/bugnarrator-transcription") { break }
+                if proc_pidpath(child, &path, UInt32(path.count)) > 0 {
+                    let pathBytes = path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+                    if String(decoding: pathBytes, as: UTF8.self).hasSuffix("/bugnarrator-transcription") { break }
+                }
             }
             Thread.sleep(forTimeInterval: 0.01)
         } while Date() < deadline
