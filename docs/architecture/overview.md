@@ -135,7 +135,7 @@ sequenceDiagram
     App->>Tx: transcribe, in bounded chunks when long
     Tx-->>App: transcript
     App->>Store: persist the completed session
-    App->>Rev: transcript, screenshots, extracted issues, summary
+    App->>Rev: transcript and screenshots, plus extracted issues and summary when extraction is on
 ```
 
 ### Windows Screenshot Selection
