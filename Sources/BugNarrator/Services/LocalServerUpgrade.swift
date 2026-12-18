@@ -4,6 +4,7 @@ import Security
 
 extension LocalTranscriptionManager {
     nonisolated static let protocolReceipt = "server-protocol-version"
+    nonisolated static let currentHelperReceipt = "2\n"
 
     nonisolated static func requiresUpgrade(_ directory: URL) -> Bool {
         let binary = directory.appendingPathComponent("bugnarrator-transcription")
@@ -11,7 +12,7 @@ extension LocalTranscriptionManager {
         defer { try? handle.close() }
         let magic = try? handle.read(upToCount: 4)
         guard magic == Data([0xcf, 0xfa, 0xed, 0xfe]) || magic == Data([0xca, 0xfe, 0xba, 0xbe]) else { return false }
-        return (try? String(contentsOf: directory.appendingPathComponent(protocolReceipt), encoding: .utf8)) != "1\n"
+        return (try? String(contentsOf: directory.appendingPathComponent(protocolReceipt), encoding: .utf8)) != currentHelperReceipt
     }
 
     // Only retire this user's signed managed executable. Never kill a process

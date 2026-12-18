@@ -113,14 +113,13 @@ final class LocalTranscriptionManager: ObservableObject {
 
     static func selectPackage(from releases: [Release]) -> Package? {
         for release in releases where !release.draft && !release.prerelease {
-            // v1.1.1 is the first published authenticated-proof server. Never
-            // mark an older signed package as upgraded merely because it installs.
+            // v1.2.1 is the first Apple Silicon helper that decodes without
+            // ffmpeg. An older signed package must not get the new receipt.
             guard let tag = release.tag_name, tag.hasPrefix("v") else { continue }
             let parts = tag.dropFirst().split(separator: ".", omittingEmptySubsequences: false)
             let version = parts.compactMap { Int($0) }
             guard parts.count == 3, version.count == 3, version.allSatisfy({ $0 >= 0 }),
-                  version[0] > 1 || (version[0] == 1 && version[1] > 1) ||
-                    (version[0] == 1 && version[1] == 1 && version[2] >= 1) else { continue }
+                  !version.lexicographicallyPrecedes([1, 2, 1]) else { continue }
             if let image = release.assets.first(where: { $0.name == assetName }),
                let checksum = release.assets.first(where: { $0.name == assetName + ".sha256" }),
                image.size > 0, image.size < 1_000_000_000,
@@ -434,7 +433,7 @@ final class LocalTranscriptionManager: ObservableObject {
         try retire(target)
         try Task.checkCancellation()
         guard Darwin.rename(staging.path, target.path) == 0 else { throw Failure("Could not replace the local server. Try updating again.") }
-        try Data("1\n".utf8).write(to: directory.appendingPathComponent(protocolReceipt), options: .atomic)
+        try Data(currentHelperReceipt.utf8).write(to: directory.appendingPathComponent(protocolReceipt), options: .atomic)
     }
 
     typealias Command = @Sendable (String, [String]) throws -> Void

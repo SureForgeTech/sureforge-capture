@@ -34,6 +34,8 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.2)
         XCTAssertTrue(old.isRunning, "Legacy stand-in must be alive before the upgrade")
         defer { if old.isRunning { old.terminate(); old.waitUntilExit() } }
+        let receipt = fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt)
+        try Data("1\n".utf8).write(to: receipt)
         XCTAssertTrue(LocalTranscriptionManager.requiresUpgrade(fixture.destination))
         try fixture.install { path in
             try LocalTranscriptionManager.retireVerifiedProcesses(path, authenticate: { $0 == old.processIdentifier })
@@ -45,7 +47,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: binary, encoding: .utf8), "verified server")
         XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), "model fixture")
         XCTAssertEqual(try String(contentsOf: token, encoding: .utf8), "fixture-token")
-        XCTAssertEqual(try String(contentsOf: fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt), encoding: .utf8), "1\n")
+        XCTAssertEqual(try String(contentsOf: fixture.destination.appendingPathComponent(LocalTranscriptionManager.protocolReceipt), encoding: .utf8), "2\n")
     }
 
     func testUpgradeThatCannotRetireHelperPreservesInstallationAndExplainsRecovery() throws {
@@ -216,9 +218,9 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         MockURLProtocol.requestHandler = { request in
             let data: Data
             if request.url!.host == "api.github.com" {
-                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.1.2", "draft": false, "prerelease": false, "assets": [
-                    ["name": LocalTranscriptionManager.assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.1.2/image"],
-                    ["name": LocalTranscriptionManager.assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.1.2/checksum"]
+                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
+                    ["name": LocalTranscriptionManager.assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.2.1/image"],
+                    ["name": LocalTranscriptionManager.assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1.2.1/checksum"]
                 ]]])
             } else { data = Data("image".utf8) }
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
@@ -440,7 +442,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             return (try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)), data)
         }
 
-        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.2") }
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.2.1") }
         let installed = expectation(description: "Selected release reaches the installer")
         let gate = ShutdownTestGate()
         let launched = expectation(description: "Only the updated helper launches")
@@ -461,12 +463,12 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         try XCTSkipUnless(manager.supported, "Server packages require Apple Silicon")
 
         await manager.discover()
-        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.2/") == true)
-        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.1.3") }
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.2.1/") == true)
+        MockURLProtocol.requestHandler = { try reply(for: $0, tag: "v1.2.2") }
 
         await manager.updateLocalHelper()
 
-        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.1.3/") == true)
+        XCTAssertTrue(manager.package?.image.browser_download_url.path.contains("/v1.2.2/") == true)
         await fulfillment(of: [installed], timeout: 3)
         manager.start()
         await waitUntil { manager.running }
@@ -489,7 +491,7 @@ final class LocalTranscriptionManagerTests: XCTestCase {
             if request.url!.path.contains("releases/download") {
                 data = request.url!.path.hasSuffix("checksum") ? manifest : Data("image".utf8)
             } else {
-                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": [
+                data = try JSONSerialization.data(withJSONObject: [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
                     ["name": assetName, "size": 5, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/image"],
                     ["name": assetName + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/checksum"]
                 ]]])
@@ -582,11 +584,11 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         let checksum = LocalTranscriptionManager.Asset(name: LocalTranscriptionManager.assetName + ".sha256", size: 100,
             browser_download_url: URL(string: "https://github.com/ABD-Enterprises/bug-narrator/releases/download/v1/server.dmg.sha256")!)
         let releases = [
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: true, prerelease: false, assets: [image, checksum], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image], tag_name: "v1.1.1"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.1.0"),
-            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.1.1")
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: true, prerelease: false, assets: [image, checksum], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image], tag_name: "v1.2.1"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.2.0"),
+            LocalTranscriptionManager.Release(draft: false, prerelease: false, assets: [image, checksum], tag_name: "v1.2.1")
         ]
         XCTAssertEqual(LocalTranscriptionManager.selectPackage(from: releases)?.image, image)
         XCTAssertNil(LocalTranscriptionManager.selectPackage(from: Array(releases.prefix(4))))
@@ -703,8 +705,8 @@ final class LocalTranscriptionManagerTests: XCTestCase {
         MockURLProtocol.requestHandler = { @Sendable request in
             let page = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "page" }!.value!
             let releases: [[String: Any]] = page == "1"
-                ? Array(repeating: ["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": []], count: 30)
-                : [["tag_name": "v1.1.1", "draft": false, "prerelease": false, "assets": [
+                ? Array(repeating: ["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": []], count: 30)
+                : [["tag_name": "v1.2.1", "draft": false, "prerelease": false, "assets": [
                     ["name": image, "size": 100, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/server/a"],
                     ["name": image + ".sha256", "size": 64, "browser_download_url": "https://github.com/ABD-Enterprises/bug-narrator/releases/download/server/b"]
                 ]]]
