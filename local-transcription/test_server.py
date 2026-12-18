@@ -1232,6 +1232,75 @@ server.main()
                             "run local-transcription/relock.sh",
                         )
 
+    # Packages requirements.txt carries that requirements-server.in deliberately
+    # does not. The server lock is compiled universally, so a package with no
+    # Linux wheel cannot be in it; a future package of that kind belongs here,
+    # with the reason, rather than in the server input.
+    SERVER_INPUT_EXCLUSIONS = frozenset({"parakeet-mlx"})
+
+    # The packaged macOS bundle installs only from requirements-standalone.lock,
+    # and the server's model stack is Apple-only: a regeneration that resolved
+    # for another platform would drop these, which is why relock.sh compiles that
+    # lock for macOS arm64 explicitly. build_standalone.sh refuses any other
+    # architecture, so the lock and the bundle have to agree on them.
+    STANDALONE_APPLE_ONLY = frozenset(
+        {"parakeet-mlx", "mlx", "mlx-metal", "macholib", "pyinstaller"}
+    )
+
+    def test_server_input_carries_the_same_pins_as_requirements_txt(self):
+        # requirements-server.in mirrors requirements.txt minus the packages the
+        # universal server lock cannot carry, and the developer setup installs
+        # the server's own dependencies only from the lock that input produces.
+        # A bump to requirements.txt that does not reach the server input would
+        # leave the hash-locked server file on the old versions while the
+        # repository pins the new ones, and nothing else compares the two: the
+        # lock gates compare each lock with its own input, and the Windows gate
+        # compares the shared web stack with the Windows lock, not with the
+        # server input.
+        here = Path(__file__).parent
+        requirements = self._exact_pins(here / "requirements.txt")
+        server = self._exact_pins(here / "requirements-server.in")
+        self.assertTrue(requirements, "requirements.txt carries no exact pins")
+        self.assertTrue(server, "requirements-server.in carries no exact pins")
+        expected = {
+            package: version
+            for package, version in requirements.items()
+            if package not in self.SERVER_INPUT_EXCLUSIONS
+        }
+        missing = {
+            package: version
+            for package, version in expected.items()
+            if server.get(package) != version
+        }
+        self.assertFalse(
+            missing,
+            "requirements-server.in does not carry these pins requirements.txt carries: "
+            f"{missing}; update it and run local-transcription/relock.sh, or, if the "
+            "package cannot be in a lock that also covers Linux, add it to "
+            "SERVER_INPUT_EXCLUSIONS with that reason",
+        )
+        extra = {
+            package: version for package, version in server.items() if package not in expected
+        }
+        self.assertFalse(
+            extra,
+            "requirements-server.in carries pins the server input is not supposed to "
+            f"carry: {extra}; it mirrors requirements.txt minus "
+            f"{sorted(self.SERVER_INPUT_EXCLUSIONS)}",
+        )
+
+    def test_standalone_lock_keeps_the_packaging_packages(self):
+        here = Path(__file__).parent
+        locked = set(self._exact_pins(here / "requirements-standalone.lock"))
+        self.assertTrue(locked, "requirements-standalone.lock carries no exact pins")
+        missing = sorted(self.STANDALONE_APPLE_ONLY - locked)
+        self.assertFalse(
+            missing,
+            "requirements-standalone.lock is missing the packages the macOS bundle "
+            f"needs: {missing}; relock.sh compiles it for macOS arm64, and a lock "
+            "resolved for another platform cannot carry them",
+        )
+
     def _exact_pins(self, path):
         pins = {}
         for raw in path.read_text().splitlines():
@@ -2201,6 +2270,24 @@ class ServerTokenFileAndChildProcessTests(unittest.TestCase):
             child_environment = server._child_environment()
 
         self.assertNotIn(server.TOKEN_ENVIRONMENT_VARIABLE, child_environment)
+
+
+class MemoryCeilingBackendTests(unittest.TestCase):
+    def test_a_ceiling_on_a_backend_that_ignores_it_warns(self):
+        with patch.object(server, "_backend", "onnx"), self.assertLogs(server.logger, level="WARNING") as captured:
+            self.assertTrue(server._warn_if_memory_ceiling_is_inert(2048))
+
+        self.assertIn(
+            f"--max-memory-mb has no effect on the onnx backend: its transcription window is fixed at "
+            f"{server._chunk_duration_seconds} seconds",
+            " ".join(captured.output),
+        )
+
+    def test_no_ceiling_and_the_mlx_backend_are_silent(self):
+        with patch.object(server, "_backend", "onnx"):
+            self.assertFalse(server._warn_if_memory_ceiling_is_inert(0))
+        with patch.object(server, "_backend", "mlx"):
+            self.assertFalse(server._warn_if_memory_ceiling_is_inert(2048))
 
 
 if __name__ == "__main__":

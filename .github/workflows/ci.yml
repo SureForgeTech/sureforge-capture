@@ -36,7 +36,7 @@ jobs:
       windows_changed: ${{ steps.changes.outputs.windows_changed }}
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -100,13 +100,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
 
       - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -126,16 +126,14 @@ jobs:
       # tool is absent, so this step is what makes the Python lint enforced.
       - name: Install ruff
         run: |
-          python3 -m pip install --user 'ruff==0.16.6' 'PyYAML==6.0.3'
+          python3 -m pip install --user 'ruff==0.16.6'
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The local-transcription unit suite needs the server's runtime deps
-      # importable. parakeet-mlx is Apple-only and imported lazily, so it is
-      # filtered out; every other pin comes from requirements.txt unchanged.
+      # Use the universal server lock, which leaves out the Apple-only
+      # parakeet-mlx package, to verify the same wheel hashes as developer setup.
       - name: Install local-transcription test dependencies
         run: |
-          grep -v '^parakeet-mlx' local-transcription/requirements.txt \
-            | python3 -m pip install --user -r /dev/stdin
+          python3 -m pip install --user --require-hashes --only-binary=:all: -r local-transcription/requirements-server.lock
 
       # Hermetic on purpose (#962). This job blocks merges, so it must not
       # depend on live board state: a board hiccup or one mislabeled issue
@@ -159,13 +157,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
 
       - name: Setup Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -188,7 +186,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -243,9 +241,17 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Show toolchain
+        id: macos-toolchain
         run: |
           xcodebuild -version
           swift --version
+          printf 'xcode=%s\n' "$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache macOS build products
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/capture-derived-data/Build
+          key: capture-xcode-${{ runner.os }}-${{ runner.arch }}-${{ steps.macos-toolchain.outputs.xcode }}-${{ github.sha }}
 
       - name: Build (Debug, macOS)
         run: |
@@ -258,6 +264,7 @@ jobs:
             -project BugNarrator.xcodeproj \
             -scheme BugNarrator \
             -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/capture-derived-data" \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing 2>&1 | tee build.log
@@ -284,10 +291,21 @@ jobs:
             -project BugNarrator.xcodeproj \
             -scheme BugNarrator \
             -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/capture-derived-data" \
             -destination 'platform=macOS' \
             -only-testing:BugNarratorTests \
+            -enableCodeCoverage YES \
+            -resultBundlePath "${RUNNER_TEMP}/capture-unit-tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             test
+
+      - name: Upload macOS unit test coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capture-macos-coverage
+          path: ${{ runner.temp }}/capture-unit-tests.xcresult
+          if-no-files-found: ignore
 
       # Blocking since #949. It was added non-blocking in #922 because XCUITest
       # on a hosted runner "can be flaky for reasons unrelated to the diff" —
@@ -303,6 +321,7 @@ jobs:
             -project BugNarrator.xcodeproj \
             -scheme BugNarrator \
             -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/capture-derived-data" \
             -destination 'platform=macOS' \
             -only-testing:BugNarratorUITests \
             CODE_SIGNING_ALLOWED=NO \
@@ -315,7 +334,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -377,14 +396,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: capture-nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('windows/**/*.csproj', 'windows/**/Directory.*.props', 'windows/**/Directory.*.targets', 'windows/**/NuGet.Config') }}
 
       # build-windows.ps1 runs `dotnet build --no-restore`, so packages must be
       # restored first or the build fails on a clean runner.
@@ -398,4 +423,12 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: ./windows/scripts/test-windows.ps1 -Configuration Debug
+        run: ./windows/scripts/test-windows.ps1 -Configuration Debug -CoverageDirectory (Join-Path $env:RUNNER_TEMP 'capture-coverage')
+
+      - name: Upload Windows test coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capture-windows-coverage
+          path: ${{ runner.temp }}/capture-coverage/**/coverage.cobertura.xml
+          if-no-files-found: ignore

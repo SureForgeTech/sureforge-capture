@@ -6,14 +6,12 @@ using System.Runtime.InteropServices;
 namespace BugNarrator.Windows.Capture;
 
 /// <summary>
-/// The monitor list the one-window-per-monitor overlay lays itself on (#1192).
+/// The monitor list the one-window-per-monitor overlay lays itself on (#1192, #1133).
 ///
 /// Under PerMonitorV2 the physical bounds from EnumDisplayMonitors are authoritative and every
-/// monitor reports its own DPI (GetDpiForMonitor). The logical bounds — the DIP space each overlay
-/// window measures drags in — are the physical bounds divided by that monitor's own scale, so a
-/// window's local DIPs map 1:1 onto the shared logical space the geometry contract clips in, and
-/// the physical bounds are what <see cref="ScreenshotCaptureGeometry.ToPhysicalPerMonitor"/> places
-/// the native-pixel pieces at.
+/// monitor reports its own DPI (GetDpiForMonitor). The logical bounds are where the overlay window
+/// is placed, in WPF's own 96-DPI space — the physical bounds divided by that monitor's scale — and
+/// the drag itself is measured in physical pixels, never through those bounds.
 /// </summary>
 public static class ScreenMonitorGeometry
 {
@@ -34,7 +32,7 @@ public static class ScreenMonitorGeometry
                     info.rcMonitor.right - info.rcMonitor.left,
                     info.rcMonitor.bottom - info.rcMonitor.top);
                 var scale = ScaleFor(monitorHandle);
-                monitors.Add(new MonitorGeometry(LogicalBoundsFor(physical, scale), physical, scale));
+                monitors.Add(new MonitorGeometry(PlacementFor(physical, scale), physical, scale));
             }
 
             return true;
@@ -62,14 +60,16 @@ public static class ScreenMonitorGeometry
     }
 
     /// <summary>
-    /// The window's DIP space for a monitor, in the shared logical frame the overlay measures
-    /// drags in. The ORIGIN stays in the shared frame — the physical origin — so the monitors
-    /// tile the shared space exactly; only the SIZE is converted to the monitor's own DIPs
-    /// (physical ÷ its scale). Dividing the origin by the monitor's own scale would pull a
-    /// scaled monitor's logical rectangle over its neighbour's and a drag would clip to both.
+    /// Where this monitor's overlay window is placed, in WPF's 96-DPI space: the physical bounds
+    /// divided by that monitor's scale, which is the space WPF itself builds monitor rectangles in
+    /// before it converts the requested point back with the window's own scale (#1133).
+    ///
+    /// With mixed scales two monitors' 96-DPI rectangles overlap, so the point alone is not enough
+    /// to decide which monitor owns the window: the overlay therefore pins the device rectangle
+    /// with SetWindowPos once the handle exists (ScreenshotSelectionOverlayWindow).
     /// </summary>
-    internal static LogicalRect LogicalBoundsFor(PhysicalRect physical, double scale) =>
-        new(physical.X, physical.Y, physical.Width / scale, physical.Height / scale);
+    internal static LogicalRect PlacementFor(PhysicalRect physical, double scale) =>
+        new(physical.X / scale, physical.Y / scale, physical.Width / scale, physical.Height / scale);
 
     private static double ScaleFor(IntPtr monitorHandle)
     {

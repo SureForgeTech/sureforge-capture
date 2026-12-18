@@ -10,8 +10,8 @@ Source-of-truth documents:
 - [Cross-Platform Guidelines](../../docs/CROSS_PLATFORM_GUIDELINES.md)
 
 ## Environment Setup
-- Install the .NET 8 SDK.
-- Install Visual Studio 2022 with `.NET desktop development` if you want the easiest local run/debug flow.
+- Install the .NET 10 SDK.
+- Install Visual Studio 2026 with `.NET desktop development` if you want the easiest local run/debug flow.
 - Clone the repo and check out the active Windows branch.
 - Open the repo root and confirm `windows/` exists.
 ## Build And Test Commands

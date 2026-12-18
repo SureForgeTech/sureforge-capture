@@ -2,7 +2,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [string]$CoverageDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -23,9 +24,22 @@ try {
     }
 
     foreach ($testProject in $testProjects) {
-        dotnet test $testProject -c $Configuration --no-build
+        $testArgs = @("test", $testProject, "-c", $Configuration, "--no-build")
+        if ($CoverageDirectory) {
+            $projectName = [System.IO.Path]::GetFileNameWithoutExtension($testProject)
+            $resultsDirectory = Join-Path $CoverageDirectory "$projectName-$([Guid]::NewGuid().ToString('N'))"
+            $testArgs += @("--collect", "XPlat Code Coverage", "--results-directory", $resultsDirectory)
+        }
+        dotnet @testArgs
         if ($LASTEXITCODE -ne 0) {
             throw "dotnet test failed for $testProject."
+        }
+        if ($CoverageDirectory) {
+            $reports = @(Get-ChildItem -LiteralPath $resultsDirectory -Recurse -File -Filter "coverage.cobertura.xml" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Length -gt 0 })
+            if ($reports.Count -eq 0) {
+                throw "No coverage report was written for $testProject."
+            }
         }
     }
 }

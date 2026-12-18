@@ -47,7 +47,7 @@ Build a Windows desktop version of BugNarrator that allows a tester to:
 
 ## Recommended Tech Stack
 
-- Language/runtime: C# / .NET 8
+- Language/runtime: C# / .NET 10 LTS
 - Desktop UI: WPF
 - MVVM helpers: CommunityToolkit.Mvvm
 - Tray integration: WPF plus a tray icon host
@@ -256,7 +256,7 @@ Deliverables:
 
 Outcomes:
 
-- .NET 8 solution builds
+- .NET 10 solution builds
 - WPF shell launches
 - test project runs
 - logging/config/path plumbing exists

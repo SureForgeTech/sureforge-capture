@@ -14,9 +14,9 @@ macOS development prerequisites:
 
 Windows workspace prerequisites:
 
-- .NET 8 SDK
+- .NET 10 SDK
 - Windows for honest WPF build and runtime validation
-- Visual Studio 2022 with `.NET desktop development` for the easiest local workflow
+- Visual Studio 2026 with `.NET desktop development` for the easiest local workflow
 
 Optional local tools:
 
