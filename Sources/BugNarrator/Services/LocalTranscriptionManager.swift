@@ -584,6 +584,19 @@ private enum LocalServerProcessLifecycleError: LocalizedError {
     var errorDescription: String? { "Could not isolate the local helper process lifecycle" }
 }
 
+enum LocalServerLaunchCommand {
+    static let shell = URL(fileURLWithPath: "/bin/sh")
+
+    static func arguments(executable: String, arguments: [String]) -> [String] {
+        [
+            "-c",
+            "set -m; ( read ready && exec \"$@\" ) >/dev/null & child=$!; set +m; trap '' TERM; printf '%s\\n' \"$child\"; exec 1>/dev/null 2>/dev/null; wait \"$child\"",
+            "bug-narrator-process-lifecycle",
+            executable,
+        ] + arguments
+    }
+}
+
 private final class LocalServerProcessLifecycle: @unchecked Sendable {
     let process = Process()
     private let errors = Pipe()
@@ -609,13 +622,8 @@ private final class LocalServerProcessLifecycle: @unchecked Sendable {
         // disposition): Process.terminate() targets the shell, and a shell that
         // died of TERM reported status 15 for every stop, clean or not, instead
         // of the child's own exit status (#1128).
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [
-            "-c",
-            "set -m; ( read ready && exec \"$@\" ) >/dev/null & child=$!; set +m; trap '' TERM; printf '%s\\n' \"$child\"; exec 1>/dev/null 2>/dev/null; wait \"$child\"",
-            "bug-narrator-process-lifecycle",
-            executable,
-        ] + arguments
+        process.executableURL = LocalServerLaunchCommand.shell
+        process.arguments = LocalServerLaunchCommand.arguments(executable: executable, arguments: arguments)
         process.environment = environment
         process.standardInput = startupInput
         process.standardOutput = processGroupOutput
