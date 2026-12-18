@@ -46,6 +46,8 @@ SureForge Capture does not ship with built-in AI access or credits. `OpenAI` rem
 
 `Local (Parakeet)` is transcription-only. Review summary and issue extraction still require an OpenAI-compatible chat provider.
 
+To set up `Local (Parakeet)` from the app, open `Settings` > `AI Engines`, choose `Local (Parakeet)`, and click **Install local transcription**. First-time setup downloads the helper and about 2.51 GB of model files. The app shows **Ready for transcription** once the model is loaded. If an older helper is running, stop it and choose **Update local helper** once an updated signed helper is available.
+
 ## Recording Workflow
 
 1. Click `Show Recording Controls`.
@@ -54,7 +56,7 @@ SureForge Capture does not ship with built-in AI access or credits. `OpenAI` rem
 4. Use `Capture Screenshot` when something important or broken appears.
 5. Click `Stop Recording`.
 
-The recording controls window stays open until you close it.
+The recording controls window stays open until you close it. Starting a session with the start shortcut opens the compact recording controls without taking keyboard focus from the app you are testing.
 
 If the AI provider configuration is missing, invalid, or revoked when the recording finishes, SureForge Capture preserves the finished session in the library so you can restore the configuration and retry transcription later.
 

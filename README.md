@@ -77,8 +77,16 @@ Important:
 
 #### Installing the local Parakeet server
 
-The server ships as a signed, notarized download — no source checkout, no
-Python, no build step:
+The easiest route is inside the app: open `Settings` > `AI Engines`, choose
+`Local (Parakeet)`, and click **Install local transcription**. First-time setup
+downloads the helper and about 2.51 GB of Parakeet model files. The app reports
+progress, verifies the files, and shows **Ready for transcription** once the model
+is loaded. If a download stops, retry setup to reuse what was already downloaded.
+If an older helper is running, stop it and choose **Update local helper** once an
+updated signed helper is available.
+
+To install by hand, the server ships as a signed, notarized download — no source
+checkout, no Python, no build step:
 
 1. Download `bugnarrator-transcription-macos-arm64.dmg` from the
    [latest release](https://github.com/SureForgeTech/sureforge-capture/releases/latest),
@@ -93,7 +101,7 @@ Python, no build step:
 3. In SureForge Capture, choose `Local (Parakeet)`. It uses `http://localhost:8422`
    automatically and needs no API key.
 
-Leave that Terminal window running while you record. Apple Silicon only; the
+For a manual install, leave that Terminal window running while you record. Apple Silicon only; the
 first `--preload` downloads the speech model. Long recordings are processed in
 bounded local chunks and can take several minutes; SureForge Capture waits for the
 active local inference instead of starting duplicate retries.
