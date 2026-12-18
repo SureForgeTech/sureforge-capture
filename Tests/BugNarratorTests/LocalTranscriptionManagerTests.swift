@@ -1,10 +1,18 @@
 import AppKit
 import CryptoKit
 import Darwin
+import Security
 import XCTest
 @testable import BugNarrator
 
 final class LocalTranscriptionManagerTests: XCTestCase {
+    func testManagedHelperRequirementCanAuthenticateRunningCode() {
+        var requirement: SecRequirement?
+        let expression = LocalTranscriptionManager.publisherRequirement + " and identifier \"bugnarrator-transcription\""
+        XCTAssertEqual(SecRequirementCreateWithString(expression as CFString, [], &requirement), errSecSuccess)
+        XCTAssertNotNil(requirement)
+    }
+
     func testUpgradeRetiresOldManagedHelperAndPreservesModelsAndToken() throws {
         let fixture = try InstallerFixture()
         defer { fixture.remove() }

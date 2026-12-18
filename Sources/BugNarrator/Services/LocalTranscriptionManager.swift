@@ -37,7 +37,7 @@ final class LocalTranscriptionManager: ObservableObject {
     /// that the team reached the bundle, so a published artifact always
     /// carries the pin.
     nonisolated static var publisherRequirement: String {
-        let anchor = "=anchor apple generic"
+        let anchor = "anchor apple generic"
         guard let team = publisherTeam else { return anchor }
         return anchor + " and certificate leaf[subject.OU] = \"\(team)\""
     }
@@ -394,13 +394,13 @@ final class LocalTranscriptionManager: ObservableObject {
     nonisolated static func verifyBinary(_ binary: URL, command: Command = run) throws {
         let values = try binary.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw Failure("Invalid server executable") }
-        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", publisherRequirement + " and identifier \"bugnarrator-transcription\"", binary.path])
+        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", "=" + publisherRequirement + " and identifier \"bugnarrator-transcription\"", binary.path])
     }
 
     nonisolated static func installImage(_ image: URL, checksum: Data, expectedSize: Int64, directory: URL, command: Command = run, retire: @Sendable (URL) throws -> Void = { try retireVerifiedProcesses($0) }) throws {
         try Task.checkCancellation()
         try verifyChecksum(file: image, manifest: checksum, expectedSize: expectedSize)
-        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", publisherRequirement, image.path])
+        try command("/usr/bin/codesign", ["--verify", "--strict", "-R", "=" + publisherRequirement, image.path])
         try Task.checkCancellation()
         let files = FileManager.default
         let mount = files.temporaryDirectory.appendingPathComponent("BugNarrator-Server-\(UUID().uuidString)")
@@ -586,6 +586,9 @@ private enum LocalServerProcessLifecycleError: LocalizedError {
 
 enum LocalServerLaunchCommand {
     static let shell = URL(fileURLWithPath: "/bin/sh")
+    // macOS's /bin/sh executes one of these system shells via /var/select/sh.
+    // Include all choices because orphan recovery may follow a selection change.
+    static let shellImages: Set<String> = [shell.path, "/bin/bash", "/bin/dash", "/bin/zsh"]
 
     static func arguments(executable: String, arguments: [String]) -> [String] {
         [

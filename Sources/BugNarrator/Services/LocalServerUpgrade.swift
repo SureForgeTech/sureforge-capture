@@ -45,7 +45,7 @@ extension LocalTranscriptionManager {
             let parent = pid_t(info.pbi_ppid)
             return info.pbi_pgid == info.pbi_pid
                 && ownedProcess(parent)?.pbi_ppid == 1
-                && executablePath(parent) == LocalServerLaunchCommand.shell.path
+                && executablePath(parent).map(LocalServerLaunchCommand.shellImages.contains) == true
         }
         func processStart(_ pid: pid_t, orphanedOnly: Bool) -> UInt64? {
             guard let info = ownedProcess(pid),
