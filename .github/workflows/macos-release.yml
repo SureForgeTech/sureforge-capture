@@ -94,8 +94,12 @@ jobs:
           : "${MACOS_NOTARY_APP_PASSWORD:?Missing notarization app password}"
           : "${APPLE_TEAM_ID:?Missing Apple Developer team}"
           profile="capture-ci-$GITHUB_RUN_ID"
+          keychain="$HOME/Library/Keychains/signing_temp.keychain-db"
+          test -r "$keychain"
+          security default-keychain -d user -s "$keychain"
           printf '%s\n' "$MACOS_NOTARY_APP_PASSWORD" | xcrun notarytool store-credentials "$profile" \
-            --apple-id "$BUGNARRATOR_NOTARY_APPLE_ID" --team-id "$APPLE_TEAM_ID"
+            --apple-id "$BUGNARRATOR_NOTARY_APPLE_ID" --team-id "$APPLE_TEAM_ID" --keychain "$keychain"
+          xcrun notarytool history --keychain-profile "$profile" --output-format json > /dev/null
           printf '%s=%s\n' BUGNARRATOR_NOTARY_PROFILE "$profile" >> "$GITHUB_ENV"
 
       - name: Build and verify the signed disk images
