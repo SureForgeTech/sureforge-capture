@@ -26,13 +26,15 @@ Core product concepts:
 - `Tests/BugNarratorTests`
   macOS-focused unit and integration-style tests
 - `windows/`
-  Windows MVP workspace and roadmap scaffolding
+  native Windows port (C# on .NET 10: `BugNarrator.Core`, `BugNarrator.Windows.Services`, and the WPF `BugNarrator.Windows` shell)
+- `local-transcription/`
+  the local transcription server (`server.py`, FastAPI on `127.0.0.1:8422`) behind the Parakeet provider, with its build and packaging scripts
 - `docs/`
   canonical architecture, development, testing, security, release, user, and roadmap docs
 - `scripts/`
-  local build, smoke-test, packaging, and cleanup automation
+  local build, smoke-test, packaging, documentation-sync, and cleanup automation
 - `site/`
-  Docusaurus documentation site scaffold
+  Docusaurus documentation site, deployed to GitHub Pages on pushes to `main` that touch `site/**` or `docs/**`; `docs/user/user-manual.md` is mirrored into it by `scripts/sync_site_docs.py`
 
 ## macOS Runtime Architecture
 
@@ -41,7 +43,7 @@ Key runtime areas in the macOS app:
 - `AppState`
   central session, status, and workflow orchestration
 - `Services`
-  microphone permissions, screen capture permissions, recording, transcription, issue extraction, exports, diagnostics, and persistence
+  microphone permissions, screen capture permissions, recording, transcription, the local transcription helper (`LocalTranscriptionManager`, with its upgrade code in `LocalServerUpgrade.swift`), issue extraction, exports, diagnostics, and persistence
 - `Views`
   menu bar UI, recording controls, settings, about/changelog, and review workspace
 - `Utilities`
@@ -67,7 +69,7 @@ The Windows implementation is intentionally native rather than cross-platform UI
 - `windows/src/BugNarrator.Windows.Services`
   Windows-specific recording, capture, storage, diagnostics, and shell services
 - `windows/src/BugNarrator.Windows`
-  WPF shell, tray integration, placeholder windows, and overlay wiring
+  WPF shell, tray integration, and the screenshot overlay: one `ScreenshotSelectionOverlayWindow` per monitor, placed in physical pixels and shown without a modal dialog (`WpfScreenshotSelectionOverlayService`, #1458)
 
 The Windows work follows [docs/CROSS_PLATFORM_GUIDELINES.md](../CROSS_PLATFORM_GUIDELINES.md), [parity-matrix.md](parity-matrix.md), and [windows/docs/WINDOWS_IMPLEMENTATION_ROADMAP.md](../../windows/docs/WINDOWS_IMPLEMENTATION_ROADMAP.md).
 
