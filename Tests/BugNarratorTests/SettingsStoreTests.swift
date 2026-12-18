@@ -1592,6 +1592,37 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertNil(SettingsStore.localProviderHealthReport(data: nil, response: response, expectedProof: proof).modelError)
     }
 
+    func testParakeetModelProgressRequiresProofAndDoesNotChangeReadiness() {
+        let url = URL(string: "http://localhost:8422/health")!
+        let proof = LocalServerTokenStore.proof(nonce: "the-nonce", token: "the-token", authority: LocalServerTokenStore.authority(for: url))
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+            LocalServerTokenStore.proofHeader: proof
+        ])
+        let downloading = Data("""
+        {"status":"loading","model_loaded":false,"model_install_supported":true,"model_install":{
+          "stage":"downloading","received_bytes":120,"total_bytes":200,"bytes_per_second":40}}
+        """.utf8)
+
+        let report = SettingsStore.localProviderHealthReport(data: downloading, response: response, expectedProof: proof)
+        XCTAssertFalse(report.isHealthy)
+        XCTAssertEqual(report.modelInstallSupported, true)
+        XCTAssertEqual(report.modelInstall?.stage, .downloading)
+        XCTAssertEqual(report.modelInstall?.received_bytes, 120)
+        let untrusted = SettingsStore.localProviderHealthReport(data: downloading, response: response, expectedProof: "wrong")
+        XCTAssertNil(untrusted.modelInstall)
+        XCTAssertNil(untrusted.modelInstallSupported)
+
+        let legacy = Data(#"{"status":"ok","model_loaded":true}"#.utf8)
+        let legacyReport = SettingsStore.localProviderHealthReport(data: legacy, response: response, expectedProof: proof)
+        XCTAssertTrue(legacyReport.isHealthy)
+        XCTAssertEqual(legacyReport.modelInstallSupported, false)
+
+        let ready = Data(#"{"status":"ok","model_loaded":true,"model_install":{"stage":"unknown"}}"#.utf8)
+        let readyReport = SettingsStore.localProviderHealthReport(data: ready, response: response, expectedProof: proof)
+        XCTAssertTrue(readyReport.isHealthy)
+        XCTAssertNil(readyReport.modelInstall)
+    }
+
     /// The health check must not hand the token to whatever answers on the
     /// port, and the peer has to prove that it is the server before the app
     /// uploads anything to it (#1270).

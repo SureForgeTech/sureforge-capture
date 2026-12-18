@@ -51,15 +51,48 @@ final class AppStateTests: XCTestCase {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
 
-        var didOpenRecordingControls = false
+        var phaseWhenShown: AppStatus.Phase?
         harness.appState.showRecordingControlWindow = {
-            didOpenRecordingControls = true
+            XCTFail("A successful hotkey start should use the nonactivating controls")
+        }
+        harness.appState.showActiveRecordingControls = {
+            phaseWhenShown = harness.appState.status.phase
         }
 
         await harness.appState.openRecordingControlsAndStartSession()
 
-        XCTAssertTrue(didOpenRecordingControls)
-        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertEqual(phaseWhenShown, .recording)
+
+        phaseWhenShown = nil
+        await harness.appState.openRecordingControlsAndStartSession()
+        XCTAssertEqual(phaseWhenShown, .recording)
+        XCTAssertEqual(harness.audioRecorder.startCallCount, 1)
+    }
+
+    func testRepeatedStartHotkeyDoesNotActivateCaptureWhileRecordingStarts() async {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.audioRecorder.suspendStart = true
+        harness.appState.showRecordingControlWindow = {
+            XCTFail("A repeated hotkey must not open the activating controls")
+        }
+        var compactShows = 0
+        harness.appState.showActiveRecordingControls = { compactShows += 1 }
+
+        let firstStart = Task { await harness.appState.openRecordingControlsAndStartSession() }
+        await waitUntil { harness.audioRecorder.startCallCount > 0 }
+        guard harness.audioRecorder.startCallCount == 1 else {
+            harness.audioRecorder.resumeStart()
+            await firstStart.value
+            return XCTFail("The first start never reached the recorder")
+        }
+        await harness.appState.openRecordingControlsAndStartSession()
+        XCTAssertEqual(compactShows, 0)
+
+        harness.audioRecorder.resumeStart()
+        await firstStart.value
+        XCTAssertEqual(compactShows, 1)
+        XCTAssertEqual(harness.audioRecorder.startCallCount, 1)
     }
 
     func testOpenRecordingControlsShowsPanelWithoutStartingSession() {

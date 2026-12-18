@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [FEATURE] macOS recording controls shrink to a timer, screenshot button, and Stop Recording while a session is active. Opening the controls from the start shortcut or restoring them after screenshot selection leaves keyboard focus with the app under test.
+- [FEATURE] macOS local transcription setup shows Parakeet's model size, license, download progress, and readiness. The managed helper verifies the pinned model files, keeps resumable downloads in its cache, and can retry model setup without reinstalling the helper.
+
 - [FIX] The Windows screenshot overlay now works on every monitor and across monitors (#1133): the windows are shown without a modal dialog, so a drag can start on any of them; each window is placed on its own monitor in physical pixels, so a scaled secondary no longer gets an overlay at `origin × scale`; and the drag is measured in physical pixels end to end, so a cross-monitor capture is the region the user selected rather than one mapped through the starting monitor's scale. Closing the overlay directly now ends the selection, and the dead code and stale comments the review found are gone.
 - [INTERNAL] The menu bar's start-recording hint no longer keeps an unreachable branch: since #959/#985 made the start gate unconditional (28ed553), the idle, success and error phases always take the startable path, so the two provider strings in the default branch have been dead code since then (#1403 only reworded them). The switch now names those phases and says why. No behaviour changes.
 - [INTERNAL] The Windows implementation roadmap's Outcomes list no longer says ".NET 8 solution builds": the retarget to .NET 10 landed in #1455 and this line was the one it did not take.
