@@ -55,6 +55,33 @@ final class IssueExtractionControllerTests: XCTestCase {
         XCTAssertEqual(harness.telemetryRecorder.recordedEvents.first?.metadata["operation"], "post_transcription")
     }
 
+    func testManualPreflightKeepsEndpointDetailsOutOfDiagnostics() async throws {
+        let storageURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IssueExtractionDiagnostics-\(UUID().uuidString).json")
+        let store = DiagnosticsLogStore(storageURL: storageURL)
+        let harness = makeManualIssueExtractionPresenter(
+            logger: DiagnosticsLogger(category: .transcription, store: store)
+        )
+        let sessionID = UUID()
+        let detail = "Cannot send the API key and transcript to .local over HTTP."
+        let error = AppError.transcriptionFailure(detail)
+
+        harness.presenter.presentPreflightFailure(error, sessionID: sessionID)
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        var entries = await store.recentEntries()
+        while entries.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            entries = await store.recentEntries()
+        }
+
+        XCTAssertEqual(harness.presentationState.status, .error(error.userMessage))
+        XCTAssertEqual(entries.first?.event, "issue_extraction_preflight_failed")
+        XCTAssertEqual(entries.first?.message, "Issue extraction could not start. See the in-app error for details.")
+        XCTAssertEqual(entries.first?.metadata["session_id"], sessionID.uuidString)
+        await store.clear()
+    }
+
     func testManualIssueExtractionPresenterNormalizesExtractionFailure() {
         let harness = makeManualIssueExtractionPresenter(status: .transcribing("Running extraction."))
         let error = NSError(
@@ -292,7 +319,8 @@ final class IssueExtractionControllerTests: XCTestCase {
     }
 
     private func makeManualIssueExtractionPresenter(
-        status: AppStatus = .idle()
+        status: AppStatus = .idle(),
+        logger: DiagnosticsLogger = DiagnosticsLogger(category: .transcription)
     ) -> (
         presenter: ManualIssueExtractionStatusPresenter,
         presentationState: AppPresentationState,
@@ -314,7 +342,8 @@ final class IssueExtractionControllerTests: XCTestCase {
             },
             showSettingsWindow: {
                 settingsWindowOpenCount += 1
-            }
+            },
+            logger: logger
         )
 
         return (
