@@ -506,7 +506,7 @@ struct AISetupSectionsView: View {
                 Link("Model source and CC BY 4.0 license", destination: URL(string: "https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3")!)
 
                 if localServer.running && settingsStore.localModelInstallSupported == false {
-                    Text("This helper can transcribe. To use model download details, stop it and choose Update local helper when a newer signed helper is available.")
+                    Text("This helper can transcribe. To use model download details, stop it and choose Update local helper.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
