@@ -1,6 +1,6 @@
 # User Manual
 
-This is the canonical structured user manual for SureForge Capture.
+This is the canonical structured user manual for SureForge Capture, authoritative for setup and the short workflow. It is the copy published on the docs site. The companion guide is authoritative for feature detail, troubleshooting and privacy; when the two disagree, this manual's setup steps win and the guide is corrected.
 
 Detailed companion guide:
 
