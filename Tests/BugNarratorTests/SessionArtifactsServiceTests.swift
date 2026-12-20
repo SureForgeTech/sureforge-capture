@@ -240,4 +240,15 @@ final class SessionArtifactsServiceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: externalDirectoryURL.path))
     }
 
+    func testLoadDraftsIgnoresACorruptDraftFile() throws {
+        let root = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = SessionArtifactsService(rootDirectoryURL: root)
+        let directoryURL = try service.createArtifactsDirectory(for: UUID())
+        try Data("not a draft".utf8).write(
+            to: directoryURL.appendingPathComponent(SessionArtifactsService.draftFileName)
+        )
+
+        XCTAssertEqual(service.loadDrafts(), [])
+    }
 }

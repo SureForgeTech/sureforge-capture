@@ -151,10 +151,13 @@ struct SessionArtifactsService: SessionArtifactsManaging {
     func recordedAudioURL(in directoryURL: URL) -> URL? {
         let files = (try? fileManager.contentsOfDirectory(
             at: directoryURL,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles]
         )) ?? []
-        return files.first { $0.lastPathComponent.hasPrefix("recording.") }
+        return files.first {
+            $0.lastPathComponent.hasPrefix("recording.")
+                && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
     }
 
     private func sanitizeFileNameComponent(_ value: String) -> String {

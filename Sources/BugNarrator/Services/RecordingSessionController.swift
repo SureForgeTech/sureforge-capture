@@ -94,7 +94,7 @@ final class RecordingSessionController: ObservableObject {
                 activeRecordingSession = recordingSession
                 // Persist the draft so an interrupted run can be recovered from the
                 // session library. A failure here must not block the recording.
-                try? artifactsService.saveDraft(recordingSession)
+                saveDraft(recordingSession)
                 beginActivity(reason: activityReason)
                 startTimer()
                 return .started(recordingSession)
@@ -167,11 +167,11 @@ final class RecordingSessionController: ObservableObject {
 
     func updateActiveRecordingSession(_ recordingSession: RecordingSessionDraft) {
         activeRecordingSession = recordingSession
-        try? artifactsService.saveDraft(recordingSession)
+        saveDraft(recordingSession)
     }
 
-    func clearActiveRecordingSession() {
-        if let sessionID = activeRecordingSession?.sessionID {
+    func clearActiveRecordingSession(removingDraft: Bool = true) {
+        if removingDraft, let sessionID = activeRecordingSession?.sessionID {
             // The session is handled (saved, or preserved as a retryable pending
             // transcription), so the draft is no longer the recovery record.
             artifactsService.removeDraft(for: sessionID)
@@ -236,4 +236,20 @@ private enum RecordingTransition {
     case starting
     case stopping
     case cancelling
+}
+
+private extension RecordingSessionController {
+    /// A draft save failure must not block a recording, but it must not be silent
+    /// either: the recovery path would quietly stop working (#960's lesson).
+    func saveDraft(_ draft: RecordingSessionDraft) {
+        do {
+            try artifactsService.saveDraft(draft)
+        } catch {
+            recordingLogger.warning(
+                "recording_draft_save_failed",
+                "Could not persist the in-progress recording draft; interrupted-run recovery will not find it.",
+                metadata: ["session_id": draft.sessionID.uuidString, "error": error.localizedDescription]
+            )
+        }
+    }
 }
