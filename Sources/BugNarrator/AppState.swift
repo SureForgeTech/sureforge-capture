@@ -897,9 +897,7 @@ final class AppState: ObservableObject {
             retryableSessionPreservationPresenter.presentPreservedSession(retryableSession, appError: appError)
 
         case .persistenceFailure(let retryableSession, let error):
-            // The session was only staged in memory, so the draft stays the only
-            // durable record of its markers and screenshots.
-            recordingSessionController.clearActiveRecordingSession(removingDraft: false)
+            recordingSessionController.clearActiveRecordingSession()
             cleanupPendingRecordedAudioIfNeeded()
             recordingSessionController.endActivity()
             retryableSessionPreservationPresenter.presentPersistenceFailure(

@@ -170,12 +170,9 @@ final class RecordingSessionController: ObservableObject {
         saveDraft(recordingSession)
     }
 
-    func clearActiveRecordingSession(removingDraft: Bool = true) {
-        if removingDraft, let sessionID = activeRecordingSession?.sessionID {
-            // The session is handled (saved, or preserved as a retryable pending
-            // transcription), so the draft is no longer the recovery record.
-            artifactsService.removeDraft(for: sessionID)
-        }
+    func clearActiveRecordingSession() {
+        // The draft is left in place: the session may only be staged in memory at
+        // this point, and the recovery slice decides when a draft is retired.
         activeRecordingSession = nil
     }
 
