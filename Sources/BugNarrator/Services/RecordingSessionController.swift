@@ -92,6 +92,9 @@ final class RecordingSessionController: ObservableObject {
                     artifactsDirectoryURL: artifactsDirectoryURL
                 )
                 activeRecordingSession = recordingSession
+                // Persist the draft so an interrupted run can be recovered from the
+                // session library. A failure here must not block the recording.
+                try? artifactsService.saveDraft(recordingSession)
                 beginActivity(reason: activityReason)
                 startTimer()
                 return .started(recordingSession)
@@ -153,6 +156,7 @@ final class RecordingSessionController: ObservableObject {
 
         let cancelledSession = activeRecordingSession
         if let cancelledSession {
+            artifactsService.removeDraft(for: cancelledSession.sessionID)
             artifactsService.removeArtifactsDirectory(at: cancelledSession.artifactsDirectoryURL)
             activeRecordingSession = nil
         }
@@ -163,9 +167,15 @@ final class RecordingSessionController: ObservableObject {
 
     func updateActiveRecordingSession(_ recordingSession: RecordingSessionDraft) {
         activeRecordingSession = recordingSession
+        try? artifactsService.saveDraft(recordingSession)
     }
 
     func clearActiveRecordingSession() {
+        if let sessionID = activeRecordingSession?.sessionID {
+            // The session is handled (saved, or preserved as a retryable pending
+            // transcription), so the draft is no longer the recovery record.
+            artifactsService.removeDraft(for: sessionID)
+        }
         activeRecordingSession = nil
     }
 

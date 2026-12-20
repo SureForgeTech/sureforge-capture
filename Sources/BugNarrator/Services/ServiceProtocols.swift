@@ -157,6 +157,15 @@ protocol SessionArtifactsManaging {
     ) -> URL
     @discardableResult
     func removeArtifactsDirectory(at directoryURL: URL) -> ArtifactsRemovalOutcome
+    /// Persists the in-progress recording inside its artifacts directory so an
+    /// interrupted run can be recovered later (#1480).
+    func saveDraft(_ draft: RecordingSessionDraft) throws
+    /// Every persisted draft, in a stable order.
+    func loadDrafts() -> [RecordingSessionDraft]
+    /// Removes only the persisted draft, keeping the artifacts (screenshots, audio).
+    func removeDraft(for sessionID: UUID)
+    /// The recorded audio file of a session, if one was preserved on disk.
+    func recordedAudioURL(in directoryURL: URL) -> URL?
 }
 
 protocol ClipboardWriting {

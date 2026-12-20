@@ -35,4 +35,26 @@ final class RecordingSessionDraftTests: XCTestCase {
         XCTAssertEqual(draft.markers, [marker])
         XCTAssertEqual(draft.screenshots, [screenshot])
     }
+
+    func testDraftRoundTripsThroughJSONSoAnInterruptedRunCanBeRecovered() throws {
+        let marker = SessionMarker(
+            id: UUID(),
+            index: 1,
+            elapsedTime: 12,
+            createdAt: Date(timeIntervalSince1970: 100),
+            title: "Checkout failed",
+            note: "Clicked Pay.",
+            screenshotID: nil
+        )
+        let draft = RecordingSessionDraft(
+            sessionID: UUID(),
+            artifactsDirectoryURL: URL(fileURLWithPath: "/tmp/session", isDirectory: true),
+            markers: [marker]
+        )
+
+        let data = try JSONEncoder().encode(draft)
+        let decoded = try JSONDecoder().decode(RecordingSessionDraft.self, from: data)
+
+        XCTAssertEqual(decoded, draft)
+    }
 }

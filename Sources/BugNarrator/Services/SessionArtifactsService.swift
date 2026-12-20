@@ -103,6 +103,60 @@ struct SessionArtifactsService: SessionArtifactsManaging {
         return .removed
     }
 
+    /// The draft file lives inside the session's own artifacts directory, so it
+    /// is removed with that directory and never outlives its session.
+    static let draftFileName = "draft.json"
+
+    func saveDraft(_ draft: RecordingSessionDraft) throws {
+        let directoryURL = draft.artifactsDirectoryURL
+        guard isManagedArtifactsDirectory(directoryURL) else {
+            throw AppError.recordingFailure("The recording draft is outside app-managed storage.")
+        }
+
+        if !fileManager.fileExists(atPath: directoryURL.path) {
+            try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(draft)
+        try data.write(to: directoryURL.appendingPathComponent(Self.draftFileName), options: .atomic)
+    }
+
+    func loadDrafts() -> [RecordingSessionDraft] {
+        let decoder = JSONDecoder()
+        let directories = (try? fileManager.contentsOfDirectory(
+            at: rootDirectoryURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        return directories
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { directoryURL -> RecordingSessionDraft? in
+                let draftURL = directoryURL.appendingPathComponent(Self.draftFileName)
+                guard let data = try? Data(contentsOf: draftURL) else { return nil }
+                return try? decoder.decode(RecordingSessionDraft.self, from: data)
+            }
+    }
+
+    func removeDraft(for sessionID: UUID) {
+        let draftURL = rootDirectoryURL
+            .appendingPathComponent(sessionID.uuidString, isDirectory: true)
+            .appendingPathComponent(Self.draftFileName)
+        guard fileManager.fileExists(atPath: draftURL.path) else { return }
+        try? fileManager.removeItem(at: draftURL)
+    }
+
+    func recordedAudioURL(in directoryURL: URL) -> URL? {
+        let files = (try? fileManager.contentsOfDirectory(
+            at: directoryURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return files.first { $0.lastPathComponent.hasPrefix("recording.") }
+    }
+
     private func sanitizeFileNameComponent(_ value: String) -> String {
         let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let allowedCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))

@@ -131,6 +131,54 @@ final class SessionArtifactsServiceTests: XCTestCase {
         XCTAssertEqual(screenshotURL.lastPathComponent, "marker-capture-3-00-14.png")
     }
 
+    func testDraftIsPersistedInsideItsArtifactsDirectoryAndRemovedOnRequest() throws {
+        let root = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = SessionArtifactsService(rootDirectoryURL: root)
+        let sessionID = UUID()
+        let directoryURL = try service.createArtifactsDirectory(for: sessionID)
+        let marker = SessionMarker(
+            id: UUID(),
+            index: 1,
+            elapsedTime: 3,
+            createdAt: Date(timeIntervalSince1970: 10),
+            title: "t",
+            note: "n",
+            screenshotID: nil
+        )
+        let draft = RecordingSessionDraft(
+            sessionID: sessionID,
+            artifactsDirectoryURL: directoryURL,
+            markers: [marker]
+        )
+
+        try service.saveDraft(draft)
+
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: directoryURL.appendingPathComponent(SessionArtifactsService.draftFileName).path
+        ))
+        XCTAssertEqual(service.loadDrafts(), [draft])
+
+        service.removeDraft(for: sessionID)
+
+        XCTAssertEqual(service.loadDrafts(), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directoryURL.path),
+                      "Removing the draft must keep the session's screenshots and audio")
+    }
+
+    func testRecordedAudioURLFindsOnlyTheRecordingFile() throws {
+        let root = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = SessionArtifactsService(rootDirectoryURL: root)
+        let directoryURL = try service.createArtifactsDirectory(for: UUID())
+        XCTAssertNil(service.recordedAudioURL(in: directoryURL))
+
+        try Data("synthetic audio".utf8).write(to: directoryURL.appendingPathComponent("capture-1-00-03.png"))
+        try Data("synthetic audio".utf8).write(to: directoryURL.appendingPathComponent("recording.m4a"))
+
+        XCTAssertEqual(service.recordedAudioURL(in: directoryURL)?.lastPathComponent, "recording.m4a")
+    }
+
     private func makeTempDirectory() -> URL {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BugNarrator-SessionArtifactsTests-\(UUID().uuidString)", isDirectory: true)
