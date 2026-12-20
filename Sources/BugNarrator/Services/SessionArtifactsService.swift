@@ -145,7 +145,15 @@ struct SessionArtifactsService: SessionArtifactsManaging {
             .appendingPathComponent(sessionID.uuidString, isDirectory: true)
             .appendingPathComponent(Self.draftFileName)
         guard fileManager.fileExists(atPath: draftURL.path) else { return }
-        try? fileManager.removeItem(at: draftURL)
+        do {
+            try fileManager.removeItem(at: draftURL)
+        } catch {
+            logger.warning(
+                "recording_draft_remove_failed",
+                "Could not remove a handled recording draft; it may be offered for recovery again.",
+                metadata: ["session_id": sessionID.uuidString, "error": error.localizedDescription]
+            )
+        }
     }
 
     func recordedAudioURL(in directoryURL: URL) -> URL? {
@@ -154,10 +162,13 @@ struct SessionArtifactsService: SessionArtifactsManaging {
             includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles]
         )) ?? []
-        return files.first {
-            $0.lastPathComponent.hasPrefix("recording.")
-                && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-        }
+        return files
+            .filter {
+                $0.lastPathComponent.hasPrefix("recording.")
+                    && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .first
     }
 
     private func sanitizeFileNameComponent(_ value: String) -> String {

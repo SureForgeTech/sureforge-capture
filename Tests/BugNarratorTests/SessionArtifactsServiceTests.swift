@@ -251,4 +251,17 @@ final class SessionArtifactsServiceTests: XCTestCase {
 
         XCTAssertEqual(service.loadDrafts(), [])
     }
+
+    func testRecordedAudioURLIgnoresADirectoryNamedLikeARecording() throws {
+        let root = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = SessionArtifactsService(rootDirectoryURL: root)
+        let directoryURL = try service.createArtifactsDirectory(for: UUID())
+        try FileManager.default.createDirectory(
+            at: directoryURL.appendingPathComponent("recording.folder"),
+            withIntermediateDirectories: true
+        )
+
+        XCTAssertNil(service.recordedAudioURL(in: directoryURL))
+    }
 }

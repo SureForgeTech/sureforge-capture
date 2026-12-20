@@ -53,8 +53,12 @@ final class MockArtifactsService: SessionArtifactsManaging {
 
     private(set) var savedDrafts: [RecordingSessionDraft] = []
     private(set) var removedDraftSessionIDs: [UUID] = []
+    var saveDraftError: Error?
 
     func saveDraft(_ draft: RecordingSessionDraft) throws {
+        if let saveDraftError {
+            throw saveDraftError
+        }
         savedDrafts.removeAll { $0.sessionID == draft.sessionID }
         savedDrafts.append(draft)
     }
