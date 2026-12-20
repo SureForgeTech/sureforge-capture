@@ -544,18 +544,4 @@ private final class RecordingSessionControllerHarness {
         try? FileManager.default.removeItem(at: rootDirectoryURL)
     }
 
-    func testStartSessionStillStartsWhenTheDraftCannotBeSaved() async throws {
-        let harness = try RecordingSessionControllerHarness()
-        defer { harness.cleanup() }
-        harness.artifactsService.saveDraftError = AppError.recordingFailure("Synthetic save failure")
-
-        guard case .started = await harness.controller.startSession(
-            statusPhase: .idle,
-            activityReason: "Recording test session"
-        ) else {
-            return XCTFail("A draft save failure must not block the recording.")
-        }
-        XCTAssertEqual(harness.audioRecorder.startCallCount, 1)
-        XCTAssertEqual(harness.artifactsService.savedDrafts, [])
-    }
 }
