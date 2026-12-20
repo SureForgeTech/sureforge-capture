@@ -50,6 +50,27 @@ final class MockArtifactsService: SessionArtifactsManaging {
         }
         return .removed
     }
+
+    private(set) var savedDrafts: [RecordingSessionDraft] = []
+    private(set) var removedDraftSessionIDs: [UUID] = []
+    func saveDraft(_ draft: RecordingSessionDraft) throws {
+        savedDrafts.removeAll { $0.sessionID == draft.sessionID }
+        savedDrafts.append(draft)
+    }
+
+    func loadDrafts() -> [RecordingSessionDraft] {
+        savedDrafts
+    }
+
+    func removeDraft(for sessionID: UUID) {
+        removedDraftSessionIDs.append(sessionID)
+        savedDrafts.removeAll { $0.sessionID == sessionID }
+    }
+
+    func recordedAudioURL(in directoryURL: URL) -> URL? {
+        let files = (try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)) ?? []
+        return files.first { $0.lastPathComponent.hasPrefix("recording.") }
+    }
 }
 
 final class MockClipboardService: ClipboardWriting {

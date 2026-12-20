@@ -486,6 +486,27 @@ final class RecordingSessionControllerTests: XCTestCase {
             diagnosticsMetadata: diagnosticsMetadata
         )
     }
+
+    func testStartSessionPersistsTheDraftAndCancelRemovesIt() async throws {
+        let harness = try RecordingSessionControllerHarness()
+        defer { harness.cleanup() }
+
+        guard case .started(let session) = await harness.controller.startSession(
+            statusPhase: .idle,
+            activityReason: "Recording test session"
+        ) else {
+            return XCTFail("Expected started outcome.")
+        }
+        XCTAssertEqual(harness.artifactsService.savedDrafts.map(\.sessionID), [session.sessionID])
+
+        var updated = session
+        updated.markers = [SessionMarker(index: 1, elapsedTime: 3, title: "Checkout", screenshotID: nil)]
+        harness.controller.updateActiveRecordingSession(updated)
+        XCTAssertEqual(harness.artifactsService.savedDrafts.last?.markers.count, 1)
+
+        _ = await harness.controller.cancelSession(preserveFile: false, onCancelWillBegin: {})
+        XCTAssertEqual(harness.artifactsService.removedDraftSessionIDs, [session.sessionID])
+    }
 }
 
 @MainActor
@@ -522,4 +543,5 @@ private final class RecordingSessionControllerHarness {
     func cleanup() {
         try? FileManager.default.removeItem(at: rootDirectoryURL)
     }
+
 }
