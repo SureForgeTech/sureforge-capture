@@ -621,6 +621,63 @@ final class AppState: ObservableObject {
         }
     }
 
+    var recoveredRecordingDrafts: [RecoveredRecordingDraft] {
+        // The live recording's draft is saved at start; it is not an interrupted
+        // recording until the app is no longer recording it.
+        let activeSessionID = recordingSessionController.activeRecordingSession?.sessionID
+        return sessionLibrary.recoveredRecordingDrafts.filter {
+            $0.draft.sessionID != activeSessionID
+        }
+    }
+
+    /// Transcribes the saved audio of an unfinished recording (#1480). The draft
+    /// is kept when the audio is missing or the attempt fails.
+    func retryRecoveredRecordingDraft(_ recovered: RecoveredRecordingDraft) async {
+        // A retry drives the status to .transcribing; it must not overwrite a live
+        // recording or join another transcription, which would block Stop/Cancel.
+        guard !localServerControlsDisabled else { return }
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
+        retryTranscriptionStatusPresenter.presentRetryStarted(
+            progressMessage: recordingStatusMessages.transcriptionRetryProgressMessage()
+        )
+        let outcome = await recovery.retry(recovered) { audioFileURL in
+            guard let apiKey = try await settingsStore.verifiedAIProviderCredentialForUserInitiatedAccess() else {
+                throw AppError.missingAPIKey
+            }
+            let request = settingsStore.transcriptionRequest
+            let result = try await transcriptionClient.transcribe(
+                fileURL: audioFileURL,
+                apiKey: apiKey,
+                request: request
+            )
+            let duration = result.segments.map(\.end).max() ?? 0
+            let session = TranscriptionSessionBuilder.completedSession(
+                from: recovered.draft,
+                recordedAudio: RecordedAudio(fileURL: audioFileURL, duration: duration),
+                request: request,
+                result: result
+            )
+            try transcriptStore.add(session)
+            sessionLibrary.selectedTranscriptID = session.id
+        }
+        switch outcome {
+        case .succeeded:
+            // Finish the status the retry started: leaving .transcribing would
+            // block the next recording and every other workflow that waits for it.
+            postTranscriptionStatusPresenter.presentTranscriptWindow()
+            postTranscriptionStatusPresenter.presentSuccess()
+        case .failed:
+            let message = InterruptedRecordingRecovery.retry(for: recovered) == .missingAudio
+                ? "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
+                : "The unfinished recording could not be transcribed. Its draft was kept."
+            retryTranscriptionStatusPresenter.presentRetryContextFailure(
+                appError: .transcriptionFailure(message),
+                opensSettings: false,
+                statusMessage: message
+            )
+        }
+    }
+
     func deleteAllLocalData() async {
         do {
             let result = try await localDataDeletionController.deleteAllLocalData(

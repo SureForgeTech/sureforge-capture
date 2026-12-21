@@ -49,6 +49,13 @@ final class SessionLibraryController: ObservableObject {
         return transcriptStore.session(with: currentTranscript.id) == currentTranscript
     }
 
+    /// Drafts left by interrupted recordings that have not completed (#1480).
+    /// Reading this retires drafts whose session already reached the library.
+    var recoveredRecordingDrafts: [RecoveredRecordingDraft] {
+        RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
+            .recoveredDrafts(completedSessionIDs: Set(transcriptStore.allStoredSessionIDs()))
+    }
+
     func sessionSnapshot(with sessionID: UUID) -> TranscriptSession? {
         if currentTranscript?.id == sessionID {
             return currentTranscript
