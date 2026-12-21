@@ -76,3 +76,45 @@ enum InterruptedRecordingRecovery {
         outcome != .succeeded
     }
 }
+
+/// Reconstructs the drafts an interrupted run left in storage and runs an
+/// explicit retry of one. Completed sessions' drafts are retired when the
+/// library reads them, and a retry retires the draft only on success (#1480).
+@MainActor
+struct RecoveredRecordingDraftRecovery {
+    let artifactsService: any SessionArtifactsManaging
+
+    func recoveredDrafts(completedSessionIDs: Set<UUID>) -> [RecoveredRecordingDraft] {
+        let drafts = artifactsService.loadDrafts()
+        for draft in drafts where completedSessionIDs.contains(draft.sessionID) {
+            artifactsService.removeDraft(for: draft.sessionID)
+        }
+        return InterruptedRecordingRecovery.recover(
+            drafts: drafts,
+            completedSessionIDs: completedSessionIDs,
+            audioFileURL: { draft in
+                artifactsService.recordedAudioURL(in: draft.artifactsDirectoryURL)
+            }
+        )
+    }
+
+    func retry(
+        _ recovered: RecoveredRecordingDraft,
+        using operation: (URL) async throws -> Void
+    ) async -> RecordingRecoveryRetryOutcome {
+        switch InterruptedRecordingRecovery.retry(for: recovered) {
+        case .missingAudio:
+            return .failed
+        case .ready(let audioFileURL):
+            do {
+                try await operation(audioFileURL)
+            } catch {
+                return .failed
+            }
+            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded) {
+                artifactsService.removeDraft(for: recovered.draft.sessionID)
+            }
+            return .succeeded
+        }
+    }
+}

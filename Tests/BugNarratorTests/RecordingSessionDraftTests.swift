@@ -137,4 +137,85 @@ final class RecordingSessionDraftTests: XCTestCase {
 
         XCTAssertEqual(recovered.map(\.draft.sessionID), [first, second])
     }
+
+    @MainActor
+    func testRecoveredDraftsShowAudioAvailabilityAndRetireCompletedDrafts() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BugNarrator-Recovery-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = MockArtifactsService(rootDirectoryURL: root)
+        let withAudio = UUID()
+        let withoutAudio = UUID()
+        let completed = UUID()
+        let audioDirectory = try artifacts.createArtifactsDirectory(for: withAudio)
+        try Data("synthetic audio".utf8).write(to: audioDirectory.appendingPathComponent("recording.m4a"))
+        let silentDirectory = try artifacts.createArtifactsDirectory(for: withoutAudio)
+        let completedDirectory = try artifacts.createArtifactsDirectory(for: completed)
+        try artifacts.saveDraft(RecordingSessionDraft(sessionID: withAudio, artifactsDirectoryURL: audioDirectory))
+        try artifacts.saveDraft(RecordingSessionDraft(sessionID: withoutAudio, artifactsDirectoryURL: silentDirectory))
+        try artifacts.saveDraft(RecordingSessionDraft(sessionID: completed, artifactsDirectoryURL: completedDirectory))
+
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
+        let recovered = recovery.recoveredDrafts(completedSessionIDs: [completed])
+
+        XCTAssertEqual(Set(recovered.map(\.draft.sessionID)), [withAudio, withoutAudio])
+        XCTAssertTrue(recovered.first { $0.draft.sessionID == withAudio }?.audioAvailable == true)
+        XCTAssertFalse(recovered.first { $0.draft.sessionID == withoutAudio }?.audioAvailable == true)
+        XCTAssertEqual(artifacts.removedDraftSessionIDs, [completed])
+    }
+
+    @MainActor
+    func testARetryThatFailsKeepsTheDraftAndASuccessRetiresIt() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BugNarrator-Recovery-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = MockArtifactsService(rootDirectoryURL: root)
+        let sessionID = UUID()
+        let directory = try artifacts.createArtifactsDirectory(for: sessionID)
+        try Data("synthetic audio".utf8).write(to: directory.appendingPathComponent("recording.m4a"))
+        let draft = RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: directory)
+        try artifacts.saveDraft(draft)
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        let failed = await recovery.retry(recovered) { _ in
+            throw AppError.transcriptionFailure("synthetic")
+        }
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(artifacts.loadDrafts(), [draft])
+        XCTAssertEqual(artifacts.removedDraftSessionIDs, [])
+
+        var retriedURL: URL?
+        let succeeded = await recovery.retry(recovered) { url in
+            retriedURL = url
+        }
+        XCTAssertEqual(succeeded, .succeeded)
+        XCTAssertEqual(retriedURL?.lastPathComponent, "recording.m4a")
+        XCTAssertEqual(artifacts.loadDrafts(), [])
+        XCTAssertEqual(artifacts.removedDraftSessionIDs, [sessionID])
+    }
+
+    @MainActor
+    func testMissingAudioRetryFailsWithoutTranscribingOrRemovingTheDraft() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BugNarrator-Recovery-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = MockArtifactsService(rootDirectoryURL: root)
+        let sessionID = UUID()
+        let directory = try artifacts.createArtifactsDirectory(for: sessionID)
+        let draft = RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: directory)
+        try artifacts.saveDraft(draft)
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        var called = false
+        let outcome = await recovery.retry(recovered) { _ in
+            called = true
+        }
+
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertFalse(called)
+        XCTAssertEqual(artifacts.loadDrafts(), [draft])
+        XCTAssertEqual(artifacts.removedDraftSessionIDs, [])
+    }
 }

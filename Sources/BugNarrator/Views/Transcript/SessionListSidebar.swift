@@ -58,6 +58,7 @@ struct SessionListSidebar: View {
             sessionListHeader
             storageRecoveryBanner
             pendingTranscriptionBanner
+            recoveredDraftsBanner
             issueExtractionOfferBanner
 
             if let emptyState = viewModel.emptyState {
@@ -164,6 +165,16 @@ struct SessionListSidebar: View {
                     Label("Delete", systemImage: "trash")
                 }
                 .disabled(viewModel.selectedSession == nil)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var recoveredDraftsBanner: some View {
+        let recoveredDrafts = appState.recoveredRecordingDrafts
+        if !recoveredDrafts.isEmpty {
+            RecoveredRecordingDraftsBanner(drafts: recoveredDrafts) { recovered in
+                Task { await appState.retryRecoveredRecordingDraft(recovered) }
             }
         }
     }
@@ -318,5 +329,46 @@ struct SessionListSidebar: View {
 
     var body: some View {
         EmptyView()
+    }
+}
+
+/// Drafts left by interrupted recordings, shown in the session library so the
+/// tester can see what survived and retry when the audio is still there (#1480).
+private struct RecoveredRecordingDraftsBanner: View {
+    let drafts: [RecoveredRecordingDraft]
+    let retry: (RecoveredRecordingDraft) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(drafts.count == 1 ? "1 unfinished recording" : "\(drafts.count) unfinished recordings")
+                .font(.footnote.weight(.semibold))
+
+            ForEach(drafts, id: \.draft.sessionID) { recovered in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(recovered.audioAvailable ? "Audio available to transcribe" : "Audio is no longer available")
+                            .font(.footnote)
+                        Text("\(recovered.draft.screenshots.count) screenshot(s), \(recovered.draft.markers.count) marker(s) kept")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button("Retry") {
+                        retry(recovered)
+                    }
+                    .controlSize(.small)
+                    .disabled(!recovered.audioAvailable)
+                    .help(recovered.audioAvailable
+                          ? "Transcribe the saved audio of this unfinished recording."
+                          : "The audio was not saved, so there is nothing to transcribe. Its screenshots are kept.")
+                }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Unfinished recordings")
     }
 }
