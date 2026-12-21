@@ -622,7 +622,12 @@ final class AppState: ObservableObject {
     }
 
     var recoveredRecordingDrafts: [RecoveredRecordingDraft] {
-        sessionLibrary.recoveredRecordingDrafts
+        // The live recording's draft is saved at start; it is not an interrupted
+        // recording until the app is no longer recording it.
+        let activeSessionID = recordingSessionController.activeRecordingSession?.sessionID
+        return sessionLibrary.recoveredRecordingDrafts.filter {
+            $0.draft.sessionID != activeSessionID
+        }
     }
 
     /// Transcribes the saved audio of an unfinished recording (#1480). The draft
@@ -652,15 +657,22 @@ final class AppState: ObservableObject {
             try transcriptStore.add(session)
             sessionLibrary.selectedTranscriptID = session.id
         }
-        guard outcome == .failed else { return }
-        let message = InterruptedRecordingRecovery.retry(for: recovered) == .missingAudio
-            ? "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
-            : "The unfinished recording could not be transcribed. Its draft was kept."
-        retryTranscriptionStatusPresenter.presentRetryContextFailure(
-            appError: .transcriptionFailure(message),
-            opensSettings: false,
-            statusMessage: message
-        )
+        switch outcome {
+        case .succeeded:
+            // Finish the status the retry started: leaving .transcribing would
+            // block the next recording and every other workflow that waits for it.
+            postTranscriptionStatusPresenter.presentTranscriptWindow()
+            postTranscriptionStatusPresenter.presentSuccess()
+        case .failed:
+            let message = InterruptedRecordingRecovery.retry(for: recovered) == .missingAudio
+                ? "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
+                : "The unfinished recording could not be transcribed. Its draft was kept."
+            retryTranscriptionStatusPresenter.presentRetryContextFailure(
+                appError: .transcriptionFailure(message),
+                opensSettings: false,
+                statusMessage: message
+            )
+        }
     }
 
     func deleteAllLocalData() async {
