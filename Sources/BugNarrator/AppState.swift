@@ -633,6 +633,9 @@ final class AppState: ObservableObject {
     /// Transcribes the saved audio of an unfinished recording (#1480). The draft
     /// is kept when the audio is missing or the attempt fails.
     func retryRecoveredRecordingDraft(_ recovered: RecoveredRecordingDraft) async {
+        // A retry drives the status to .transcribing; it must not overwrite a live
+        // recording or join another transcription, which would block Stop/Cancel.
+        guard !localServerControlsDisabled else { return }
         let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
         retryTranscriptionStatusPresenter.presentRetryStarted(
             progressMessage: recordingStatusMessages.transcriptionRetryProgressMessage()

@@ -173,7 +173,10 @@ struct SessionListSidebar: View {
     private var recoveredDraftsBanner: some View {
         let recoveredDrafts = appState.recoveredRecordingDrafts
         if !recoveredDrafts.isEmpty {
-            RecoveredRecordingDraftsBanner(drafts: recoveredDrafts) { recovered in
+            RecoveredRecordingDraftsBanner(
+                drafts: recoveredDrafts,
+                controlsDisabled: appState.localServerControlsDisabled
+            ) { recovered in
                 Task { await appState.retryRecoveredRecordingDraft(recovered) }
             }
         }
@@ -336,6 +339,7 @@ struct SessionListSidebar: View {
 /// tester can see what survived and retry when the audio is still there (#1480).
 private struct RecoveredRecordingDraftsBanner: View {
     let drafts: [RecoveredRecordingDraft]
+    let controlsDisabled: Bool
     let retry: (RecoveredRecordingDraft) -> Void
 
     var body: some View {
@@ -359,7 +363,7 @@ private struct RecoveredRecordingDraftsBanner: View {
                         retry(recovered)
                     }
                     .controlSize(.small)
-                    .disabled(!recovered.audioAvailable)
+                    .disabled(!recovered.audioAvailable || controlsDisabled)
                     .help(recovered.audioAvailable
                           ? "Transcribe the saved audio of this unfinished recording."
                           : "The audio was not saved, so there is nothing to transcribe. Its screenshots are kept.")
