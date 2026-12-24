@@ -610,6 +610,41 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(harness.appState.activeRecordingSession)
     }
 
+    func testAnUnexpectedFailureAfterTheStopKeepsTheFinishedAudio() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let finished = try harness.makeRecordedAudio(fileName: "finished")
+        await harness.transcriptionClient.enqueue(.failure(CocoaError(.fileReadUnknown)))
+
+        _ = try await stop(harness, with: .success(finished), audioContents: [:])
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finished.fileURL.path))
+        XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [finished.fileURL])
+    }
+
+    func testARetryWithoutOneTrackSaysSoInItsSuccessMessage() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let sessionID = UUID()
+        let microphoneURL = harness.rootDirectoryURL.appendingPathComponent("t-recording-1.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
+        buffer.frameLength = 4_410
+        try AVAudioFile(forWriting: microphoneURL, settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings)
+            .write(from: buffer)
+        try harness.artifactsService.saveDraft(RecordingSessionDraft(
+            sessionID: sessionID,
+            artifactsDirectoryURL: try harness.artifactsService.createArtifactsDirectory(for: sessionID),
+            audioFileNames: ["t-recording-1.wav", "t-system-audio-1.wav"]
+        ))
+        await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+
+        await harness.appState.retryRecoveredRecordingDraft(try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first))
+
+        XCTAssertEqual(harness.appState.status.phase, .success)
+        XCTAssertTrue(harness.appState.status.detail?.contains("The system audio track was empty") == true)
+    }
+
     func testAudioKeptAfterAFailedSaveGoesWithTheTranscript() async throws {
         for saves in [true, false] {
             let harness = AppStateHarness()
@@ -648,41 +683,6 @@ final class AppStateTests: XCTestCase {
         harness.audioRecorder.resumeStop(with: .failure(AppError.recordingFailure("The mix failed.")))
         await stopping.value
         XCTAssertEqual(harness.appState.status.phase, .error)
-    }
-
-    func testAnUnexpectedFailureAfterTheStopKeepsTheFinishedAudio() async throws {
-        let harness = AppStateHarness()
-        defer { harness.cleanup() }
-        let finished = try harness.makeRecordedAudio(fileName: "finished")
-        await harness.transcriptionClient.enqueue(.failure(CocoaError(.fileReadUnknown)))
-
-        _ = try await stop(harness, with: .success(finished), audioContents: [:])
-
-        XCTAssertTrue(FileManager.default.fileExists(atPath: finished.fileURL.path))
-        XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [finished.fileURL])
-    }
-
-    func testARetryWithoutOneTrackSaysSoInItsSuccessMessage() async throws {
-        let harness = AppStateHarness()
-        defer { harness.cleanup() }
-        let sessionID = UUID()
-        let microphoneURL = harness.rootDirectoryURL.appendingPathComponent("t-recording-1.wav")
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
-        buffer.frameLength = 4_410
-        try AVAudioFile(forWriting: microphoneURL, settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings)
-            .write(from: buffer)
-        try harness.artifactsService.saveDraft(RecordingSessionDraft(
-            sessionID: sessionID,
-            artifactsDirectoryURL: try harness.artifactsService.createArtifactsDirectory(for: sessionID),
-            audioFileNames: ["t-recording-1.wav", "t-system-audio-1.wav"]
-        ))
-        await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
-
-        await harness.appState.retryRecoveredRecordingDraft(try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first))
-
-        XCTAssertEqual(harness.appState.status.phase, .success)
-        XCTAssertTrue(harness.appState.status.detail?.contains("The system audio track was empty") == true)
     }
 
     func testAFailedStopThatCapturedNothingLeavesNoUnfinishedRecording() async throws {

@@ -13,17 +13,6 @@ func makePartlyUnreadableAudio(in directoryURL: URL) throws -> RecordedAudio {
 }
 
 final class SessionArtifactsServiceTests: XCTestCase {
-    func testAFailedCopyLeavesNoPartialFile() throws {
-        let base = makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: base) }
-        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
-        let folder = try service.createArtifactsDirectory(for: UUID())
-        let source = try makePartlyUnreadableAudio(in: base)
-
-        XCTAssertThrowsError(try service.preserveRecordedAudio(source, in: folder))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
-    }
-
     func testRemoveArtifactsDirectoryOnlyDeletesManagedDirectories() throws {
         let rootDirectoryURL = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
@@ -41,6 +30,17 @@ final class SessionArtifactsServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: managedDirectoryURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: externalDirectoryURL.path))
+    }
+
+    func testAFailedCopyLeavesNoPartialFile() throws {
+        let base = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let folder = try service.createArtifactsDirectory(for: UUID())
+        let source = try makePartlyUnreadableAudio(in: base)
+
+        XCTAssertThrowsError(try service.preserveRecordedAudio(source, in: folder))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
     func testRemovalRefusesAnOutsideDirectoryReachedThroughAnIntermediateLink() throws {
