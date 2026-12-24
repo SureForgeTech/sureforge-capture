@@ -163,6 +163,12 @@ final class RecordingSessionController: ObservableObject {
 
         let cancelledSession = activeRecordingSession
         if let cancelledSession {
+            if !preserveFile {
+                // A recorder that already failed no longer knows its file.
+                for url in artifactsService.interruptedAudioURLs(for: cancelledSession) {
+                    try? fileManager.removeItem(at: url)
+                }
+            }
             artifactsService.removeDraft(for: cancelledSession.sessionID)
             artifactsService.removeArtifactsDirectory(at: cancelledSession.artifactsDirectoryURL)
             activeRecordingSession = nil

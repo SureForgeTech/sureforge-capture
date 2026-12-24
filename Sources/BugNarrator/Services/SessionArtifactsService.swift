@@ -178,12 +178,10 @@ struct SessionArtifactsService: SessionArtifactsManaging {
 
     func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
         // A draft is data: only accept plain file names inside the recordings folder.
-        let names = draft.audioFileNames ?? []
-        let urls = names
+        (draft.audioFileNames ?? [])
             .filter { !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") }
             .map { recordingsDirectoryURL.appendingPathComponent($0) }
             .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
-        return urls.count == names.count ? urls : []
     }
 
     private func sanitizeFileNameComponent(_ value: String) -> String {
@@ -246,7 +244,13 @@ extension SessionArtifactsManaging {
             if fileManager.fileExists(atPath: destinationURL.path) {
                 try fileManager.removeItem(at: destinationURL)
             }
-            try fileManager.copyItem(at: recordedAudio.fileURL, to: destinationURL)
+            do {
+                try fileManager.copyItem(at: recordedAudio.fileURL, to: destinationURL)
+            } catch {
+                // Recovery prefers this file, so a partial copy must not stay.
+                try? fileManager.removeItem(at: destinationURL)
+                throw error
+            }
         }
 
         let attributes = try fileManager.attributesOfItem(atPath: destinationURL.path)

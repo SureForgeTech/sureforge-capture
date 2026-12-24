@@ -664,11 +664,16 @@ final class AppState: ObservableObject {
             sessionLibrary.selectedTranscriptID = session.id
         }
         switch outcome {
-        case .succeeded:
+        case .succeeded(let unusedAudioFileNames):
             // Finish the status the retry started: leaving .transcribing would
             // block the next recording and every other workflow that waits for it.
             postTranscriptionStatusPresenter.presentTranscriptWindow()
-            postTranscriptionStatusPresenter.presentSuccess()
+            let unusedTracks = unusedAudioFileNames.map { $0.contains("-system-audio-") ? "system audio" : "microphone" }
+            postTranscriptionStatusPresenter.presentSuccess(
+                warning: unusedTracks.isEmpty
+                    ? nil
+                    : "The \(unusedTracks.joined(separator: " and ")) track was empty or could not be read, so it is not in the transcript."
+            )
         case .missingAudio:
             let message = "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
             retryTranscriptionStatusPresenter.presentRetryContextFailure(
@@ -911,17 +916,44 @@ final class AppState: ObservableObject {
             return
         }
 
-        if !settingsStore.debugMode {
-            artifactsService.removeArtifactsDirectory(at: recordingSession.artifactsDirectoryURL)
+        let hasPendingRecordedAudio = recordingSessionController.pendingRecordedAudioSnapshot != nil
+        let keptNotice = keepUnfinishedRecording(recordingSession)
+        if !hasPendingRecordedAudio {
+            recordingSessionStopFailurePresenter.presentRecordingStopFailure(error, keptNotice: keptNotice)
+        } else {
+            recordingSessionStopFailurePresenter.presentTranscriptionFailure(error, keptNotice: keptNotice)
+        }
+    }
+
+    /// Ends a session whose stop failed without deleting anything that was
+    /// captured: the audio, screenshots and draft stay for a Retry from the session
+    /// library. Only a session that captured nothing is removed. Returns what to
+    /// tell the user was kept.
+    private func keepUnfinishedRecording(_ stoppedSession: RecordingSessionDraft) -> String? {
+        let session = recordingSessionController.activeRecordingSession ?? stoppedSession
+        let audioFileURLs = recordingSessionController.pendingRecordedAudioSnapshot.map { [$0.fileURL] }
+            ?? artifactsService.interruptedAudioURLs(for: session)
+        let hasAudio = audioFileURLs.contains(where: InterruptedRecordingAudio.mayHoldAudio)
+        let hasEvidence = !session.screenshots.isEmpty || !session.markers.isEmpty
+
+        if hasAudio {
+            // Lets go of the finished file without deleting it.
+            recordingSessionController.cleanupPendingRecordedAudioIfNeeded(debugMode: true)
+        } else if !hasEvidence, !settingsStore.debugMode {
+            artifactsService.removeArtifactsDirectory(at: session.artifactsDirectoryURL)
         }
         recordingSessionController.clearActiveRecordingSession()
-        let hasPendingRecordedAudio = recordingSessionController.pendingRecordedAudioSnapshot != nil
         prepareErrorPresentationSideEffects()
-        if !hasPendingRecordedAudio {
-            recordingSessionStopFailurePresenter.presentRecordingStopFailure(error)
-        } else {
-            recordingSessionStopFailurePresenter.presentTranscriptionFailure(error)
+        guard hasAudio || hasEvidence else { return nil }
+
+        postTranscriptionStatusPresenter.presentTranscriptWindow()
+        guard hasAudio else {
+            return "No audio was captured. The screenshots and markers were kept in the session library."
         }
+        guard recoveredRecordingDrafts.contains(where: { $0.draft.sessionID == session.sessionID }) else {
+            return "The recording was kept in the app's RecoveredRecordings folder, but it could not be added to the session library."
+        }
+        return "The recording was kept. To transcribe it, open the session library and choose Retry under the unfinished recording."
     }
 
     private func logPendingTranscriptionRetryRequested(
@@ -967,12 +999,8 @@ final class AppState: ObservableObject {
             )
 
         case .preservationFailure(let error):
-            if !settingsStore.debugMode {
-                artifactsService.removeArtifactsDirectory(at: recordingSession.artifactsDirectoryURL)
-            }
-            recordingSessionController.clearActiveRecordingSession()
-            prepareErrorPresentationSideEffects()
-            recordingSessionStopFailurePresenter.presentPreservationFailure(error)
+            let keptNotice = keepUnfinishedRecording(recordingSession)
+            recordingSessionStopFailurePresenter.presentPreservationFailure(error, keptNotice: keptNotice)
         }
     }
 

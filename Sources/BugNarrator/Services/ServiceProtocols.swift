@@ -173,8 +173,7 @@ protocol SessionArtifactsManaging {
     func removeDraft(for sessionID: UUID)
     /// The recorded audio file of a session, if one was preserved on disk.
     func recordedAudioURL(in directoryURL: URL) -> URL?
-    /// The files an interrupted recording was being written to. Empty unless every
-    /// one of them is still on disk.
+    /// The files an interrupted recording was being written to that are still on disk.
     func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL]
 }
 

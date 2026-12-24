@@ -72,8 +72,11 @@ final class MockArtifactsService: SessionArtifactsManaging {
         return files.first { $0.lastPathComponent.hasPrefix("recording.") }
     }
 
+    /// The harness writes recorded audio next to the artifacts folder.
     func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
-        []
+        (draft.audioFileNames ?? [])
+            .map { rootDirectoryURL.deletingLastPathComponent().appendingPathComponent($0) }
+            .filter { fileManager.fileExists(atPath: $0.path) }
     }
 }
 

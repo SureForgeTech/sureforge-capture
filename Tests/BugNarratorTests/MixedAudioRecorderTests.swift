@@ -60,7 +60,7 @@ final class MixedAudioRecorderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: systemAudioURL.path))
     }
 
-    func testStopRecordingRemovesMicrophoneFileWhenSystemAudioStopFails() async throws {
+    func testStopRecordingKeepsMicrophoneFileWhenSystemAudioStopFails() async throws {
         let rootDirectoryURL = temporaryDirectoryURL()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
 
@@ -89,7 +89,7 @@ final class MixedAudioRecorderTests: XCTestCase {
             // Expected
         }
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: microphoneURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: microphoneURL.path))
     }
 
     func testStopRecordingLeavesNoMixOutputBehindWhenMixingFails() async throws {
@@ -130,9 +130,10 @@ final class MixedAudioRecorderTests: XCTestCase {
             leftoverMixFiles.isEmpty,
             "Expected no mixed-recording artifact after a failed stop, found: \(leftoverMixFiles)"
         )
+        XCTAssertTrue(contents.contains { $0.lastPathComponent == "corrupt.wav" }, "The source must be kept")
     }
 
-    func testStopRecordingRemovesSystemAudioFileWhenMicrophoneStopFails() async throws {
+    func testStopRecordingKeepsSystemAudioFileWhenMicrophoneStopFails() async throws {
         let rootDirectoryURL = temporaryDirectoryURL()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
 
@@ -161,7 +162,7 @@ final class MixedAudioRecorderTests: XCTestCase {
             // Expected
         }
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: systemAudioURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: systemAudioURL.path))
     }
 
     func testStopRecordingStartsBothSourceStopsBeforeEitherCompletes() async throws {
@@ -200,18 +201,91 @@ final class MixedAudioRecorderTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: mixedAudio.fileURL.path))
     }
 
+    func testStopRecordingKeepsBothSourcesWhenTheMixTimesOut() async throws {
+        let rootDirectoryURL = temporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
+        let urls = ["microphone.wav", "system.wav"].map { rootDirectoryURL.appendingPathComponent($0) }
+        // Long enough that the export cannot finish before the limit cancels it.
+        for url in urls { try writeSilentAudioFile(to: url, repeats: 3_000) }
+        let recorders = urls.map { url in
+            let recorder = MockAudioRecorder()
+            recorder.stopResults = [.success(RecordedAudio(fileURL: url, duration: 300))]
+            return recorder
+        }
+        let recorder = MixedAudioRecorder(
+            microphoneRecorder: recorders[0],
+            systemAudioRecorder: recorders[1],
+            outputDirectoryURL: rootDirectoryURL,
+            mixTimeLimit: { _ in 0.001 }
+        )
+
+        try await recorder.startRecording()
+        do {
+            _ = try await recorder.stopRecording()
+            XCTFail("Expected the mix to time out.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("took too long"), error.localizedDescription)
+        }
+
+        let left = try FileManager.default.contentsOfDirectory(atPath: rootDirectoryURL.path)
+        XCTAssertEqual(left.sorted(), ["microphone.wav", "system.wav"])
+    }
+
+    func testStopRecordingKeepsWhateverIsOnDiskWhenBothSourcesFail() async throws {
+        let rootDirectoryURL = temporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
+        let url = rootDirectoryURL.appendingPathComponent("microphone.wav")
+        try writeSilentAudioFile(to: url)
+        let recorder = MixedAudioRecorder(
+            microphoneRecorder: MockAudioRecorder(), // No stop result: the stop fails.
+            systemAudioRecorder: MockAudioRecorder(),
+            outputDirectoryURL: rootDirectoryURL
+        )
+
+        try await recorder.startRecording()
+        let result = try? await recorder.stopRecording()
+
+        XCTAssertNil(result)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testAnExportThatNeverAnswersIsStillEnded() async {
+        do {
+            try await MixedAudioRecorder.runExport(timeLimit: 0.01, cancelGracePeriod: 0.01, start: { _ in }, cancel: {})
+            XCTFail("Expected the export to time out.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("took too long"), error.localizedDescription)
+        }
+    }
+
+    func testTheMixTimeLimitGrowsWithTheRecordingAndHasAFloor() {
+        XCTAssertGreaterThanOrEqual(MixedAudioRecorder.defaultMixTimeLimit(forDuration: 0), 60)
+        // 50 seconds was measured for an hour of audio on a busy Mac.
+        XCTAssertGreaterThanOrEqual(MixedAudioRecorder.defaultMixTimeLimit(forDuration: 3_600), 50 * 5)
+    }
+
+    func testAMixShorterThanItsSourcesIsNotAccepted() throws {
+        let rootDirectoryURL = temporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
+        let url = rootDirectoryURL.appendingPathComponent("mix.wav")
+        try writeSilentAudioFile(to: url, repeats: 20)
+
+        XCTAssertNoThrow(try MixedAudioRecorder.verifyMix(at: url, expectedDuration: 2))
+        XCTAssertThrowsError(try MixedAudioRecorder.verifyMix(at: url, expectedDuration: 3))
+    }
+
     private func temporaryDirectoryURL() -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
-    private func writeSilentAudioFile(to url: URL) throws {
+    private func writeSilentAudioFile(to url: URL, repeats: Int = 1) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let file = try AVAudioFile(forWriting: url, settings: format.settings)
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
         buffer.frameLength = 4_410
-        try file.write(from: buffer)
+        for _ in 0..<repeats { try file.write(from: buffer) }
     }
 
     private func waitForStopCalls(

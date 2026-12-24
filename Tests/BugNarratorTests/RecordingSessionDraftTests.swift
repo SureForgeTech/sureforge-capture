@@ -111,7 +111,7 @@ final class RecordingSessionDraftTests: XCTestCase {
 
     func testAFailedRetryKeepsTheDraftAndOnlySuccessRetiresIt() {
         XCTAssertTrue(InterruptedRecordingRecovery.keepsDraft(after: .failed(AppError.networkFailure)))
-        XCTAssertFalse(InterruptedRecordingRecovery.keepsDraft(after: .succeeded))
+        XCTAssertFalse(InterruptedRecordingRecovery.keepsDraft(after: .succeeded()))
     }
 
     func testADraftWhoseSessionAlreadyCompletedIsNotOffered() {
@@ -338,6 +338,77 @@ final class RecordingSessionDraftTests: XCTestCase {
 
         guard case .failed(let error) = outcome else { return XCTFail("Expected a failure.") }
         XCTAssertTrue(((error as? AppError)?.userMessage ?? "").contains("cut-off.m4a"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURLs[0].path))
+        XCTAssertEqual(service.loadDrafts().count, 1)
+    }
+
+    @MainActor
+    func testAnEmptyOrMissingTrackDoesNotBlockTheOtherAndIsReported() async throws {
+        for emptyTrackExists in [true, false] {
+            let root = makeRoot()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let (service, _) = try await interruptRecording(in: root, fileNames: ["mic.wav", "system.wav"]) { url in
+                if url.lastPathComponent == "mic.wav" {
+                    try writeUnfinishedWAV(to: url)
+                } else if emptyTrackExists {
+                    try Data().write(to: url)
+                }
+            }
+            let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+            let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+            var frames: AVAudioFramePosition = 0
+            let outcome = await recovery.retry(recovered) { frames = try AVAudioFile(forReading: $0).length }
+
+            guard case .succeeded(let unused) = outcome else { return XCTFail("Expected success, got \(outcome)") }
+            XCTAssertEqual(frames, 44_100)
+            XCTAssertEqual(unused, ["system.wav"])
+        }
+    }
+
+    @MainActor
+    func testAnInterruptedRecordingOver4GBIsReadToItsEnd() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileSize: UInt64 = 4_500_000_000
+        var audioStart: UInt64 = 0
+        let (service, _) = try await interruptRecording(in: root, fileNames: ["long.wav"]) { url in
+            try writeUnfinishedWAV(to: url)
+            audioStart = UInt64(try Data(contentsOf: url).count - 88_200)
+            // Extended without writing: the added silence takes no disk space.
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: fileSize)
+            try handle.close()
+        }
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        var frames: AVAudioFramePosition = 0
+        let outcome = await recovery.retry(recovered) { frames = try AVAudioFile(forReading: $0).length }
+
+        guard case .succeeded = outcome else { return XCTFail("Expected success, got \(outcome)") }
+        XCTAssertEqual(UInt64(frames), (fileSize - audioStart) / 2)
+    }
+
+    @MainActor
+    func testARecordingOver4GBThatCannotBeReadInFullFailsAndIsKept() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (service, audioURLs) = try await interruptRecording(in: root, fileNames: ["long.wav"]) { url in
+            try writeUnfinishedWAV(to: url)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.seek(toOffset: 12)
+            try handle.write(contentsOf: Data("LIST".utf8))
+            try handle.truncate(atOffset: 4_500_000_000)
+            try handle.close()
+        }
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        let outcome = await recovery.retry(recovered) { _ in XCTFail("A cut-off recording must not be transcribed") }
+
+        guard case .failed(let error) = outcome else { return XCTFail("Expected a failure, got \(outcome)") }
+        XCTAssertTrue(error.localizedDescription.contains("4 GB"), error.localizedDescription)
         XCTAssertTrue(FileManager.default.fileExists(atPath: audioURLs[0].path))
         XCTAssertEqual(service.loadDrafts().count, 1)
     }
