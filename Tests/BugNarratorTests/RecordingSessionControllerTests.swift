@@ -400,6 +400,31 @@ final class RecordingSessionControllerTests: XCTestCase {
         XCTAssertEqual(harness.artifactsService.loadDrafts().first?.audioFileNames, ["mixed.m4a"])
     }
 
+    func testSourceFilesAreDeletedOnlyOnceTheDraftNamesTheFinishedFile() async throws {
+        for draftCanBeSaved in [true, false] {
+            let harness = try RecordingSessionControllerHarness()
+            defer { harness.cleanup() }
+            let source = try harness.makeRecordedAudio(fileName: "source")
+            var mixed = try harness.makeRecordedAudio(fileName: "mixed")
+            mixed.replacedFileURLs = [source.fileURL]
+            harness.audioRecorder.activeRecordingFileURLs = [source.fileURL]
+            harness.audioRecorder.stopResults = [.success(mixed)]
+            _ = await harness.controller.startSession(statusPhase: .idle, activityReason: "Test")
+            var sourceExistedAtSave = false
+            harness.artifactsService.onSaveDraft = {
+                sourceExistedAtSave = FileManager.default.fileExists(atPath: source.fileURL.path)
+                if !draftCanBeSaved { throw CocoaError(.fileWriteOutOfSpace) }
+            }
+
+            _ = try await harness.controller.stopRecording()
+
+            XCTAssertTrue(sourceExistedAtSave)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: source.fileURL.path), !draftCanBeSaved)
+            harness.controller.cleanupPendingRecordedAudioIfNeeded(debugMode: false)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: source.fileURL.path))
+        }
+    }
+
     func testDiscardingDeletesTheAudioEvenWhenTheRecorderAlreadyFailed() async throws {
         let harness = try RecordingSessionControllerHarness()
         defer { harness.cleanup() }

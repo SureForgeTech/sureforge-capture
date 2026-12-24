@@ -610,6 +610,46 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(harness.appState.activeRecordingSession)
     }
 
+    func testAudioKeptAfterAFailedSaveGoesWithTheTranscript() async throws {
+        for saves in [true, false] {
+            let harness = AppStateHarness()
+            defer { harness.cleanup() }
+            let audio = try harness.makeRecordedAudio(fileName: "kept")
+            await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+            let indexURL = harness.rootDirectoryURL.appendingPathComponent("sessions.index.json")
+            try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+            let (draft, _) = try await stop(harness, with: .success(audio), audioContents: [:])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: audio.fileURL.path))
+            try FileManager.default.removeItem(at: indexURL)
+
+            if saves {
+                harness.appState.saveCurrentTranscriptToHistory()
+            } else {
+                harness.appState.deleteSessions(withIDs: [draft.sessionID])
+            }
+
+            XCTAssertEqual(harness.appState.status.phase, .success)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: audio.fileURL.path))
+            let movedURL = draft.artifactsDirectoryURL.appendingPathComponent(audio.fileURL.lastPathComponent)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: movedURL.path), saves)
+        }
+    }
+
+    func testTheStatusDoesNotSayRecordingWhileTheRecordingIsFinished() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.audioRecorder.suspendStop = true
+        await harness.appState.startSession()
+        let stopping = Task { await harness.appState.stopSession() }
+        await waitUntil { harness.audioRecorder.stopCallCount > 0 }
+
+        XCTAssertEqual(harness.appState.status, .transcribing("Finishing the recording..."))
+
+        harness.audioRecorder.resumeStop(with: .failure(AppError.recordingFailure("The mix failed.")))
+        await stopping.value
+        XCTAssertEqual(harness.appState.status.phase, .error)
+    }
+
     func testAnUnexpectedFailureAfterTheStopKeepsTheFinishedAudio() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
@@ -738,7 +778,9 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.clipboardService.copiedStrings.last, "Transcript survived local save failure.")
         XCTAssertTrue(didOpenTranscriptWindow)
         XCTAssertNil(harness.appState.activeRecordingSession)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: recordedAudio.fileURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recordedAudio.fileURL.path))
+        XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [recordedAudio.fileURL])
+        XCTAssertTrue(harness.appState.status.detail?.contains("choose Retry under the unfinished recording") == true)
 
         let screenshotPath = try XCTUnwrap(harness.appState.currentTranscript?.screenshots.first?.filePath)
         XCTAssertTrue(FileManager.default.fileExists(atPath: screenshotPath))
@@ -772,7 +814,7 @@ final class AppStateTests: XCTestCase {
         await Task.yield()
 
         XCTAssertEqual(harness.audioRecorder.stopCallCount, 1)
-        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertEqual(harness.appState.status.phase, .transcribing)
 
         harness.audioRecorder.resumeStop(with: .success(recordedAudio))
 

@@ -16,7 +16,7 @@ final class TranscriptPersistenceFailurePresenter {
         self.sessionLibraryLogger = sessionLibraryLogger
     }
 
-    func present(_ error: Error, sessionID: UUID) {
+    func present(_ error: Error, sessionID: UUID, keptNotice: String? = nil) {
         let normalizedError = errorPresenter.normalizeError(
             error,
             operation: .sessionLibrary,
@@ -32,7 +32,10 @@ final class TranscriptPersistenceFailurePresenter {
             metadata: metadata
         )
         errorPresenter.setStatus(
-            .error("Transcript ready, but \(appError.userMessage(for: errorPresenter.activeProvider))"),
+            .error(
+                ["Transcript ready, but \(appError.userMessage(for: errorPresenter.activeProvider))", keptNotice]
+                    .compactMap { $0 }.joined(separator: " ")
+            ),
             error: appError
         )
         showTranscriptWindow()

@@ -97,6 +97,10 @@ final class PostTranscriptionStatusPresenter {
         self.showTranscriptWindow = showTranscriptWindow
     }
 
+    func presentFinishingRecording() {
+        setStatus(.transcribing("Finishing the recording..."))
+    }
+
     func presentUploadProgress() {
         setStatus(.transcribing(recordingStatusMessages.transcriptionUploadProgressMessage()))
     }

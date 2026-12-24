@@ -2,7 +2,28 @@ import Foundation
 import XCTest
 @testable import BugNarrator
 
+/// A folder in place of an audio file, with a part that cannot be read: copying it
+/// fails halfway and leaves a partial copy, as a failing disk can.
+func makePartlyUnreadableAudio(in directoryURL: URL) throws -> RecordedAudio {
+    let url = directoryURL.appendingPathComponent("partial-source.m4a", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    for name in ["1", "2"] { try Data("audio".utf8).write(to: url.appendingPathComponent(name)) }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.appendingPathComponent("2").path)
+    return RecordedAudio(fileURL: url, duration: 1)
+}
+
 final class SessionArtifactsServiceTests: XCTestCase {
+    func testAFailedCopyLeavesNoPartialFile() throws {
+        let base = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let folder = try service.createArtifactsDirectory(for: UUID())
+        let source = try makePartlyUnreadableAudio(in: base)
+
+        XCTAssertThrowsError(try service.preserveRecordedAudio(source, in: folder))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
+    }
+
     func testRemoveArtifactsDirectoryOnlyDeletesManagedDirectories() throws {
         let rootDirectoryURL = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }

@@ -469,6 +469,8 @@ final class AppState: ObservableObject {
             reason: "Stopping the active session cancels pending screenshot selection."
         )
         recordingSessionController.prepareForStopSession()
+        // Combining two tracks can take a while, and nothing is recorded any more.
+        postTranscriptionStatusPresenter.presentFinishingRecording()
         let request = settingsStore.transcriptionRequest
 
         do {

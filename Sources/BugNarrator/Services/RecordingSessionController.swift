@@ -136,8 +136,12 @@ final class RecordingSessionController: ObservableObject {
         // in case the app stops again before the transcript is saved.
         if var recordingSession = activeRecordingSession {
             recordingSession.audioFileNames = [recordedAudio.fileURL.lastPathComponent]
-            updateActiveRecordingSession(recordingSession)
+            activeRecordingSession = recordingSession
+            // Without a saved draft the old one still names the source files, so
+            // they stay until the pending audio is cleaned up.
+            guard saveDraft(recordingSession) else { return recordedAudio }
         }
+        recordedAudio.replacedFileURLs.forEach { try? fileManager.removeItem(at: $0) }
         return recordedAudio
     }
 
@@ -223,7 +227,9 @@ final class RecordingSessionController: ObservableObject {
         }
 
         if !debugMode {
-            try? fileManager.removeItem(at: pendingRecordedAudio.fileURL)
+            for url in [pendingRecordedAudio.fileURL] + pendingRecordedAudio.replacedFileURLs {
+                try? fileManager.removeItem(at: url)
+            }
             recordingLogger.debug(
                 "temporary_audio_removed",
                 "Removed the temporary recorded audio file after use.",
@@ -251,15 +257,18 @@ private enum RecordingTransition {
 private extension RecordingSessionController {
     /// A draft save failure must not block a recording, but it must not be silent
     /// either: the recovery path would quietly stop working (#960's lesson).
-    func saveDraft(_ draft: RecordingSessionDraft) {
+    @discardableResult
+    func saveDraft(_ draft: RecordingSessionDraft) -> Bool {
         do {
             try artifactsService.saveDraft(draft)
+            return true
         } catch {
             recordingLogger.warning(
                 "recording_draft_save_failed",
                 "Could not persist the in-progress recording draft; interrupted-run recovery will not find it.",
                 metadata: ["session_id": draft.sessionID.uuidString, "error": error.localizedDescription]
             )
+            return false
         }
     }
 }

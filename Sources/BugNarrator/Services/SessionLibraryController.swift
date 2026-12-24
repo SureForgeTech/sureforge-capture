@@ -104,6 +104,8 @@ final class SessionLibraryController: ObservableObject {
         }
 
         try transcriptStore.add(currentTranscript)
+        RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
+            .keepAudio(ofSavedSession: currentTranscript.id)
         selectedTranscriptID = currentTranscript.id
         logger.info(
             "unsaved_transcript_persisted",
@@ -237,6 +239,8 @@ final class SessionLibraryController: ObservableObject {
     }
 
     private func cleanupArtifactsForDeletedSession(_ session: TranscriptSession) {
+        // Before its folder, which holds the draft that names the audio.
+        RecoveredRecordingDraftRecovery(artifactsService: artifactsService).deleteAudio(ofSession: session.id)
         if let artifactsDirectoryURL = session.artifactsDirectoryURL {
             artifactsService.removeArtifactsDirectory(at: artifactsDirectoryURL)
             return

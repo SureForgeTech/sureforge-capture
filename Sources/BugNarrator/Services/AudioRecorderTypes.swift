@@ -4,6 +4,9 @@ import Foundation
 struct RecordedAudio {
     let fileURL: URL
     let duration: TimeInterval
+    /// Files this one was combined from, still on disk. Delete them only when the
+    /// session's draft names this file, or a crash in between would lose the audio.
+    var replacedFileURLs: [URL] = []
 }
 
 @MainActor
