@@ -5,11 +5,11 @@ const config = {
   title: 'BugNarrator Docs',
   tagline: 'Narrate a testing session anywhere on your Mac. Get back filed issues and a searchable archive.',
   favicon: 'img/favicon.png',
-  url: 'https://abd-enterprises.github.io',
-  baseUrl: '/bug-narrator/',
+  url: 'https://sureforgetech.github.io',
+  baseUrl: '/sureforge-capture/',
   trailingSlash: true,
-  organizationName: 'ABD-Enterprises',
-  projectName: 'bug-narrator',
+  organizationName: 'SureForgeTech',
+  projectName: 'sureforge-capture',
   onBrokenLinks: 'throw',
   markdown: {
     hooks: {
@@ -46,7 +46,7 @@ const config = {
           position: 'left'
         },
         {
-          href: 'https://github.com/ABD-Enterprises/bug-narrator',
+          href: 'https://github.com/SureForgeTech/sureforge-capture',
           label: 'GitHub',
           position: 'right'
         }
@@ -67,8 +67,8 @@ const config = {
         {
           title: 'Maintainers',
           items: [
-            { label: 'Release Process (Repo)', href: 'https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/release/release-process.md' },
-            { label: 'Roadmap History (Repo)', href: 'https://github.com/ABD-Enterprises/bug-narrator/blob/main/docs/roadmap/roadmap.md' }
+            { label: 'Release Process (Repo)', href: 'https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/release/release-process.md' },
+            { label: 'Roadmap History (Repo)', href: 'https://github.com/SureForgeTech/sureforge-capture/blob/main/docs/roadmap/roadmap.md' }
           ]
         }
       ],
