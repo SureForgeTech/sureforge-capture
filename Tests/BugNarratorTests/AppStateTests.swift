@@ -847,6 +847,22 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.recoveredRecordingDrafts.map(\.draft.sessionID), [sessionID])
     }
 
+    func testDeletingASessionSaysWhenItsFileStays() throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let session = makeSampleTranscriptSession(index: 1)
+        try harness.transcriptStore.add(session)
+        let fileURL = harness.rootDirectoryURL.appendingPathComponent("Sessions/\(session.id.uuidString).json")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: fileURL.path)
+
+        harness.appState.deleteSessions(withIDs: [session.id])
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: fileURL.path)
+
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertTrue(harness.appState.status.detail?.contains("its file could not be deleted") == true)
+        XCTAssertNil(harness.appState.storageRecoveryMessage)
+    }
+
     func testDroppingAnOldSessionDeletesItsAudioOutsideItsFolder() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Evict-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

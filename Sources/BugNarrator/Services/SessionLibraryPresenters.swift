@@ -31,14 +31,21 @@ enum TranscriptSaveStatusPresenter {
 }
 
 enum SessionDeletionStatusPresenter {
-    static func status(deletedCount: Int, leftAudio: Bool = false) -> AppStatus? {
-        guard !leftAudio else {
-            return .error("Some audio could not be deleted. Its recording is listed as unfinished again; choose Delete there to try again.")
-        }
+    static func status(deletedCount: Int, leftAudio: Bool = false, leftFiles: Bool = false) -> AppStatus? {
         guard deletedCount > 0 else {
             return nil
         }
 
+        var problems: [String] = []
+        if leftAudio {
+            problems.append("Some audio could not be deleted. Its recording is listed as unfinished again; choose Delete there to try again.")
+        }
+        if leftFiles {
+            problems.append("A deleted session is no longer listed, but its file could not be deleted. SureForge Capture tries again at the next save and the next start.")
+        }
+        guard problems.isEmpty else {
+            return .error(problems.joined(separator: " "))
+        }
         return .success(deletedCount == 1 ? "Deleted 1 session." : "Deleted \(deletedCount) sessions.")
     }
 }
@@ -68,8 +75,10 @@ final class SessionLibraryStatusPresenter {
         }
     }
 
-    func presentDeletedCount(_ deletedCount: Int, leftAudio: Bool = false) {
-        if let status = SessionDeletionStatusPresenter.status(deletedCount: deletedCount, leftAudio: leftAudio) {
+    func presentDeletedCount(_ deletedCount: Int, leftAudio: Bool = false, leftFiles: Bool = false) {
+        if let status = SessionDeletionStatusPresenter.status(
+            deletedCount: deletedCount, leftAudio: leftAudio, leftFiles: leftFiles
+        ) {
             errorPresenter.setStatus(status)
         }
     }

@@ -147,48 +147,180 @@ final class TranscriptStoreTests: XCTestCase {
         }
     }
 
-    func testARebuildKeepsFilesItCannotReadAndListsNoSessionTwice() throws {
+    func testARebuildLeavesOtherFilesAloneAndListsNoSessionTwice() throws {
         let library = try LibraryWithoutIndex()
         defer { library.cleanup() }
-        let damaged = try library.write(Data("damaged".utf8), "\(UUID().uuidString).json")
-        let copy = try library.write(Data(contentsOf: library.bodyURL), "\(UUID().uuidString).json")
-        // An earlier rebuild stopped after setting this one aside.
-        let earlier = try library.write(Data("earlier".utf8), "\(UUID().uuidString).json.unreadable")
+        let damagedName = "\(UUID().uuidString).json"
+        _ = try library.write(Data("damaged".utf8), damagedName)
+        _ = try library.write(Data("earlier".utf8), damagedName + ".unreadable")
+        _ = try library.write(Data(contentsOf: library.bodyURL), "\(UUID().uuidString).json")
+        let others = try library.sessionFiles().filter { $0.key != library.bodyURL.lastPathComponent }
 
         let store = library.open()
 
         XCTAssertEqual(store.allStoredSessionIDs(), [library.session.id])
         XCTAssertEqual(store.lastLoadRecoveryEvent, TranscriptStoreRecoveryEvent(
-            source: .rebuiltIndex, recoveredSessionCount: 1, unreadableFileCount: 3
+            source: .rebuiltIndex, recoveredSessionCount: 1, unreadableFileCount: 1, misnamedFileCount: 1
         ))
-        XCTAssertTrue(store.lastLoadRecoveryEvent?.userMessage.contains("3 session files could not be read") == true)
+        let message = try XCTUnwrap(store.lastLoadRecoveryEvent?.userMessage)
+        XCTAssertTrue(message.contains("1 session file could not be read."))
+        XCTAssertTrue(message.contains("1 session file, such as a copy,"))
+        XCTAssertTrue(message.contains("A session you deleted is listed again if"))
         try store.add(makeSampleTranscriptSession(index: 2))
-        try store.removeSessions(withIDs: [library.session.id])
-        XCTAssertEqual(try Data(contentsOf: damaged.appendingPathExtension("unreadable")), Data("damaged".utf8))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.appendingPathExtension("unreadable").path))
-        XCTAssertEqual(try Data(contentsOf: earlier), Data("earlier".utf8))
+        try store.removeSessions(withIDs: Set(store.allStoredSessionIDs()))
+        XCTAssertEqual(try library.sessionFiles(), others)
     }
 
-    func testARebuildThatCannotFinishLosesNothingAndRunsAgain() throws {
+    func testAFileThatCannotBeReadNowPostponesTheRebuild() throws {
         let library = try LibraryWithoutIndex()
         defer { library.cleanup() }
-        let damaged = try library.write(Data("damaged".utf8), "\(UUID().uuidString).json")
-
-        // The key cannot be read: the files are not damaged, so nothing is renamed.
-        let locked = library.open(FailingProtector(failsToRead: true))
-        XCTAssertEqual(locked.lastLoadRecoveryEvent?.source, .failed)
-        XCTAssertThrowsError(try locked.add(makeSampleTranscriptSession(index: 2)))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.path))
-
-        // The index cannot be written, as when the app stops just before.
-        let interrupted = library.open(FailingProtector(failsToRead: false))
-        XCTAssertEqual(interrupted.lastLoadRecoveryEvent?.source, .failed)
-        XCTAssertThrowsError(try interrupted.add(makeSampleTranscriptSession(index: 2)))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: library.bodyURL.path))
+        let other = makeSampleTranscriptSession(index: 3)
+        let otherURL = try library.write(JSONEncoder().encode(other), "\(other.id.uuidString).json")
+        let before = try library.sessionFiles()
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: otherURL.path)
 
         let store = library.open()
-        XCTAssertEqual(store.allStoredSessionIDs(), [library.session.id])
+        XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .rebuildPostponed)
+        XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+        XCTAssertFalse(library.hasIndex)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: otherURL.path)
+        XCTAssertEqual(try library.sessionFiles(), before)
+        try store.add(makeSampleTranscriptSession(index: 2))
+        XCTAssertEqual(store.sessionCount, 3)
+        XCTAssertEqual(store.session(with: other.id), other)
+    }
+
+    func testAMissingOrWrongKeyPostponesTheRebuild() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        let rightKey = MockKeychainService(), wrongKey = MockKeychainService(), noKey = MockKeychainService()
+        let encrypted = makeSampleTranscriptSession(index: 3)
+        let encryptedURL = try library.write(
+            KeychainSessionDataProtector(keychainService: rightKey).protect(JSONEncoder().encode(encrypted)),
+            "\(encrypted.id.uuidString).json"
+        )
+        _ = try KeychainSessionDataProtector(keychainService: wrongKey).protect(Data())
+        let before = try library.sessionFiles()
+
+        for keychain in [noKey, wrongKey] {
+            let store = library.open(KeychainSessionDataProtector(keychainService: keychain))
+            XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .rebuildPostponed)
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+            XCTAssertEqual(try library.sessionFiles(), before)
+            XCTAssertFalse(library.hasIndex)
+        }
+        XCTAssertTrue(noKey.values.isEmpty, "Reading must not replace a missing key.")
+
+        // The key opens one file, so the other one is damaged.
+        _ = try library.write(Data(contentsOf: encryptedURL).dropLast() + [0], "\(UUID().uuidString).json")
+        let store = library.open(KeychainSessionDataProtector(keychainService: rightKey))
+        XCTAssertEqual(Set(store.allStoredSessionIDs()), [library.session.id, encrypted.id])
         XCTAssertEqual(store.lastLoadRecoveryEvent?.unreadableFileCount, 1)
+    }
+
+    func testARebuildThatCannotFinishChangesNothingAndRunsAgain() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        _ = try library.write(Data("damaged".utf8), "\(UUID().uuidString).json")
+        let before = try library.sessionFiles()
+
+        // The key or the index fails, as when the app stops at that point.
+        for failsToRead in [true, false] {
+            let store = library.open(FailingProtector(failsToRead: failsToRead))
+            XCTAssertEqual(store.lastLoadRecoveryEvent?.source, failsToRead ? .rebuildPostponed : .failed)
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+            XCTAssertEqual(try library.sessionFiles(), before)
+            XCTAssertFalse(library.hasIndex)
+        }
+        XCTAssertEqual(library.open().allStoredSessionIDs(), [library.session.id])
+    }
+
+    func testTheMigrationMarkerAllowsARebuildButNotAnEmptyLibrary() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        try Data("partitioned".utf8).write(to: library.root.appendingPathComponent("sessions.migrated"))
+        let body = try Data(contentsOf: library.bodyURL)
+        try FileManager.default.removeItem(at: library.bodyURL)
+        _ = try library.write(Data("half".utf8), ".dat.nosync1234.AbCdEf")
+
+        // There was a history, and all of it is gone. It must not look like a first start.
+        XCTAssertEqual(library.open().lastLoadRecoveryEvent?.source, .failed)
+
+        try body.write(to: library.bodyURL)
+        XCTAssertEqual(library.open().allStoredSessionIDs(), [library.session.id])
+    }
+
+    func testASaveNeverDeletesASessionThatTheIndexDoesNotKnow() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        var removedFolders: [URL] = []
+        let store = TranscriptStore(
+            storageURL: library.root.appendingPathComponent("sessions.json"),
+            artifactsRemover: { removedFolders.append($0); return .removed }
+        )
+        let unknown = TranscriptSession(
+            id: UUID(), createdAt: Date(), transcript: "Unknown.", duration: 1, model: "whisper-1",
+            languageHint: nil, prompt: nil, artifactsDirectoryPath: library.root.appendingPathComponent("Shots").path
+        )
+        let unknownURL = try library.write(JSONEncoder().encode(unknown), "\(unknown.id.uuidString).json")
+
+        try store.add(makeSampleTranscriptSession(index: 2))
+        try store.removeSessions(withIDs: [library.session.id])
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unknownURL.path))
+        XCTAssertEqual(removedFolders, [])
+        // Nor does a save of that session that fails.
+        let indexURL = library.root.appendingPathComponent("sessions.index.json")
+        try FileManager.default.removeItem(at: indexURL)
+        try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try store.add(unknown))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unknownURL.path))
+    }
+
+    func testADeletedSessionWhoseFileStayedIsDeletedLater() throws {
+        for hasDraft in [false, true] {
+            let library = try LibraryWithoutIndex()
+            defer { library.cleanup() }
+            var removedFolders: [URL] = []
+            func open() -> TranscriptStore {
+                TranscriptStore(
+                    storageURL: library.root.appendingPathComponent("sessions.json"),
+                    artifactsRemover: { removedFolders.append($0); return .removed }
+                )
+            }
+            let folder = library.root.appendingPathComponent("Shots")
+            let session = TranscriptSession(
+                id: UUID(), createdAt: Date(), transcript: "Delete me.", duration: 1, model: "whisper-1",
+                languageHint: nil, prompt: nil, artifactsDirectoryPath: folder.path
+            )
+            let bodyURL = library.root.appendingPathComponent("Sessions/\(session.id.uuidString).json")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if hasDraft {
+                try Data().write(to: folder.appendingPathComponent(SessionArtifactsService.draftFileName))
+            }
+            let store = TranscriptStore(storageURL: library.root.appendingPathComponent("sessions.json"))
+            try store.add(session)
+
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bodyURL.path)
+            try store.removeSessions(withIDs: [session.id])
+            XCTAssertTrue(store.lastRemovalLeftFiles)
+            XCTAssertNotEqual(store.lastLoadRecoveryEvent?.source, .retentionEviction)
+            XCTAssertEqual(open().allStoredSessionIDs(), [library.session.id])
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: bodyURL.path)
+            removedFolders = []
+
+            let reopened = open()
+            XCTAssertFalse(FileManager.default.fileExists(atPath: bodyURL.path))
+            XCTAssertNil(reopened.lastLoadRecoveryEvent)
+            XCTAssertEqual(removedFolders.map(\.path), hasDraft ? [] : [folder.path], "A draft is an unfinished recording.")
+
+            // Saved again by the run that still wants to delete it, it stays.
+            try store.add(session)
+            XCTAssertEqual(open().session(with: session.id), session)
+            try store.removeSessions(withIDs: [session.id])
+            XCTAssertFalse(store.lastRemovalLeftFiles)
+        }
     }
 
     func testNoIndexIsRebuiltWhenThatIsNotClearlySafe() throws {
@@ -198,7 +330,8 @@ final class TranscriptStoreTests: XCTestCase {
             ("sessions.index.backup.json", Data("damaged".utf8)),
             ("sessions.index.v3.json", newer),
             ("sessions.json", try JSONEncoder().encode([makeSampleTranscriptSession(index: 5)])),
-            ("Sessions/\(UUID().uuidString).json", newer)
+            ("Sessions/\(UUID().uuidString).json", newer),
+            ("Sessions/\(UUID().uuidString).json", Data(#"{"id":"1","format":3}"#.utf8))
         ]
         for (name, contents) in cases {
             let library = try LibraryWithoutIndex()
@@ -781,6 +914,19 @@ private struct LibraryWithoutIndex {
         let url = root.appendingPathComponent("Sessions").appendingPathComponent(name)
         try data.write(to: url)
         return url
+    }
+
+    var hasIndex: Bool {
+        ["sessions.index.json", "sessions.index.backup.json"].contains {
+            FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path)
+        }
+    }
+
+    func sessionFiles() throws -> [String: Data] {
+        let folder = root.appendingPathComponent("Sessions")
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path).reduce(into: [:]) {
+            $0[$1] = try Data(contentsOf: folder.appendingPathComponent($1))
+        }
     }
 
     func cleanup() { try? FileManager.default.removeItem(at: root) }

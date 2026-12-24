@@ -127,6 +127,8 @@ final class SessionLibraryController: ObservableObject {
     /// Some audio of the last deleted sessions could not be deleted.
     private(set) var lastDeletionLeftAudio = false
 
+    var lastDeletionLeftFiles: Bool { transcriptStore.lastRemovalLeftFiles }
+
     @discardableResult
     func deleteSessions(withIDs ids: Set<UUID>) throws -> Int {
         guard !ids.isEmpty else {

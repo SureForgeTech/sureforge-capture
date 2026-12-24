@@ -109,6 +109,7 @@ final class SessionLibraryControllerTests: XCTestCase {
 
     func testSessionDeletionStatusPresenterMapsDeletedCounts() {
         XCTAssertNil(SessionDeletionStatusPresenter.status(deletedCount: 0))
+        XCTAssertNil(SessionDeletionStatusPresenter.status(deletedCount: 0, leftAudio: true, leftFiles: true))
         XCTAssertEqual(
             SessionDeletionStatusPresenter.status(deletedCount: 1),
             .success("Deleted 1 session.")

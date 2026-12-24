@@ -55,10 +55,14 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
 
         let encryptedData = data.dropFirst(Self.payloadPrefix.count)
         let sealedBox = try AES.GCM.SealedBox(combined: encryptedData)
-        return try AES.GCM.open(sealedBox, using: symmetricKey())
+        // A new key could not open it, and would take the place of the missing one.
+        guard let key = try storedKey() else {
+            throw AppError.storageFailure("The key of the encrypted session data is not in the keychain.")
+        }
+        return try AES.GCM.open(sealedBox, using: key)
     }
 
-    private func symmetricKey() throws -> SymmetricKey {
+    private func storedKey() throws -> SymmetricKey? {
         if let storedValue = try keychainService.string(
             forService: Self.service,
             account: Self.account,
@@ -68,6 +72,11 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
            keyData.count == 32 {
             return SymmetricKey(data: keyData)
         }
+        return nil
+    }
+
+    private func symmetricKey() throws -> SymmetricKey {
+        if let key = try storedKey() { return key }
 
         var keyData = Data(count: 32)
         let status = keyData.withUnsafeMutableBytes { buffer -> OSStatus in
