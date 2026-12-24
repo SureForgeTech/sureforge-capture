@@ -38,7 +38,10 @@ struct AppServiceContainer {
             privacyDataExporter: PrivacyDataExporter(),
             telemetryRecorder: OperationalTelemetryRecorder(),
             localPrivacyDataManager: LocalPrivacyDataManager(
-                temporaryDirectoryURL: FileManager.default.temporaryDirectory
+                appSupportURL: AppSupportLocation.appDirectory(),
+                temporaryDirectoryURL: FileManager.default.temporaryDirectory,
+                telemetryRecorder: OperationalTelemetryRecorder(),
+                diagnosticsStore: BugNarratorDiagnostics.store
             ),
             recordingTimer: RecordingTimerViewModel()
         )

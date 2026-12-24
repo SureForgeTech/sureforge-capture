@@ -56,7 +56,7 @@ final class LocalDataDeletionControllerTests: XCTestCase {
         let outcome = try await harness.controller.deleteAllLocalData(currentTranscript: nil)
 
         XCTAssertEqual(outcome.deletedSessionCount, 0)
-        XCTAssertEqual(outcome.statusMessage, "Cleared local diagnostics and export history.")
+        XCTAssertEqual(outcome.statusMessage, "Cleared any unfinished recordings, local diagnostics, and export history.")
         XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 1)
     }
 

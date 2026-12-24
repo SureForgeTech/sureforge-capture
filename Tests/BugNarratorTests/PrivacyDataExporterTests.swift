@@ -266,7 +266,8 @@ final class PrivacyDataExporterTests: XCTestCase {
         try fixture.write("LocalTranscription/keep")
         let ours = ["Recovery-\(UUID().uuidString)", "Chunk-\(UUID().uuidString).m4a", "Preflight-\(UUID().uuidString).m4a"]
             .map { fixture.temporaryURL.appendingPathComponent("BugNarrator-" + $0) }
-        let others = ["BugNarrator-Recovery-notes", "BugNarrator-Server-\(UUID().uuidString)", "other.m4a"]
+        let others = ["BugNarrator-Recovery-notes", "BugNarrator-Recovery-\(UUID().uuidString)-my-notes.txt",
+                      "BugNarrator-Recovery-\(UUID().uuidString).txt", "BugNarrator-Server-\(UUID().uuidString)", "other.m4a"]
             .map { fixture.temporaryURL.appendingPathComponent($0) }
         for url in ours + others { try Data("x".utf8).write(to: url) }
         // A link inside our folders goes; what it points to stays.
@@ -300,6 +301,24 @@ final class PrivacyDataExporterTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: lockedURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: otherURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
+    }
+
+    func testDeletingLocalDataReportsARecordingsFolderThatIsALinkEveryTime() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let sessionURL = try fixture.write("SessionAssets/a.png")
+        let audioURL = fixture.temporaryURL.appendingPathComponent("elsewhere.wav")
+        try Data("x".utf8).write(to: audioURL)
+        try FileManager.default.createSymbolicLink(
+            at: fixture.appSupportURL.appendingPathComponent("RecoveredRecordings"), withDestinationURL: fixture.temporaryURL
+        )
+
+        for _ in 1...2 {
+            let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+            XCTAssertEqual(undeleted, ["recorded audio (kept in another folder that a link points to)"])
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sessionURL.path))
     }
 
     @MainActor

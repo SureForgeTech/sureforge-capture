@@ -479,7 +479,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.status.phase, .success)
         XCTAssertEqual(
             harness.appState.status.detail,
-            "Cleared local diagnostics and export history."
+            "Cleared any unfinished recordings, local diagnostics, and export history."
         )
     }
 
@@ -649,6 +649,63 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.status, status)
     }
 
+    func testDeletingIsBlockedDuringARetryEvenWhenTheStatusChanges() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let sessionID = UUID()
+        let audioURL = harness.rootDirectoryURL.appendingPathComponent("retry.wav")
+        try writePlayableAudio(to: audioURL)
+        try harness.artifactsService.saveDraft(RecordingSessionDraft(
+            sessionID: sessionID,
+            artifactsDirectoryURL: try harness.artifactsService.createArtifactsDirectory(for: sessionID),
+            audioFileNames: ["retry.wav"]
+        ))
+        let other = TranscriptSession(
+            createdAt: Date(), transcript: "Other.", duration: 1, model: "whisper-1", languageHint: nil, prompt: nil
+        )
+        try harness.transcriptStore.add(other)
+        harness.appState.selectedTranscriptID = other.id
+        let recovered = try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first { $0.draft.sessionID == sessionID })
+        await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+        await harness.transcriptionClient.holdTranscription()
+        let retry = Task { await harness.appState.retryRecoveredRecordingDraft(recovered) }
+        for _ in 0..<500 {
+            if await harness.transcriptionClient.callCount > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        harness.appState.copyDisplayedTranscript()
+        XCTAssertEqual(harness.appState.status.phase, .success, "Copying replaces the status.")
+        await harness.appState.deleteAllLocalData()
+        harness.appState.deleteRecoveredRecordingDraft(recovered)
+
+        XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 0)
+        XCTAssertTrue(harness.appState.recoveredRecordingDrafts.contains(recovered))
+        await harness.transcriptionClient.resumeTranscription()
+        await retry.value
+        XCTAssertEqual(harness.appState.status.phase, .success)
+        XCTAssertFalse(harness.appState.localServerControlsDisabled, "The retry has ended.")
+    }
+
+    func testAnUnfinishedRecordingWithAnUnsavedTranscriptIsNotDeleted() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let (draft, _) = try await stop(
+            harness, with: .failure(AppError.recordingFailure("The mix failed.")), audioContents: ["mic": "audio"]
+        )
+        let recovered = try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first)
+        harness.appState.currentTranscript = TranscriptSession(
+            id: draft.sessionID, createdAt: Date(), transcript: "Unsaved.", duration: 1,
+            model: "whisper-1", languageHint: nil, prompt: nil
+        )
+
+        harness.appState.deleteRecoveredRecordingDraft(recovered)
+
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertTrue(harness.appState.status.detail?.contains("not saved yet") == true)
+        XCTAssertEqual(harness.appState.recoveredRecordingDrafts, [recovered])
+    }
+
     func testDeleteAllLocalDataWaitsForAStartingRecordingAndNamesWhatIsLeft() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
@@ -680,16 +737,19 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [finished.fileURL])
     }
 
+    private func writePlayableAudio(to url: URL) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
+        buffer.frameLength = 4_410
+        try AVAudioFile(forWriting: url, settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings).write(from: buffer)
+    }
+
     func testARetryWithoutOneTrackSaysSoInItsSuccessMessage() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
         let sessionID = UUID()
         let microphoneURL = harness.rootDirectoryURL.appendingPathComponent("t-recording-1.wav")
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
-        buffer.frameLength = 4_410
-        try AVAudioFile(forWriting: microphoneURL, settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings)
-            .write(from: buffer)
+        try writePlayableAudio(to: microphoneURL)
         try harness.artifactsService.saveDraft(RecordingSessionDraft(
             sessionID: sessionID,
             artifactsDirectoryURL: try harness.artifactsService.createArtifactsDirectory(for: sessionID),

@@ -11,7 +11,7 @@ struct LocalDataDeletionOutcome: Equatable {
         }
 
         if deletedSessionCount == 0 {
-            return "Cleared local diagnostics and export history."
+            return "Cleared any unfinished recordings, local diagnostics, and export history."
         }
 
         if deletedSessionCount == 1 {

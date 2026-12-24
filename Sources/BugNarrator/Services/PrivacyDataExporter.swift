@@ -179,14 +179,14 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
     private let telemetryRecorder: OperationalTelemetryRecorder
     private let diagnosticsStore: DiagnosticsLogStore
 
-    /// The temporary folder has no default: it is shared by everything the user runs,
-    /// so a test that left it out would delete the real app's files.
+    /// No place to delete from has a default: a test that left one out would delete
+    /// the real app's files.
     init(
         fileManager: FileManager = .default,
-        appSupportURL: URL = AppSupportLocation.appDirectory(fileManager: .default),
+        appSupportURL: URL,
         temporaryDirectoryURL: URL,
-        telemetryRecorder: OperationalTelemetryRecorder = OperationalTelemetryRecorder(),
-        diagnosticsStore: DiagnosticsLogStore = BugNarratorDiagnostics.store
+        telemetryRecorder: OperationalTelemetryRecorder,
+        diagnosticsStore: DiagnosticsLogStore
     ) {
         self.fileManager = fileManager
         self.appSupportURL = appSupportURL
@@ -212,9 +212,15 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
     /// files must not be deleted.
     @MainActor
     func clearLocalSupportArtifacts() async -> [String] {
-        var undeleted = Self.removableItems.filter { item in
-            !item.names.map { remove(appSupportURL.appendingPathComponent($0)) }.allSatisfy { $0 }
-        }.map(\.label)
+        var undeleted = Self.removableItems.compactMap { item -> String? in
+            let urls = item.names.map { appSupportURL.appendingPathComponent($0) }
+            let links = urls.filter(isLink)
+            let allRemoved = urls.filter { !links.contains($0) }.map(remove).allSatisfy { $0 }
+            // The files are outside the app's folder, so they are not ours to delete.
+            // The link stays, or the next deletion would report success.
+            guard links.isEmpty else { return "\(item.label) (kept in another folder that a link points to)" }
+            return allRemoved ? nil : item.label
+        }
         if !temporaryAudioURLs().map(remove).allSatisfy({ $0 }) {
             undeleted.append("temporary audio files")
         }
@@ -235,12 +241,19 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
         let names = (try? fileManager.contentsOfDirectory(atPath: temporaryDirectoryURL.path)) ?? []
         return names
             .filter { name in
-                ["Recovery", "Chunk", "Preflight", "ActivationProbe"].contains { kind in
-                    let prefix = "BugNarrator-\(kind)-"
-                    return name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count).prefix(36))) != nil
-                }
+                [("Recovery", [""]), ("Chunk", ["m4a"]), ("Preflight", ["m4a", "wav"]), ("ActivationProbe", ["m4a", "wav"])]
+                    .contains { kind, extensions in
+                        let prefix = "BugNarrator-\(kind)-"
+                        let file = String(name.dropFirst(prefix.count)) as NSString
+                        return name.hasPrefix(prefix) && extensions.contains(file.pathExtension)
+                            && UUID(uuidString: file.deletingPathExtension) != nil
+                    }
             }
             .map { temporaryDirectoryURL.appendingPathComponent($0) }
+    }
+
+    private func isLink(_ url: URL) -> Bool {
+        (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil
     }
 
     /// False when something is left. One file that cannot be deleted does not keep
