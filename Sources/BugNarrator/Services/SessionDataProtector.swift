@@ -26,6 +26,11 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
 
     private static let payloadPrefix = Data("BNENC1\n".utf8)
 
+    /// An encrypted file in a format this version does not know.
+    static func isFromNewerVersion(_ data: Data) -> Bool {
+        data.starts(with: Data("BNENC".utf8)) && !data.starts(with: payloadPrefix)
+    }
+
     let writesEncryptedPayloads = true
 
     private let keychainService: any KeychainServicing

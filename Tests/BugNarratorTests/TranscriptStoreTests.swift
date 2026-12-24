@@ -46,12 +46,14 @@ final class TranscriptStoreTests: XCTestCase {
         let files = UnreadableSessionDirectoryFileManager()
         let store = TranscriptStore(fileManager: files, storageURL: storage)
         XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .failed)
-        files.denyEnumeration = false
         XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+        files.denyEnumeration = false
+        try store.add(makeSampleTranscriptSession(index: 2))
+        XCTAssertEqual(store.sessionCount, 2)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Sessions/\(session.id).json").path))
     }
 
-    func testOrphanedBodiesWithoutIndexesDoNotBecomeAnEmptyWritableStore() throws {
+    func testMissingIndexesAreRebuiltFromTheSessionFiles() throws {
         let root = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = root.appendingPathComponent("sessions.json")
@@ -61,8 +63,162 @@ final class TranscriptStoreTests: XCTestCase {
             try FileManager.default.removeItem(at: root.appendingPathComponent(name))
         }
         let store = TranscriptStore(storageURL: storage)
-        XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+        try store.add(makeSampleTranscriptSession(index: 2))
+        XCTAssertEqual(store.sessionCount, 2)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Sessions/\(session.id).json").path))
+    }
+
+    /// The first save writes the folder, the session file, the index and its backup.
+    /// Each case is what is on disk when the app stops at that point.
+    @MainActor
+    func testACrashAtAnyStepOfTheFirstSaveLeavesAWorkingLibrary() throws {
+        let body = "Sessions/<id>.json", temporary = ".dat.nosync1234.AbCdEf"
+        let index = "sessions.index.json", backup = "sessions.index.backup.json"
+        let steps: [(files: [String], saved: Bool)] = [
+            ([], false),
+            (["Sessions/"], false),
+            (["Sessions/\(temporary)"], false),
+            ([body], true),
+            ([body, temporary], true),
+            ([body, index], true),
+            ([body, index, temporary], true),
+            ([body, index, backup], true)
+        ]
+        for step in steps {
+            let root = makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let artifacts = SessionArtifactsService(rootDirectoryURL: root.appendingPathComponent("SessionAssets"))
+            let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
+            let id = UUID()
+            let folder = try artifacts.createArtifactsDirectory(for: id)
+            let screenshotURL = folder.appendingPathComponent("shot.png")
+            try Data("shot".utf8).write(to: screenshotURL)
+            let audioURL = root.appendingPathComponent("RecoveredRecordings/a.wav")
+            try FileManager.default.createDirectory(
+                at: audioURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try Data("audio".utf8).write(to: audioURL)
+            try artifacts.saveDraft(RecordingSessionDraft(
+                sessionID: id, artifactsDirectoryURL: folder, audioFileNames: ["a.wav"]
+            ))
+            let session = TranscriptSession(
+                id: id, createdAt: Date(timeIntervalSince1970: 1), transcript: "First.", duration: 1,
+                model: "whisper-1", languageHint: nil, prompt: nil, artifactsDirectoryPath: folder.path
+            )
+            let complete = root.appendingPathComponent("complete")
+            try TranscriptStore(storageURL: complete.appendingPathComponent("sessions.json")).add(session)
+            let library = root.appendingPathComponent("library")
+            try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+            for file in step.files.map({ $0.replacingOccurrences(of: "<id>", with: id.uuidString) }) {
+                let url = library.appendingPathComponent(file)
+                try FileManager.default.createDirectory(
+                    at: file.hasSuffix("/") ? url : url.deletingLastPathComponent(), withIntermediateDirectories: true
+                )
+                if file.hasSuffix(temporary) {
+                    try Data("half".utf8).write(to: url)
+                } else if !file.hasSuffix("/") {
+                    try FileManager.default.copyItem(at: complete.appendingPathComponent(file), to: url)
+                }
+            }
+            func open() -> TranscriptStore {
+                TranscriptStore(
+                    storageURL: library.appendingPathComponent("sessions.json"),
+                    artifactsRemover: AppBootstrap.makeArtifactsRemover(artifactsService: artifacts)
+                )
+            }
+
+            let store = open()
+            XCTAssertEqual(store.allStoredSessionIDs(), step.saved ? [id] : [], "\(step.files)")
+            XCTAssertEqual(
+                recovery.recoveredDrafts(completedSessionIDs: Set(store.allStoredSessionIDs())).map(\.draft.sessionID),
+                step.saved ? [] : [id],
+                "It is listed once, as saved or as unfinished: \(step.files)"
+            )
+            let second = makeSampleTranscriptSession(index: 2)
+            XCTAssertNoThrow(try store.add(second), "\(step.files)")
+
+            let reopened = open()
+            XCTAssertNil(reopened.lastLoadRecoveryEvent)
+            XCTAssertEqual(Set(reopened.allStoredSessionIDs()), step.saved ? [id, second.id] : [second.id])
+            XCTAssertEqual(reopened.session(with: id), step.saved ? session : nil)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: screenshotURL.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
+            XCTAssertEqual(artifacts.loadDrafts().map(\.sessionID), [id], "The draft still names the audio.")
+        }
+    }
+
+    func testARebuildKeepsFilesItCannotReadAndListsNoSessionTwice() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        let damaged = try library.write(Data("damaged".utf8), "\(UUID().uuidString).json")
+        let copy = try library.write(Data(contentsOf: library.bodyURL), "\(UUID().uuidString).json")
+        // An earlier rebuild stopped after setting this one aside.
+        let earlier = try library.write(Data("earlier".utf8), "\(UUID().uuidString).json.unreadable")
+
+        let store = library.open()
+
+        XCTAssertEqual(store.allStoredSessionIDs(), [library.session.id])
+        XCTAssertEqual(store.lastLoadRecoveryEvent, TranscriptStoreRecoveryEvent(
+            source: .rebuiltIndex, recoveredSessionCount: 1, unreadableFileCount: 3
+        ))
+        XCTAssertTrue(store.lastLoadRecoveryEvent?.userMessage.contains("3 session files could not be read") == true)
+        try store.add(makeSampleTranscriptSession(index: 2))
+        try store.removeSessions(withIDs: [library.session.id])
+        XCTAssertEqual(try Data(contentsOf: damaged.appendingPathExtension("unreadable")), Data("damaged".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.appendingPathExtension("unreadable").path))
+        XCTAssertEqual(try Data(contentsOf: earlier), Data("earlier".utf8))
+    }
+
+    func testARebuildThatCannotFinishLosesNothingAndRunsAgain() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        let damaged = try library.write(Data("damaged".utf8), "\(UUID().uuidString).json")
+
+        // The key cannot be read: the files are not damaged, so nothing is renamed.
+        let locked = library.open(FailingProtector(failsToRead: true))
+        XCTAssertEqual(locked.lastLoadRecoveryEvent?.source, .failed)
+        XCTAssertThrowsError(try locked.add(makeSampleTranscriptSession(index: 2)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.path))
+
+        // The index cannot be written, as when the app stops just before.
+        let interrupted = library.open(FailingProtector(failsToRead: false))
+        XCTAssertEqual(interrupted.lastLoadRecoveryEvent?.source, .failed)
+        XCTAssertThrowsError(try interrupted.add(makeSampleTranscriptSession(index: 2)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: library.bodyURL.path))
+
+        let store = library.open()
+        XCTAssertEqual(store.allStoredSessionIDs(), [library.session.id])
+        XCTAssertEqual(store.lastLoadRecoveryEvent?.unreadableFileCount, 1)
+    }
+
+    func testNoIndexIsRebuiltWhenThatIsNotClearlySafe() throws {
+        let newer = Data("BNENC2\nx".utf8)
+        let cases: [(name: String, contents: Data)] = [
+            ("sessions.index.json", newer),
+            ("sessions.index.backup.json", Data("damaged".utf8)),
+            ("sessions.index.v3.json", newer),
+            ("sessions.json", try JSONEncoder().encode([makeSampleTranscriptSession(index: 5)])),
+            ("Sessions/\(UUID().uuidString).json", newer)
+        ]
+        for (name, contents) in cases {
+            let library = try LibraryWithoutIndex()
+            defer { library.cleanup() }
+            let url = library.root.appendingPathComponent(name)
+            try contents.write(to: url)
+
+            let store = library.open()
+
+            XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .failed, name)
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)), name)
+            XCTAssertEqual(try Data(contentsOf: url), contents, name)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: library.bodyURL.path), name)
+        }
+
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        try Data("damaged".utf8).write(to: library.bodyURL)
+        XCTAssertThrowsError(try library.open().add(makeSampleTranscriptSession(index: 2)), "Nothing can be read.")
+        XCTAssertEqual(try Data(contentsOf: library.bodyURL), Data("damaged".utf8))
     }
 
     func testLegacyCopiesAreRetiredAndCannotResurrectDeletedSessions() throws {
@@ -602,6 +758,44 @@ final class TranscriptStoreTests: XCTestCase {
         )
     }
 
+}
+
+/// A saved session whose index and backup index are missing.
+private struct LibraryWithoutIndex {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("NoIndex-\(UUID().uuidString)")
+    let session = makeSampleTranscriptSession(index: 1)
+    var bodyURL: URL { root.appendingPathComponent("Sessions/\(session.id.uuidString).json") }
+
+    init() throws {
+        try open().add(session)
+        for name in ["sessions.index.json", "sessions.index.backup.json"] {
+            try FileManager.default.removeItem(at: root.appendingPathComponent(name))
+        }
+    }
+
+    func open(_ protector: any SessionDataProtecting = PlaintextSessionDataProtector()) -> TranscriptStore {
+        TranscriptStore(storageURL: root.appendingPathComponent("sessions.json"), sessionDataProtector: protector)
+    }
+
+    func write(_ data: Data, _ name: String) throws -> URL {
+        let url = root.appendingPathComponent("Sessions").appendingPathComponent(name)
+        try data.write(to: url)
+        return url
+    }
+
+    func cleanup() { try? FileManager.default.removeItem(at: root) }
+}
+
+private struct FailingProtector: SessionDataProtecting {
+    let writesEncryptedPayloads = false
+    let failsToRead: Bool
+
+    func protect(_ data: Data) throws -> Data { throw KeychainError.interactionRequired }
+    func unprotect(_ data: Data) throws -> Data {
+        // Older files are plain text, so the others can still be read.
+        if failsToRead, data.starts(with: Data("damaged".utf8)) { throw KeychainError.interactionRequired }
+        return data
+    }
 }
 
 private final class UnreadableSessionDirectoryFileManager: FileManager {

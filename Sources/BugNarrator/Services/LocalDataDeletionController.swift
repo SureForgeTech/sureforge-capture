@@ -2,12 +2,22 @@ import Foundation
 
 struct LocalDataDeletionOutcome: Equatable {
     let deletedSessionCount: Int
+    /// Ends the name of an item that is a link to a folder outside the app's own.
+    static let linkedFolderNote = "(kept in another folder that a link points to)"
     /// Names of what is still on disk because it could not be deleted.
     var undeletedItems: [String] = []
 
     var statusMessage: String {
         guard undeletedItems.isEmpty else {
-            return "Some local data could not be deleted: \(undeletedItems.joined(separator: ", ")). Quit and reopen SureForge Capture, then choose Delete All Local Data again."
+            var message = "Some local data could not be deleted: \(undeletedItems.joined(separator: ", "))."
+            let linkedCount = undeletedItems.filter { $0.hasSuffix(Self.linkedFolderNote) }.count
+            if linkedCount > 0 {
+                message += " SureForge Capture does not delete files outside its own folder. Delete those files and the link in Finder."
+            }
+            if linkedCount < undeletedItems.count {
+                message += " Quit and reopen SureForge Capture, then choose Delete All Local Data again."
+            }
+            return message
         }
 
         if deletedSessionCount == 0 {

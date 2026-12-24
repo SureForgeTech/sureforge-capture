@@ -124,6 +124,9 @@ final class SessionLibraryController: ObservableObject {
         return try deleteSessions(withIDs: [displayedTranscript.id])
     }
 
+    /// Some audio of the last deleted sessions could not be deleted.
+    private(set) var lastDeletionLeftAudio = false
+
     @discardableResult
     func deleteSessions(withIDs ids: Set<UUID>) throws -> Int {
         guard !ids.isEmpty else {
@@ -143,7 +146,8 @@ final class SessionLibraryController: ObservableObject {
            transcriptStore.session(with: currentTranscript.id) == nil {
             sessionsToCleanup.append(currentTranscript)
         }
-        sessionsToCleanup.forEach(cleanupArtifactsForDeletedSession)
+        let audioWasDeleted = sessionsToCleanup.map(cleanupArtifactsForDeletedSession)
+        lastDeletionLeftAudio = audioWasDeleted.contains(false)
 
         if currentTranscript.map({ ids.contains($0.id) }) == true {
             currentTranscript = nil
@@ -238,15 +242,16 @@ final class SessionLibraryController: ObservableObject {
         return transcriptStore.libraryEntries.first?.id
     }
 
-    private func cleanupArtifactsForDeletedSession(_ session: TranscriptSession) {
+    /// Returns false when the session's audio could not be deleted.
+    private func cleanupArtifactsForDeletedSession(_ session: TranscriptSession) -> Bool {
         // Before its folder, which holds the draft that names the audio.
         // If that audio cannot be deleted, the recording is listed as unfinished again.
         guard RecoveredRecordingDraftRecovery(artifactsService: artifactsService).deleteAudio(ofSession: session.id) else {
-            return
+            return false
         }
         if let artifactsDirectoryURL = session.artifactsDirectoryURL {
             artifactsService.removeArtifactsDirectory(at: artifactsDirectoryURL)
-            return
+            return true
         }
 
         let directories = Set(
@@ -258,5 +263,6 @@ final class SessionLibraryController: ObservableObject {
         directories.forEach { directoryURL in
             artifactsService.removeArtifactsDirectory(at: directoryURL)
         }
+        return true
     }
 }

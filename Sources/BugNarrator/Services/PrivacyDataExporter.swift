@@ -218,7 +218,7 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
             let allRemoved = urls.filter { !links.contains($0) }.map(remove).allSatisfy { $0 }
             // The files are outside the app's folder, so they are not ours to delete.
             // The link stays, or the next deletion would report success.
-            guard links.isEmpty else { return "\(item.label) (kept in another folder that a link points to)" }
+            guard links.isEmpty else { return "\(item.label) \(LocalDataDeletionOutcome.linkedFolderNote)" }
             return allRemoved ? nil : item.label
         }
         if !temporaryAudioURLs().map(remove).allSatisfy({ $0 }) {

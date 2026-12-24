@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 final class TranscriptStore: ObservableObject {
@@ -313,6 +314,25 @@ final class TranscriptStore: ObservableObject {
             return
         }
 
+        if let rebuilt = rebuildMissingIndex() {
+            replaceState(with: rebuilt.entries, loadedSessions: [])
+            writesAllowed = true
+            lastLoadRecoveryEvent = rebuilt.entries.isEmpty ? nil : TranscriptStoreRecoveryEvent(
+                source: .rebuiltIndex,
+                recoveredSessionCount: rebuilt.entries.count,
+                unreadableFileCount: rebuilt.unreadableFileCount
+            )
+            logger.warning(
+                "session_index_rebuilt",
+                "The session index was missing and was rebuilt from the session files.",
+                metadata: [
+                    "session_count": "\(rebuilt.entries.count)",
+                    "unreadable_files": "\(rebuilt.unreadableFileCount)"
+                ]
+            )
+            return
+        }
+
         replaceState(with: [], loadedSessions: [])
         if fileManager.fileExists(atPath: storageURL.path) ||
             fileManager.fileExists(atPath: indexURL.path) ||
@@ -326,6 +346,68 @@ final class TranscriptStore: ObservableObject {
             lastLoadRecoveryEvent = nil
         }
         logger.info("session_store_empty", "No existing session history was found on disk.")
+    }
+
+    /// Rebuilds a missing index from the session files. A crash during the first save
+    /// leaves such a library: the session file is written before the index.
+    ///
+    /// Returns nil, and writes stay refused, when that is not clearly safe: an index or
+    /// another history file exists (it may be damaged, older or from a newer version),
+    /// the key is not available, or no session file can be read. The index is written
+    /// last, so after a crash in here the next launch does the same again.
+    private func rebuildMissingIndex() -> (entries: [SessionLibraryEntry], unreadableFileCount: Int)? {
+        guard let libraryFiles = try? fileManager.contentsOfDirectory(atPath: indexURL.deletingLastPathComponent().path),
+              !libraryFiles.contains(where: { $0.hasPrefix("sessions.") && $0 != migrationMarkerURL.lastPathComponent }),
+              let allNames = try? fileManager.contentsOfDirectory(atPath: sessionsDirectoryURL.path) else { return nil }
+        // An interrupted atomic write leaves a hidden temporary file, never a session.
+        let names = allNames.filter { !$0.hasPrefix(".") }
+        if names.isEmpty, !allNames.isEmpty, !libraryFiles.contains(migrationMarkerURL.lastPathComponent) {
+            return ([], 0)
+        }
+
+        var entries: [SessionLibraryEntry] = []
+        var unreadableNames: [String] = []
+        for name in names where name.hasSuffix(".json") {
+            guard let data = try? Data(contentsOf: sessionsDirectoryURL.appendingPathComponent(name)) else {
+                unreadableNames.append(name)
+                continue
+            }
+            guard !KeychainSessionDataProtector.isFromNewerVersion(data) else { return nil }
+            do {
+                let session = try decoder.decode(TranscriptSession.self, from: sessionDataProtector.unprotect(data))
+                // Sessions are looked up by file name. A copy under another name would
+                // list a session twice.
+                if name == sessionFileURL(for: session.id).lastPathComponent {
+                    entries.append(SessionLibraryEntry(session: session))
+                } else {
+                    unreadableNames.append(name)
+                }
+            } catch is DecodingError {
+                unreadableNames.append(name)
+            } catch is CryptoKitError {
+                unreadableNames.append(name)
+            } catch {
+                // The key could not be read, which says nothing about the file.
+                return nil
+            }
+        }
+        guard !entries.isEmpty else { return nil }
+
+        do {
+            // The next save deletes session files that the index does not name, so these
+            // are renamed first. A move never replaces a file.
+            for name in unreadableNames {
+                let fileURL = sessionsDirectoryURL.appendingPathComponent(name)
+                try fileManager.moveItem(at: fileURL, to: fileURL.appendingPathExtension("unreadable"))
+            }
+            entries = normalizedEntries(entries)
+            try persistIndex(entries)
+        } catch {
+            logStorageFailure("session_index_rebuild_failed", "The missing session index could not be rebuilt.", error: error)
+            return nil
+        }
+        let earlier = names.filter { $0.hasSuffix(".unreadable") }.count
+        return (entries, unreadableNames.count + earlier)
     }
 
     private func persist(_ sessions: [TranscriptSession]) throws {

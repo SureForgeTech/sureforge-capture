@@ -17,14 +17,14 @@ extension AppState {
     func deleteDisplayedTranscript() {
         sessionLibraryStatusPresenter.present(
             { try sessionLibrary.deleteDisplayedTranscript() },
-            success: { sessionLibraryStatusPresenter.presentDeletedCount($0) }
+            success: { sessionLibraryStatusPresenter.presentDeletedCount($0, leftAudio: sessionLibrary.lastDeletionLeftAudio) }
         )
     }
 
     func deleteSessions(withIDs ids: Set<UUID>) {
         sessionLibraryStatusPresenter.present(
             { try sessionLibrary.deleteSessions(withIDs: ids) },
-            success: { sessionLibraryStatusPresenter.presentDeletedCount($0) }
+            success: { sessionLibraryStatusPresenter.presentDeletedCount($0, leftAudio: sessionLibrary.lastDeletionLeftAudio) }
         )
     }
 

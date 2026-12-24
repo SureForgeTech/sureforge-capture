@@ -31,7 +31,10 @@ enum TranscriptSaveStatusPresenter {
 }
 
 enum SessionDeletionStatusPresenter {
-    static func status(deletedCount: Int) -> AppStatus? {
+    static func status(deletedCount: Int, leftAudio: Bool = false) -> AppStatus? {
+        guard !leftAudio else {
+            return .error("Some audio could not be deleted. Its recording is listed as unfinished again; choose Delete there to try again.")
+        }
         guard deletedCount > 0 else {
             return nil
         }
@@ -65,8 +68,8 @@ final class SessionLibraryStatusPresenter {
         }
     }
 
-    func presentDeletedCount(_ deletedCount: Int) {
-        if let status = SessionDeletionStatusPresenter.status(deletedCount: deletedCount) {
+    func presentDeletedCount(_ deletedCount: Int, leftAudio: Bool = false) {
+        if let status = SessionDeletionStatusPresenter.status(deletedCount: deletedCount, leftAudio: leftAudio) {
             errorPresenter.setStatus(status)
         }
     }
