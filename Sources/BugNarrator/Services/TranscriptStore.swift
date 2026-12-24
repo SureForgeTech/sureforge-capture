@@ -250,6 +250,8 @@ final class TranscriptStore: ObservableObject {
 
         if let backupState = loadPartitionedState(from: backupIndexURL) {
             replaceState(with: backupState.entries, loadedSessions: backupState.loadedSessions)
+            // The backup can be older: a session it calls deleted may have been saved again.
+            pendingDeletionIDs = []
             do {
                 try persistIndex(backupState.entries)
             } catch {
@@ -334,9 +336,11 @@ final class TranscriptStore: ObservableObject {
                 metadata: ["session_count": "\(entries.count)"]
             )
             return
-        case .postponed:
+        case .postponed(let fileURL):
             replaceState(with: [], loadedSessions: [])
-            lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(source: .rebuildPostponed, recoveredSessionCount: 0)
+            lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(
+                source: .rebuildPostponed, recoveredSessionCount: 0, blockingFileURL: fileURL
+            )
             logger.warning(
                 "session_index_rebuild_postponed",
                 "The session index is missing, and a session file or its key cannot be read now. Nothing was changed."
@@ -363,8 +367,8 @@ final class TranscriptStore: ObservableObject {
 
     private enum IndexRebuild {
         case rebuilt([SessionLibraryEntry], TranscriptStoreRecoveryEvent?)
-        /// A file or the key could not be read now, which says nothing about the session.
-        case postponed
+        /// This file or its key could not be read now, which says nothing about the session.
+        case postponed(URL)
         case notPossible
     }
 
@@ -385,19 +389,21 @@ final class TranscriptStore: ObservableObject {
         }
 
         var entries: [SessionLibraryEntry] = []
-        var notSessions = 0, misnamed = 0, undecryptable = 0
+        var notSessions = 0, misnamed = 0
+        var undecryptable: [URL] = []
         var keyIsRight = false
         for name in names where name.hasSuffix(".json") {
-            guard let stored = try? Data(contentsOf: sessionsDirectoryURL.appendingPathComponent(name)) else { return .postponed }
+            let fileURL = sessionsDirectoryURL.appendingPathComponent(name)
+            guard let stored = try? Data(contentsOf: fileURL) else { return .postponed(fileURL) }
             guard !KeychainSessionDataProtector.isFromNewerVersion(stored) else { return .notPossible }
             let data: Data
             do {
                 data = try sessionDataProtector.unprotect(stored)
             } catch is CryptoKitError {
-                undecryptable += 1
+                undecryptable.append(fileURL)
                 continue
             } catch {
-                return .postponed
+                return .postponed(fileURL)
             }
             keyIsRight = keyIsRight || data != stored
             if let session = try? decoder.decode(TranscriptSession.self, from: data) {
@@ -416,9 +422,10 @@ final class TranscriptStore: ObservableObject {
             }
         }
         // Without one file that opens, the key may be the wrong one, not the files damaged.
-        guard undecryptable == 0 || keyIsRight else { return .postponed }
+        if let fileURL = undecryptable.first, !keyIsRight { return .postponed(fileURL) }
         guard !entries.isEmpty else { return .notPossible }
 
+        let readableCount = entries.count
         entries = normalizedEntries(entries)
         do {
             try persistIndex(entries)
@@ -429,8 +436,9 @@ final class TranscriptStore: ObservableObject {
         return .rebuilt(entries, TranscriptStoreRecoveryEvent(
             source: .rebuiltIndex,
             recoveredSessionCount: entries.count,
-            unreadableFileCount: notSessions + undecryptable,
-            misnamedFileCount: misnamed
+            unreadableFileCount: notSessions + undecryptable.count,
+            misnamedFileCount: misnamed,
+            unlistedOlderCount: readableCount - entries.count
         ))
     }
 

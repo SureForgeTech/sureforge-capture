@@ -19,6 +19,10 @@ struct TranscriptStoreRecoveryEvent: Equatable {
     var unreadableFileCount = 0
     /// Session files whose name is not that of their session, such as copies.
     var misnamedFileCount = 0
+    /// Older sessions that a rebuild left out because of the history limit.
+    var unlistedOlderCount = 0
+    /// The file that postponed a rebuild.
+    var blockingFileURL: URL?
 
     var userMessage: String {
         switch source {
@@ -28,6 +32,9 @@ struct TranscriptStoreRecoveryEvent: Equatable {
             return "Session history could not be read from the primary or backup store. A new empty library was opened."
         case .rebuiltIndex:
             var message = "The list of saved sessions was missing and was rebuilt from the session files. \(recoveredSessionCount) session\(recoveredSessionCount == 1 ? "" : "s") restored. A session you deleted is listed again if its file could not be deleted at the time."
+            if unlistedOlderCount > 0 {
+                message += " Only the newest \(recoveredSessionCount) sessions are listed. The files of \(unlistedOlderCount) older \(unlistedOlderCount == 1 ? "session" : "sessions") are still in the app's Sessions folder."
+            }
             if unreadableFileCount > 0 {
                 message += unreadableFileCount == 1
                     ? " 1 session file could not be read. It was kept in the app's Sessions folder."
@@ -40,7 +47,8 @@ struct TranscriptStoreRecoveryEvent: Equatable {
             }
             return message
         case .rebuildPostponed:
-            return "The list of saved sessions is missing, and a session file or its encryption key cannot be read right now. Nothing was changed, and nothing can be saved to the history until it can be read. SureForge Capture tries again at the next save and the next start."
+            let file = blockingFileURL.map { "the session file \($0.lastPathComponent)" } ?? "a session file"
+            return "The list of saved sessions is missing, and \(file) or its encryption key cannot be read right now. Nothing was changed, and nothing can be saved to the history until it can be read. SureForge Capture tries again at the next save and the next start. If this stays, choose Reveal in Finder, move the file from the Sessions folder to another folder, then save again. Do not delete it."
         case .retentionEviction:
             let sessionWord = recoveredSessionCount == 1 ? "session" : "sessions"
             return "SureForge Capture keeps the 500 most recent sessions. \(recoveredSessionCount) older \(sessionWord), and the screenshots and audio recorded with \(recoveredSessionCount == 1 ? "it" : "them"), were removed to stay within that limit."

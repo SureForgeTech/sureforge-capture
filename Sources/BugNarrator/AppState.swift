@@ -379,6 +379,11 @@ final class AppState: ObservableObject {
         transcriptStore.lastLoadRecoveryEvent?.userMessage
     }
 
+    /// The file that the message asks the user to move.
+    var storageRecoveryFileURL: URL? {
+        transcriptStore.lastLoadRecoveryEvent?.blockingFileURL
+    }
+
     var activeRecordingSession: RecordingSessionDraft? {
         recordingSessionController.activeRecordingSession
     }

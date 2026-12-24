@@ -181,6 +181,8 @@ final class TranscriptStoreTests: XCTestCase {
 
         let store = library.open()
         XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .rebuildPostponed)
+        XCTAssertEqual(store.lastLoadRecoveryEvent?.blockingFileURL?.path, otherURL.path)
+        XCTAssertTrue(store.lastLoadRecoveryEvent?.userMessage.contains(otherURL.lastPathComponent) == true)
         XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
         XCTAssertFalse(library.hasIndex)
 
@@ -206,6 +208,7 @@ final class TranscriptStoreTests: XCTestCase {
         for keychain in [noKey, wrongKey] {
             let store = library.open(KeychainSessionDataProtector(keychainService: keychain))
             XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .rebuildPostponed)
+            XCTAssertEqual(store.lastLoadRecoveryEvent?.blockingFileURL?.path, encryptedURL.path)
             XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
             XCTAssertEqual(try library.sessionFiles(), before)
             XCTAssertFalse(library.hasIndex)
@@ -321,6 +324,59 @@ final class TranscriptStoreTests: XCTestCase {
             try store.removeSessions(withIDs: [session.id])
             XCTAssertFalse(store.lastRemovalLeftFiles)
         }
+    }
+
+    func testARebuildSaysWhenOlderSessionsAreNotListed() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        for index in 2...502 {
+            let session = makeSampleTranscriptSession(index: index)
+            _ = try library.write(JSONEncoder().encode(session), "\(session.id.uuidString).json")
+        }
+
+        let store = library.open()
+
+        XCTAssertEqual(store.sessionCount, 500)
+        XCTAssertTrue(store.lastLoadRecoveryEvent?.userMessage.contains(
+            "Only the newest 500 sessions are listed. The files of 2 older sessions are still"
+        ) == true)
+        XCTAssertEqual(try library.sessionFiles().count, 502)
+    }
+
+    func testAnOlderBackupDoesNotDeleteASessionThatWasSavedAgain() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        let indexURL = library.root.appendingPathComponent("sessions.index.json")
+        let store = library.open()
+        let session = makeSampleTranscriptSession(index: 2)
+        let bodyURL = library.root.appendingPathComponent("Sessions/\(session.id.uuidString).json")
+        try store.add(session)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: bodyURL.path)
+        try store.removeSessions(withIDs: [session.id])
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: bodyURL.path)
+        let olderIndex = try Data(contentsOf: indexURL)
+        try store.add(session)
+        // The last write of the backup failed, and then the index was lost.
+        try olderIndex.write(to: library.root.appendingPathComponent("sessions.index.backup.json"))
+        try FileManager.default.removeItem(at: indexURL)
+
+        let recovered = library.open()
+        XCTAssertEqual(recovered.lastLoadRecoveryEvent?.source, .backup)
+        try recovered.add(makeSampleTranscriptSession(index: 3))
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: bodyURL.path))
+    }
+
+    func testAListedSessionIsNotDeletedWhenTheIndexAlsoCallsItDeleted() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        XCTAssertEqual(library.open().sessionCount, 1)
+        let indexURL = library.root.appendingPathComponent("sessions.index.json")
+        var index = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: indexURL)) as? [String: Any])
+        index["deletedIDs"] = [library.session.id.uuidString]
+        try JSONSerialization.data(withJSONObject: index).write(to: indexURL)
+
+        XCTAssertEqual(library.open().session(with: library.session.id), library.session)
     }
 
     func testNoIndexIsRebuiltWhenThatIsNotClearlySafe() throws {
