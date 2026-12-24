@@ -71,6 +71,18 @@ final class SessionLibraryStatusPresenter {
         }
     }
 
+    func presentDeletedUnfinishedRecording() {
+        errorPresenter.setStatus(.success("Deleted the unfinished recording."))
+    }
+
+    func presentUnfinishedRecordingHasUnsavedTranscript() {
+        errorPresenter.setStatus(.error("This recording has a transcript that is not saved yet, and it uses the same screenshots. Save or delete that transcript first."))
+    }
+
+    func presentUnfinishedRecordingDeletionFailure(_ error: Error) {
+        errorPresenter.setStatus(.error("The unfinished recording could not be deleted completely. \(error.localizedDescription)"))
+    }
+
     func presentFailure(_ error: Error) {
         prepareErrorPresentationSideEffects()
         _ = errorPresenter.presentError(error, operation: .sessionLibrary, fallback: { .storageFailure($0) })

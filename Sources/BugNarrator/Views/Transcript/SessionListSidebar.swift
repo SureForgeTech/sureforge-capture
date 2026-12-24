@@ -20,6 +20,7 @@ struct SessionListSidebar: View {
     @ObservedObject var viewModel: SessionLibraryViewModel
 
     let requestDeletion: (Set<UUID>) -> Void
+    let requestDraftDeletion: (RecoveredRecordingDraft) -> Void
 
     /// Left column: session-library brand + filter chips + custom range.
     var sidebar: some View {
@@ -175,10 +176,12 @@ struct SessionListSidebar: View {
         if !recoveredDrafts.isEmpty {
             RecoveredRecordingDraftsBanner(
                 drafts: recoveredDrafts,
-                controlsDisabled: appState.localServerControlsDisabled
-            ) { recovered in
-                Task { await appState.retryRecoveredRecordingDraft(recovered) }
-            }
+                controlsDisabled: appState.localServerControlsDisabled,
+                retry: { recovered in
+                    Task { await appState.retryRecoveredRecordingDraft(recovered) }
+                },
+                delete: requestDraftDeletion
+            )
         }
     }
 
@@ -341,6 +344,7 @@ private struct RecoveredRecordingDraftsBanner: View {
     let drafts: [RecoveredRecordingDraft]
     let controlsDisabled: Bool
     let retry: (RecoveredRecordingDraft) -> Void
+    let delete: (RecoveredRecordingDraft) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -367,6 +371,13 @@ private struct RecoveredRecordingDraftsBanner: View {
                     .help(recovered.audioAvailable
                           ? "Transcribe the saved audio of this unfinished recording."
                           : "The audio was not saved, so there is nothing to transcribe. Its screenshots are kept.")
+
+                    Button("Delete", role: .destructive) {
+                        delete(recovered)
+                    }
+                    .controlSize(.small)
+                    .disabled(controlsDisabled)
+                    .help("Delete this unfinished recording with its audio, screenshots and markers.")
                 }
             }
         }

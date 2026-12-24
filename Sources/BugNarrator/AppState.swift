@@ -635,7 +635,9 @@ final class AppState: ObservableObject {
     func retryRecoveredRecordingDraft(_ recovered: RecoveredRecordingDraft) async {
         // A retry drives the status to .transcribing; it must not overwrite a live
         // recording or join another transcription, which would block Stop/Cancel.
-        guard !localServerControlsDisabled else { return }
+        // The status alone is not enough: copying a transcript replaces it.
+        guard !localServerControlsDisabled,
+              transcriptionRecovery.beginRetry(for: recovered.draft.sessionID) else { return }
         let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
         retryTranscriptionStatusPresenter.presentRetryStarted(
             progressMessage: recordingStatusMessages.transcriptionRetryProgressMessage()
@@ -663,6 +665,7 @@ final class AppState: ObservableObject {
             try transcriptStore.add(session)
             sessionLibrary.selectedTranscriptID = session.id
         }
+        transcriptionRecovery.finishRetry()
         switch outcome {
         case .succeeded(let unusedAudioFileNames):
             // Finish the status the retry started: leaving .transcribing would
@@ -686,11 +689,31 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Deletes one unfinished recording with its audio, screenshots and markers.
+    func deleteRecoveredRecordingDraft(_ recovered: RecoveredRecordingDraft) {
+        // The session may have been transcribed since; then its files belong to it.
+        guard !localServerControlsDisabled,
+              recoveredRecordingDrafts.contains(where: { $0.draft.sessionID == recovered.draft.sessionID })
+        else { return }
+        // After a failed save the transcript in memory still uses these screenshots.
+        guard !isUnsaved(recovered.draft.sessionID) else {
+            sessionLibraryStatusPresenter.presentUnfinishedRecordingHasUnsavedTranscript()
+            return
+        }
+        do {
+            try artifactsService.deleteDraft(recovered.draft)
+            sessionLibraryStatusPresenter.presentDeletedUnfinishedRecording()
+        } catch {
+            sessionLibraryStatusPresenter.presentUnfinishedRecordingDeletionFailure(error)
+        }
+    }
+
     func deleteAllLocalData() async {
         do {
             let result = try await localDataDeletionController.deleteAllLocalData(
                 currentTranscript: currentTranscript,
-                statusPhase: status.phase
+                statusPhase: status.phase,
+                isRecordingWorkInProgress: localServerControlsDisabled
             )
             supportDataActionPresenter.presentLocalDataDeletion(result)
         } catch {

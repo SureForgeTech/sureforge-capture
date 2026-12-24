@@ -123,7 +123,11 @@ enum UITestRuntimeSupport {
     ) -> AppState {
         let rootURL = storageRootURL ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("BugNarrator-UITestRuntime", isDirectory: true)
-        let artifactsRootURL = rootURL.appendingPathComponent("Artifacts", isDirectory: true)
+        // The name Delete All Local Data looks for in the app's folder.
+        let artifactsRootURL = rootURL.appendingPathComponent("SessionAssets", isDirectory: true)
+        let telemetryRecorder = OperationalTelemetryRecorder(
+            storageURL: rootURL.appendingPathComponent("operational-telemetry.jsonl")
+        )
 
         return AppState(
             settingsStore: settingsStore,
@@ -142,8 +146,13 @@ enum UITestRuntimeSupport {
             urlHandler: UITestURLHandler(),
             debugBundleExporter: DebugBundleExporter(),
             privacyDataExporter: PrivacyDataExporter(),
-            telemetryRecorder: OperationalTelemetryRecorder(),
-            localPrivacyDataManager: LocalPrivacyDataManager(),
+            telemetryRecorder: telemetryRecorder,
+            localPrivacyDataManager: LocalPrivacyDataManager(
+                appSupportURL: rootURL,
+                temporaryDirectoryURL: rootURL.appendingPathComponent("Temporary", isDirectory: true),
+                telemetryRecorder: telemetryRecorder,
+                diagnosticsStore: DiagnosticsLogStore(storageURL: rootURL.appendingPathComponent("recent-log.json"))
+            ),
             recordingTimer: RecordingTimerViewModel(),
             runtimeEnvironment: runtimeEnvironment,
             localTranscriptionManager: localTranscriptionManager

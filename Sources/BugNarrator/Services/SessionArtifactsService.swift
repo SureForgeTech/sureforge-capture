@@ -161,6 +161,18 @@ struct SessionArtifactsService: SessionArtifactsManaging {
         }
     }
 
+    func deleteDraft(_ draft: RecordingSessionDraft) throws {
+        // Audio first: if it cannot be deleted, the draft is still there to try again.
+        for audioFileURL in interruptedAudioURLs(for: draft) {
+            try fileManager.removeItem(at: audioFileURL)
+        }
+        // Built from the ID, because the path stored in the draft is data.
+        let directoryURL = rootDirectoryURL.appendingPathComponent(draft.sessionID.uuidString, isDirectory: true)
+        if fileManager.fileExists(atPath: directoryURL.path) {
+            try fileManager.removeItem(at: directoryURL)
+        }
+    }
+
     func recordedAudioURL(in directoryURL: URL) -> URL? {
         let files = (try? fileManager.contentsOfDirectory(
             at: directoryURL,
