@@ -57,6 +57,8 @@ final class TranscriptStore: ObservableObject {
         }
     }
     private var writesAllowed = false
+    /// The file that postponed a rebuild since the app started.
+    private var postponingFileURL: URL?
     /// Sessions the user deleted, or the history limit dropped, whose file may still be
     /// on disk. Kept in the index: only these files are ever deleted. Any other session
     /// file that the index does not name may be the only copy of something.
@@ -337,6 +339,7 @@ final class TranscriptStore: ObservableObject {
             )
             return
         case .postponed(let fileURL):
+            postponingFileURL = fileURL
             replaceState(with: [], loadedSessions: [])
             lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(
                 source: .rebuildPostponed, recoveredSessionCount: 0, blockingFileURL: fileURL
@@ -367,8 +370,9 @@ final class TranscriptStore: ObservableObject {
 
     private enum IndexRebuild {
         case rebuilt([SessionLibraryEntry], TranscriptStoreRecoveryEvent?)
-        /// This file or its key could not be read now, which says nothing about the session.
-        case postponed(URL)
+        /// This file, or without one the key, could not be read now, which says nothing
+        /// about the sessions.
+        case postponed(URL?)
         case notPossible
     }
 
@@ -387,6 +391,8 @@ final class TranscriptStore: ObservableObject {
         if names.isEmpty, !allNames.isEmpty, !libraryFiles.contains(migrationMarkerURL.lastPathComponent) {
             return .rebuilt([], nil)
         }
+        // The user moved the last file out of the folder, as the message says.
+        if names.isEmpty, postponingFileURL != nil { return .rebuilt([], nil) }
 
         var entries: [SessionLibraryEntry] = []
         var notSessions = 0, misnamed = 0
@@ -403,7 +409,7 @@ final class TranscriptStore: ObservableObject {
                 undecryptable.append(fileURL)
                 continue
             } catch {
-                return .postponed(fileURL)
+                return .postponed(nil)
             }
             keyIsRight = keyIsRight || data != stored
             if let session = try? decoder.decode(TranscriptSession.self, from: data) {
@@ -442,6 +448,35 @@ final class TranscriptStore: ObservableObject {
         ))
     }
 
+    private func protect(_ data: Data) throws -> Data {
+        try sessionDataProtector.protect(data) { !hasEncryptedFiles() }
+    }
+
+    /// A new key could not open these files, and would take the place of the missing one.
+    /// The index does not have to name them. Files of deleted sessions do not count, so
+    /// that sessions can be deleted without their key.
+    private func hasEncryptedFiles() -> Bool {
+        let deletedNames = Set(pendingDeletionIDs.map { sessionFileURL(for: $0).lastPathComponent })
+        for (folderURL, prefix) in [(indexURL.deletingLastPathComponent(), "sessions."), (sessionsDirectoryURL, "")] {
+            guard fileManager.fileExists(atPath: folderURL.path) else { continue }
+            // What cannot be read may be encrypted.
+            guard let names = try? fileManager.contentsOfDirectory(atPath: folderURL.path) else { return true }
+            for name in names where name.hasPrefix(prefix) && !name.hasPrefix(".") && !deletedNames.contains(name) {
+                let fileURL = folderURL.appendingPathComponent(name)
+                var isDirectory: ObjCBool = false
+                if fileManager.fileExists(atPath: fileURL.path, isDirectory: &isDirectory), isDirectory.boolValue { continue }
+                do {
+                    let file = try FileHandle(forReadingFrom: fileURL)
+                    defer { try? file.close() }
+                    if KeychainSessionDataProtector.isEncrypted(try file.read(upToCount: 8) ?? Data()) { return true }
+                } catch {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private func persist(_ sessions: [TranscriptSession]) throws {
         let parentDirectoryURL = indexURL.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: parentDirectoryURL.path) {
@@ -453,7 +488,7 @@ final class TranscriptStore: ObservableObject {
 
         let normalizedSessions = normalizedSessions(sessions)
         for session in normalizedSessions {
-            let data = try sessionDataProtector.protect(encoder.encode(session))
+            let data = try protect(encoder.encode(session))
             try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
         }
 
@@ -653,7 +688,7 @@ final class TranscriptStore: ObservableObject {
         // 160-character preview and was written in the clear. Either way it is
         // transcript content, and it sat unencrypted beside encrypted session
         // files — the inconsistency #954 names.
-        let indexData = try sessionDataProtector.protect(encoder.encode(index))
+        let indexData = try protect(encoder.encode(index))
         try indexData.write(to: indexURL, options: [.atomic])
         do {
             try indexData.write(to: backupIndexURL, options: [.atomic])
@@ -691,7 +726,7 @@ final class TranscriptStore: ObservableObject {
             try fileManager.createDirectory(at: sessionsDirectoryURL, withIntermediateDirectories: true)
         }
 
-        let data = try sessionDataProtector.protect(encoder.encode(session))
+        let data = try protect(encoder.encode(session))
         try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
     }
 

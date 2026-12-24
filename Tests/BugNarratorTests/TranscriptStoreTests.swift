@@ -208,7 +208,16 @@ final class TranscriptStoreTests: XCTestCase {
         for keychain in [noKey, wrongKey] {
             let store = library.open(KeychainSessionDataProtector(keychainService: keychain))
             XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .rebuildPostponed)
-            XCTAssertEqual(store.lastLoadRecoveryEvent?.blockingFileURL?.path, encryptedURL.path)
+            let message = store.lastLoadRecoveryEvent?.userMessage ?? ""
+            if keychain === noKey {
+                // No button and no advice to move files that are fine.
+                XCTAssertNil(store.lastLoadRecoveryEvent?.blockingFileURL)
+                XCTAssertTrue(message.hasSuffix("Unlock the login keychain, then reopen the app."), message)
+                XCTAssertFalse(message.contains("Finder") || message.contains("move"), message)
+            } else {
+                // The key is there, so the file may be damaged.
+                XCTAssertEqual(store.lastLoadRecoveryEvent?.blockingFileURL?.path, encryptedURL.path)
+            }
             XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
             XCTAssertEqual(try library.sessionFiles(), before)
             XCTAssertFalse(library.hasIndex)
@@ -220,6 +229,78 @@ final class TranscriptStoreTests: XCTestCase {
         let store = library.open(KeychainSessionDataProtector(keychainService: rightKey))
         XCTAssertEqual(Set(store.allStoredSessionIDs()), [library.session.id, encrypted.id])
         XCTAssertEqual(store.lastLoadRecoveryEvent?.unreadableFileCount, 1)
+    }
+
+    func testNoNewKeyIsCreatedWhileEncryptedFilesExist() throws {
+        let encrypted = try KeychainSessionDataProtector(keychainService: MockKeychainService()).protect(Data("{}".utf8))
+        // The index is readable and does not name the file.
+        for name in ["Sessions/\(UUID().uuidString).json", "Sessions/copy.old", "sessions.index.v3.json"] {
+            let library = try LibraryWithoutIndex()
+            defer { library.cleanup() }
+            _ = library.open()
+            XCTAssertTrue(library.hasIndex)
+            let url = library.root.appendingPathComponent(name)
+            try encrypted.write(to: url)
+            let before = try library.sessionFiles()
+            let index = try Data(contentsOf: library.root.appendingPathComponent("sessions.index.json"))
+            let keychain = MockKeychainService()
+            let store = library.open(KeychainSessionDataProtector(keychainService: keychain))
+            XCTAssertEqual(store.allStoredSessionIDs(), [library.session.id])
+
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)), name) {
+                XCTAssertTrue($0.localizedDescription.contains("Unlock the login keychain, then reopen the app."))
+            }
+            XCTAssertThrowsError(try store.removeSessions(withIDs: [library.session.id]), name)
+
+            XCTAssertTrue(keychain.values.isEmpty, name)
+            XCTAssertEqual(try library.sessionFiles(), before, name)
+            XCTAssertEqual(try Data(contentsOf: library.root.appendingPathComponent("sessions.index.json")), index, name)
+
+            // An unreadable file may be encrypted too.
+            try Data("plain".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)), name)
+            XCTAssertTrue(keychain.values.isEmpty, name)
+
+            // Without encrypted files there is nothing that a new key could lock out.
+            try FileManager.default.removeItem(at: url)
+            try store.add(makeSampleTranscriptSession(index: 2))
+            XCTAssertEqual(keychain.values.count, 1, name)
+        }
+    }
+
+    func testAnEncryptedSessionCanBeDeletedWithoutItsKey() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        _ = library.open()
+        try KeychainSessionDataProtector(keychainService: MockKeychainService())
+            .protect(JSONEncoder().encode(library.session)).write(to: library.bodyURL)
+        let store = library.open(KeychainSessionDataProtector(keychainService: MockKeychainService()))
+
+        XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+        try store.removeSessions(withIDs: [library.session.id])
+
+        XCTAssertEqual(try library.sessionFiles(), [:])
+        XCTAssertEqual(store.sessionCount, 0)
+    }
+
+    func testMovingTheOnlyUnreadableFileAwayOpensAMigratedLibrary() throws {
+        let library = try LibraryWithoutIndex()
+        defer { library.cleanup() }
+        try Data("partitioned".utf8).write(to: library.root.appendingPathComponent("sessions.migrated"))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: library.bodyURL.path)
+        let store = library.open()
+        XCTAssertEqual(store.lastLoadRecoveryEvent?.blockingFileURL?.path, library.bodyURL.path)
+        XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2)))
+
+        let movedURL = library.root.appendingPathComponent("moved.json")
+        try FileManager.default.moveItem(at: library.bodyURL, to: movedURL)
+        let added = makeSampleTranscriptSession(index: 2)
+        try store.add(added)
+
+        XCTAssertNil(store.lastLoadRecoveryEvent)
+        XCTAssertEqual(library.open().allStoredSessionIDs(), [added.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedURL.path))
     }
 
     func testARebuildThatCannotFinishChangesNothingAndRunsAgain() throws {

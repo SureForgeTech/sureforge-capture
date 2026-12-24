@@ -5,7 +5,15 @@ import Security
 protocol SessionDataProtecting {
     var writesEncryptedPayloads: Bool { get }
     func protect(_ data: Data) throws -> Data
+    /// Asks before it creates a key, and throws when it may not.
+    func protect(_ data: Data, mayCreateKey: () -> Bool) throws -> Data
     func unprotect(_ data: Data) throws -> Data
+}
+
+extension SessionDataProtecting {
+    func protect(_ data: Data, mayCreateKey: () -> Bool) throws -> Data {
+        try protect(data)
+    }
 }
 
 struct PlaintextSessionDataProtector: SessionDataProtecting {
@@ -28,7 +36,12 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
 
     /// An encrypted file in a format this version does not know.
     static func isFromNewerVersion(_ data: Data) -> Bool {
-        data.starts(with: Data("BNENC".utf8)) && !data.starts(with: payloadPrefix)
+        isEncrypted(data) && !data.starts(with: payloadPrefix)
+    }
+
+    /// Encrypted in any format. The first bytes of a file are enough.
+    static func isEncrypted(_ data: Data) -> Bool {
+        data.starts(with: Data("BNENC".utf8))
     }
 
     let writesEncryptedPayloads = true
@@ -40,7 +53,11 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
     }
 
     func protect(_ data: Data) throws -> Data {
-        let sealedBox = try AES.GCM.seal(data, using: symmetricKey())
+        try protect(data) { true }
+    }
+
+    func protect(_ data: Data, mayCreateKey: () -> Bool) throws -> Data {
+        let sealedBox = try AES.GCM.seal(data, using: symmetricKey(mayCreateKey: mayCreateKey))
         guard let combined = sealedBox.combined else {
             throw AppError.storageFailure("Encrypted session data could not be prepared.")
         }
@@ -75,8 +92,11 @@ struct KeychainSessionDataProtector: SessionDataProtecting {
         return nil
     }
 
-    private func symmetricKey() throws -> SymmetricKey {
+    private func symmetricKey(mayCreateKey: () -> Bool) throws -> SymmetricKey {
         if let key = try storedKey() { return key }
+        guard mayCreateKey() else {
+            throw AppError.storageFailure("The encryption key of the saved sessions is not in the keychain. Nothing was saved, and no new key was made, because it could not open them. Unlock the login keychain, then reopen the app.")
+        }
 
         var keyData = Data(count: 32)
         let status = keyData.withUnsafeMutableBytes { buffer -> OSStatus in

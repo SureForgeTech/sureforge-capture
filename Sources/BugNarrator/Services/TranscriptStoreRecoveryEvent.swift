@@ -21,7 +21,7 @@ struct TranscriptStoreRecoveryEvent: Equatable {
     var misnamedFileCount = 0
     /// Older sessions that a rebuild left out because of the history limit.
     var unlistedOlderCount = 0
-    /// The file that postponed a rebuild.
+    /// The file that postponed a rebuild. Without one, the key is missing or locked.
     var blockingFileURL: URL?
 
     var userMessage: String {
@@ -47,8 +47,10 @@ struct TranscriptStoreRecoveryEvent: Equatable {
             }
             return message
         case .rebuildPostponed:
-            let file = blockingFileURL.map { "the session file \($0.lastPathComponent)" } ?? "a session file"
-            return "The list of saved sessions is missing, and \(file) or its encryption key cannot be read right now. Nothing was changed, and nothing can be saved to the history until it can be read. SureForge Capture tries again at the next save and the next start. If this stays, choose Reveal in Finder, move the file from the Sessions folder to another folder, then save again. Do not delete it."
+            guard let blockingFileURL else {
+                return "The list of saved sessions is missing, and the encryption key of the session files cannot be read. Nothing was changed, and nothing can be saved to the history until it can be read. Unlock the login keychain, then reopen the app."
+            }
+            return "The list of saved sessions is missing, and the session file \(blockingFileURL.lastPathComponent) or its encryption key cannot be read right now. Nothing was changed, and nothing can be saved to the history until it can be read. SureForge Capture tries again at the next save and the next start. If this stays, choose Reveal in Finder, move the file from the Sessions folder to another folder, then save again before you quit the app. Do not delete it."
         case .retentionEviction:
             let sessionWord = recoveredSessionCount == 1 ? "session" : "sessions"
             return "SureForge Capture keeps the 500 most recent sessions. \(recoveredSessionCount) older \(sessionWord), and the screenshots and audio recorded with \(recoveredSessionCount == 1 ? "it" : "them"), were removed to stay within that limit."
