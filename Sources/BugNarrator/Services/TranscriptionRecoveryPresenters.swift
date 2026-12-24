@@ -39,6 +39,25 @@ final class RetryTranscriptionStatusPresenter {
         }
     }
 
+    /// Says what went wrong and what to do, as a normal retry does, and that the
+    /// unfinished recording is still there to retry.
+    func presentRecoveredDraftFailure(_ error: Error, provider: AIProvider) {
+        let normalizedError = errorPresenter.normalizeError(
+            error,
+            operation: .retryTranscription,
+            fallback: { .transcriptionFailure($0) }
+        )
+        let appError = normalizedError.appError
+        errorPresenter.logAppError(normalizedError, context: "retry_recovered_draft")
+        errorPresenter.setStatus(
+            .error("\(appError.userMessage(for: provider)) The unfinished recording was kept."),
+            error: appError
+        )
+        if appError.suggestsProviderSettings(for: provider) {
+            showSettingsWindow()
+        }
+    }
+
     func presentRetryableFailure(_ failure: PendingTranscriptionRetryFailure) {
         errorPresenter.logAppError(
             failure.appError,

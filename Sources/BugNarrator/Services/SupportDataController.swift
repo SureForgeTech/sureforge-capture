@@ -118,7 +118,8 @@ final class SupportDataController {
         )
     }
 
-    func clearLocalPrivacyArtifacts() async {
+    /// Returns the names of what could not be deleted.
+    func clearLocalPrivacyArtifacts() async -> [String] {
         await localPrivacyDataManager.clearLocalSupportArtifacts()
     }
 

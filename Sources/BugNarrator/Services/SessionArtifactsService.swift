@@ -11,6 +11,11 @@ enum ArtifactsRemovalOutcome: Equatable {
 struct SessionArtifactsService: SessionArtifactsManaging {
     private let fileManager: FileManager
     private let rootDirectoryURL: URL
+    /// Where the recorders write while recording: next to the session folders.
+    private var recordingsDirectoryURL: URL {
+        rootDirectoryURL.deletingLastPathComponent()
+            .appendingPathComponent("RecoveredRecordings", isDirectory: true)
+    }
     private let logger = DiagnosticsLogger(category: .sessionLibrary)
 
     init(fileManager: FileManager = .default, rootDirectoryURL: URL? = nil) {
@@ -156,6 +161,18 @@ struct SessionArtifactsService: SessionArtifactsManaging {
         }
     }
 
+    func deleteDraft(_ draft: RecordingSessionDraft) throws {
+        // Audio first: if it cannot be deleted, the draft is still there to try again.
+        for audioFileURL in interruptedAudioURLs(for: draft) {
+            try fileManager.removeItem(at: audioFileURL)
+        }
+        // Built from the ID, because the path stored in the draft is data.
+        let directoryURL = rootDirectoryURL.appendingPathComponent(draft.sessionID.uuidString, isDirectory: true)
+        if fileManager.fileExists(atPath: directoryURL.path) {
+            try fileManager.removeItem(at: directoryURL)
+        }
+    }
+
     func recordedAudioURL(in directoryURL: URL) -> URL? {
         let files = (try? fileManager.contentsOfDirectory(
             at: directoryURL,
@@ -169,6 +186,14 @@ struct SessionArtifactsService: SessionArtifactsManaging {
             }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
             .first
+    }
+
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
+        // A draft is data: only accept plain file names inside the recordings folder.
+        (draft.audioFileNames ?? [])
+            .filter { !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") }
+            .map { recordingsDirectoryURL.appendingPathComponent($0) }
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
     }
 
     private func sanitizeFileNameComponent(_ value: String) -> String {
@@ -231,7 +256,13 @@ extension SessionArtifactsManaging {
             if fileManager.fileExists(atPath: destinationURL.path) {
                 try fileManager.removeItem(at: destinationURL)
             }
-            try fileManager.copyItem(at: recordedAudio.fileURL, to: destinationURL)
+            do {
+                try fileManager.copyItem(at: recordedAudio.fileURL, to: destinationURL)
+            } catch {
+                // Recovery prefers this file, so a partial copy must not stay.
+                try? fileManager.removeItem(at: destinationURL)
+                throw error
+            }
         }
 
         let attributes = try fileManager.attributesOfItem(atPath: destinationURL.path)

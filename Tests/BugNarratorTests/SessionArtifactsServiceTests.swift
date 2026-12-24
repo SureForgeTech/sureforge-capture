@@ -2,7 +2,47 @@ import Foundation
 import XCTest
 @testable import BugNarrator
 
+/// A folder in place of an audio file, with a part that cannot be read: copying it
+/// fails halfway and leaves a partial copy, as a failing disk can.
+func makePartlyUnreadableAudio(in directoryURL: URL) throws -> RecordedAudio {
+    let url = directoryURL.appendingPathComponent("partial-source.m4a", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    for name in ["1", "2"] { try Data("audio".utf8).write(to: url.appendingPathComponent(name)) }
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.appendingPathComponent("2").path)
+    return RecordedAudio(fileURL: url, duration: 1)
+}
+
 final class SessionArtifactsServiceTests: XCTestCase {
+    func testDeletingADraftRemovesOnlyItsOwnFolderAndNamedAudio() throws {
+        let manager = FileManager.default
+        let base = makeTempDirectory()
+        defer { try? manager.removeItem(at: base) }
+        let recordings = base.appendingPathComponent("RecoveredRecordings")
+        try manager.createDirectory(at: recordings, withIntermediateDirectories: true)
+        for name in ["mic.wav", "system.wav", "other.wav"] {
+            // Not real audio: a file that cannot be read must be deletable too.
+            try Data("unreadable".utf8).write(to: recordings.appendingPathComponent(name))
+        }
+        try Data("x".utf8).write(to: base.appendingPathComponent("outside.wav"))
+        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let other = RecordingSessionDraft(sessionID: UUID(), artifactsDirectoryURL: try service.createArtifactsDirectory(for: UUID()))
+        let sessionID = UUID()
+        let folder = try service.createArtifactsDirectory(for: sessionID)
+        // The stored folder and names are data and must not lead anywhere else.
+        let draft = RecordingSessionDraft(
+            sessionID: sessionID,
+            artifactsDirectoryURL: other.artifactsDirectoryURL,
+            audioFileNames: ["mic.wav", "system.wav", "../outside.wav"]
+        )
+
+        try service.deleteDraft(draft)
+
+        XCTAssertFalse(manager.fileExists(atPath: folder.path))
+        XCTAssertTrue(manager.fileExists(atPath: other.artifactsDirectoryURL.path))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: recordings.path), ["other.wav"])
+        XCTAssertTrue(manager.fileExists(atPath: base.appendingPathComponent("outside.wav").path))
+    }
+
     func testRemoveArtifactsDirectoryOnlyDeletesManagedDirectories() throws {
         let rootDirectoryURL = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
@@ -20,6 +60,17 @@ final class SessionArtifactsServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: managedDirectoryURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: externalDirectoryURL.path))
+    }
+
+    func testAFailedCopyLeavesNoPartialFile() throws {
+        let base = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let folder = try service.createArtifactsDirectory(for: UUID())
+        let source = try makePartlyUnreadableAudio(in: base)
+
+        XCTAssertThrowsError(try service.preserveRecordedAudio(source, in: folder))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [])
     }
 
     func testRemovalRefusesAnOutsideDirectoryReachedThroughAnIntermediateLink() throws {

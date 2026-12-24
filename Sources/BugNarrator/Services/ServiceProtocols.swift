@@ -4,6 +4,9 @@ import Foundation
 protocol AudioRecording: AnyObject {
     var currentDuration: TimeInterval { get }
     var requiresMicrophonePermission: Bool { get }
+    /// The files the running recording is being written to, so an interrupted run
+    /// can find them again. Empty when nothing is recording.
+    var activeRecordingFileURLs: [URL] { get }
     func validateRecordingPrerequisites() async -> AppError?
     func validateRecordingActivation() async -> AppError?
     func startRecording() async throws
@@ -14,6 +17,10 @@ protocol AudioRecording: AnyObject {
 extension AudioRecording {
     var requiresMicrophonePermission: Bool {
         true
+    }
+
+    var activeRecordingFileURLs: [URL] {
+        []
     }
 }
 
@@ -164,8 +171,13 @@ protocol SessionArtifactsManaging {
     func loadDrafts() -> [RecordingSessionDraft]
     /// Removes only the persisted draft, keeping the artifacts (screenshots, audio).
     func removeDraft(for sessionID: UUID)
+    /// Deletes a draft with its screenshots and every audio file it names. Throws
+    /// when something is left; the draft then stays listed if possible.
+    func deleteDraft(_ draft: RecordingSessionDraft) throws
     /// The recorded audio file of a session, if one was preserved on disk.
     func recordedAudioURL(in directoryURL: URL) -> URL?
+    /// The files an interrupted recording was being written to that are still on disk.
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL]
 }
 
 protocol ClipboardWriting {
@@ -200,7 +212,8 @@ extension OperationalTelemetryRecording {
 
 @MainActor
 protocol LocalPrivacyDataManaging {
-    func clearLocalSupportArtifacts() async
+    /// Returns the names of what could not be deleted.
+    func clearLocalSupportArtifacts() async -> [String]
 }
 
 protocol KeychainServicing {

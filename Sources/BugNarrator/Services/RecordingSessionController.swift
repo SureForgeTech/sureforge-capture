@@ -89,7 +89,8 @@ final class RecordingSessionController: ObservableObject {
                 stopTimer(resetElapsed: true)
                 let recordingSession = RecordingSessionDraft(
                     sessionID: sessionID,
-                    artifactsDirectoryURL: artifactsDirectoryURL
+                    artifactsDirectoryURL: artifactsDirectoryURL,
+                    audioFileNames: audioRecorder.activeRecordingFileURLs.map(\.lastPathComponent)
                 )
                 activeRecordingSession = recordingSession
                 // Persist the draft so an interrupted run can be recovered from the
@@ -131,6 +132,17 @@ final class RecordingSessionController: ObservableObject {
     func stopRecording() async throws -> RecordedAudio {
         let recordedAudio = try await audioRecorder.stopRecording()
         pendingRecordedAudio = recordedAudio
+        // Mixing replaces the source files, so point the draft at the finished one
+        // in case the app stops again before the transcript is saved.
+        if var recordingSession = activeRecordingSession {
+            recordingSession.audioFileNames = [recordedAudio.fileURL.lastPathComponent]
+            activeRecordingSession = recordingSession
+            // Without a saved draft the old one still names the source files, so
+            // they stay until the pending audio is cleaned up.
+            guard saveDraft(recordingSession) else { return recordedAudio }
+        }
+        recordedAudio.replacedFileURLs.forEach { try? fileManager.removeItem(at: $0) }
+        pendingRecordedAudio?.replacedFileURLs = []
         return recordedAudio
     }
 
@@ -156,6 +168,12 @@ final class RecordingSessionController: ObservableObject {
 
         let cancelledSession = activeRecordingSession
         if let cancelledSession {
+            if !preserveFile {
+                // A recorder that already failed no longer knows its file.
+                for url in artifactsService.interruptedAudioURLs(for: cancelledSession) {
+                    try? fileManager.removeItem(at: url)
+                }
+            }
             artifactsService.removeDraft(for: cancelledSession.sessionID)
             artifactsService.removeArtifactsDirectory(at: cancelledSession.artifactsDirectoryURL)
             activeRecordingSession = nil
@@ -204,13 +222,26 @@ final class RecordingSessionController: ObservableObject {
         processActivity = nil
     }
 
+    /// Lets go of the finished audio without deleting the recording. When the draft
+    /// could not be updated it still names the source files, so those are kept and
+    /// the combined copy, which nothing would list, is not.
+    func keepPendingRecordedAudio() {
+        if let pendingRecordedAudio, !pendingRecordedAudio.replacedFileURLs.isEmpty,
+           pendingRecordedAudio.replacedFileURLs.allSatisfy({ fileManager.fileExists(atPath: $0.path) }) {
+            try? fileManager.removeItem(at: pendingRecordedAudio.fileURL)
+        }
+        pendingRecordedAudio = nil
+    }
+
     func cleanupPendingRecordedAudioIfNeeded(debugMode: Bool) {
         guard let pendingRecordedAudio else {
             return
         }
 
         if !debugMode {
-            try? fileManager.removeItem(at: pendingRecordedAudio.fileURL)
+            for url in [pendingRecordedAudio.fileURL] + pendingRecordedAudio.replacedFileURLs {
+                try? fileManager.removeItem(at: url)
+            }
             recordingLogger.debug(
                 "temporary_audio_removed",
                 "Removed the temporary recorded audio file after use.",
@@ -238,15 +269,18 @@ private enum RecordingTransition {
 private extension RecordingSessionController {
     /// A draft save failure must not block a recording, but it must not be silent
     /// either: the recovery path would quietly stop working (#960's lesson).
-    func saveDraft(_ draft: RecordingSessionDraft) {
+    @discardableResult
+    func saveDraft(_ draft: RecordingSessionDraft) -> Bool {
         do {
             try artifactsService.saveDraft(draft)
+            return true
         } catch {
             recordingLogger.warning(
                 "recording_draft_save_failed",
                 "Could not persist the in-progress recording draft; interrupted-run recovery will not find it.",
                 metadata: ["session_id": draft.sessionID.uuidString, "error": error.localizedDescription]
             )
+            return false
         }
     }
 }

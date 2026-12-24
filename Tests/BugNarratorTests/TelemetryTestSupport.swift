@@ -28,8 +28,11 @@ final class MockOperationalTelemetryRecorder: OperationalTelemetryRecording {
 final class MockLocalPrivacyDataManager: LocalPrivacyDataManaging {
     private(set) var clearCallCount = 0
 
-    func clearLocalSupportArtifacts() async {
+    var undeletedItems: [String] = []
+
+    func clearLocalSupportArtifacts() async -> [String] {
         clearCallCount += 1
+        return undeletedItems
     }
 }
 

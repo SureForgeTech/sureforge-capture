@@ -19,6 +19,15 @@ final class AppUtilityActionControllerTests: XCTestCase {
         XCTAssertEqual(openedWindows, ["transcript", "settings", "support", "recording"])
     }
 
+    func testRevealingAFileThatIsGoneSaysSo() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Gone-\(UUID().uuidString).json")
+
+        XCTAssertEqual(
+            AppUtilityActionControllerHarness().controller.revealInFinder(url),
+            .failed(message: "The file is no longer there. It may have been moved or deleted.")
+        )
+    }
+
     func testExternalURLActionOpensExpectedLink() {
         let harness = AppUtilityActionControllerHarness()
 

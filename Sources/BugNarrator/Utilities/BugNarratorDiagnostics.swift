@@ -89,12 +89,15 @@ actor DiagnosticsLogStore {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    func clear() {
+    /// False when the stored log could not be deleted.
+    @discardableResult
+    func clear() -> Bool {
         pendingFlushTask?.cancel()
         pendingFlushTask = nil
         isDirty = false
         entries = []
         try? fileManager.removeItem(at: storageURL)
+        return !fileManager.fileExists(atPath: storageURL.path)
     }
 
     private func persist() {

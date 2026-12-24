@@ -97,6 +97,10 @@ final class PostTranscriptionStatusPresenter {
         self.showTranscriptWindow = showTranscriptWindow
     }
 
+    func presentFinishingRecording() {
+        setStatus(.transcribing("Finishing the recording..."))
+    }
+
     func presentUploadProgress() {
         setStatus(.transcribing(recordingStatusMessages.transcriptionUploadProgressMessage()))
     }
@@ -113,7 +117,8 @@ final class PostTranscriptionStatusPresenter {
         showTranscriptWindow()
     }
 
-    func presentSuccess() {
-        setStatus(.success(recordingStatusMessages.transcriptionSuccessMessage()))
+    func presentSuccess(warning: String? = nil) {
+        let message = recordingStatusMessages.transcriptionSuccessMessage()
+        setStatus(.success([message, warning].compactMap { $0 }.joined(separator: " ")))
     }
 }

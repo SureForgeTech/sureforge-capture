@@ -12,8 +12,7 @@ import XCTest
 final class StopFailurePreservationTests: XCTestCase {
 
     /// Every AppError that can end a stop with audio still on disk must map to
-    /// a preserve reason. An unmapped one reaches `default: return nil`, and
-    /// `handleStopSessionFailure` then calls `removeArtifactsDirectory`.
+    /// a preserve reason. An unmapped one is only kept as an unfinished recording.
     func testEveryRecoverableStopFailurePreservesTheRecording() {
         let recoverable: [(String, AppError)] = [
             ("generic transcription failure", .transcriptionFailure("the server returned an unparseable body")),
@@ -31,7 +30,7 @@ final class StopFailurePreservationTests: XCTestCase {
         for (label, error) in recoverable {
             XCTAssertNotNil(
                 TranscriptionRecoveryController.preservableStopFailureReason(for: error),
-                "\(label) must preserve the recording; an unmapped reason deletes the audio and screenshots."
+                "\(label) must preserve the recording; an unmapped reason loses the ready-made retry session."
             )
         }
     }
@@ -58,7 +57,7 @@ final class StopFailurePreservationTests: XCTestCase {
     /// Failures that are not about transcription must NOT be turned into
     /// pending-transcription state — that would fabricate a retryable session
     /// out of, say, a disk error.
-    func testNonTranscriptionFailuresStillTakeTheCleanupPath() {
+    func testNonTranscriptionFailuresAreNotMadeRetryableSessions() {
         for error in [AppError.storageFailure("disk full"), .screenshotCaptureFailure("no permission")] {
             XCTAssertNil(
                 TranscriptionRecoveryController.preservableStopFailureReason(for: error),

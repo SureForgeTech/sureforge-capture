@@ -7,14 +7,17 @@ name: dco
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
+  merge_group:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: dco-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: dco-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   sign-off:
@@ -23,6 +26,7 @@ jobs:
     steps:
       - name: Check every commit is signed off
         env:
+          EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -31,6 +35,10 @@ jobs:
         # Messages are checked with carriage returns removed, so a commit written with
         # Windows line endings is recognised as signed off.
         run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Non-pull-request event ($EVENT_NAME): sign-off was checked before merge."
+            exit 0
+          fi
           case "$ASSOCIATION" in
             OWNER|MEMBER|COLLABORATOR) echo "Maintainer pull request: sign-off not required."; exit 0 ;;
           esac

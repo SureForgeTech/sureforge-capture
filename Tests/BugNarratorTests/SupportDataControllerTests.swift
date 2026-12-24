@@ -106,8 +106,10 @@ final class SupportDataControllerTests: XCTestCase {
         let harness = SupportDataControllerHarness()
         defer { harness.cleanup() }
 
-        await harness.controller.clearLocalPrivacyArtifacts()
+        harness.localPrivacyDataManager.undeletedItems = ["diagnostics"]
+        let undeleted = await harness.controller.clearLocalPrivacyArtifacts()
 
+        XCTAssertEqual(undeleted, ["diagnostics"])
         XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 1)
     }
 

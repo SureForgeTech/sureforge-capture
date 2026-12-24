@@ -37,7 +37,12 @@ struct AppServiceContainer {
             debugBundleExporter: DebugBundleExporter(),
             privacyDataExporter: PrivacyDataExporter(),
             telemetryRecorder: OperationalTelemetryRecorder(),
-            localPrivacyDataManager: LocalPrivacyDataManager(),
+            localPrivacyDataManager: LocalPrivacyDataManager(
+                appSupportURL: AppSupportLocation.appDirectory(),
+                temporaryDirectoryURL: FileManager.default.temporaryDirectory,
+                telemetryRecorder: OperationalTelemetryRecorder(),
+                diagnosticsStore: BugNarratorDiagnostics.store
+            ),
             recordingTimer: RecordingTimerViewModel()
         )
     }

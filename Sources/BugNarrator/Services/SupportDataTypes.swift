@@ -105,7 +105,7 @@ final class SupportDataActionPresenter {
     }
 
     func presentLocalDataDeletion(_ outcome: LocalDataDeletionOutcome) {
-        presentSuccess(outcome.statusMessage)
+        setStatus(outcome.undeletedItems.isEmpty ? .success(outcome.statusMessage) : .error(outcome.statusMessage))
     }
 
     func presentLocalDataDeletion(_ result: LocalDataDeletionResult) {

@@ -6,7 +6,7 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate, AudioRecording {
     private let recordingLogger = DiagnosticsLogger(category: .recording)
     private let permissionAccess: any MicrophonePermissionAccessing
     private let recoveryDirectoryURL: URL
-    private let captureFormat: AudioRecorderCaptureFormat
+    let captureFormat: AudioRecorderCaptureFormat
     private let finalizationTimeoutNanoseconds: UInt64
     private let makeRecorder: AudioRecorderEngineFactory
 
@@ -53,6 +53,10 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate, AudioRecording {
 
     var currentDuration: TimeInterval {
         recorder?.currentTime ?? 0
+    }
+
+    var activeRecordingFileURLs: [URL] {
+        currentFileURL.map { [$0] } ?? []
     }
 
     func validateRecordingPrerequisites() async -> AppError? {

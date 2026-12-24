@@ -283,6 +283,25 @@ final class TranscriptionRecoveryControllerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: preservedAudioURL.path))
     }
 
+    func testAFailedCopyForARetryLeavesNoPartialFile() throws {
+        let harness = try TranscriptionRecoveryControllerHarness()
+        defer { harness.cleanup() }
+        let recordingSession = try harness.makeRecordingSession()
+        let source = try makePartlyUnreadableAudio(in: harness.rootDirectoryURL)
+
+        let result = harness.controller.preserveRetryableSession(
+            from: recordingSession,
+            recordedAudio: source,
+            request: harness.request,
+            failureReason: .invalidAPIKey
+        )
+
+        guard case .preservationFailure = result else {
+            return XCTFail("Expected the copy to fail.")
+        }
+        XCTAssertNil(harness.artifactsService.recordedAudioURL(in: recordingSession.artifactsDirectoryURL))
+    }
+
     func testPreserveRetryableSessionPersistenceFailureStagesCurrentTranscript() throws {
         let harness = try TranscriptionRecoveryControllerHarness()
         defer { harness.cleanup() }

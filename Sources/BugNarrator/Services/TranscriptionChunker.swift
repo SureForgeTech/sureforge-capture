@@ -33,7 +33,7 @@ struct DefaultTranscriptionChunker: TranscriptionChunking {
     ///     over a multiple of max yielded a tail of ~6e-14 s, well under the
     ///     0.1 s floor providers such as OpenAI enforce.
     ///   - maximumSourceBytes: a source larger than this is never shipped whole,
-    ///     whatever its duration. Debug mode records 16-bit 44.1 kHz mono WAV
+    ///     whatever its duration. The microphone records 16-bit 44.1 kHz mono WAV
     ///     (~5.05 MiB/min), which crosses the 24 MiB upload gate at ~4.75 min —
     ///     under the duration threshold, so it used to ship untouched and be
     ///     rejected (#1099). Re-encoding to m4a is what makes it uploadable.

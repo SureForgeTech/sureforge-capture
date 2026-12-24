@@ -237,16 +237,121 @@ final class PrivacyDataExporterTests: XCTestCase {
         let manager = LocalPrivacyDataManager(
             fileManager: .default,
             appSupportURL: rootDirectoryURL,
+            temporaryDirectoryURL: rootDirectoryURL.appendingPathComponent("Temporary", isDirectory: true),
             telemetryRecorder: telemetryRecorder,
             diagnosticsStore: diagnosticsStore
         )
 
-        await manager.clearLocalSupportArtifacts()
+        let undeleted = await manager.clearLocalSupportArtifacts()
 
+        XCTAssertEqual(undeleted, [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: telemetryURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: diagnosticsURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: recoveredRecordingsURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: exportReceiptsURL.path))
+    }
+
+    func testDeletingLocalDataRemovesUnfinishedRecordingsAndEverythingUnlisted() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let service = SessionArtifactsService(rootDirectoryURL: fixture.appSupportURL.appendingPathComponent("SessionAssets"))
+        let sessionID = UUID()
+        let folderURL = try service.createArtifactsDirectory(for: sessionID)
+        try service.saveDraft(RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: folderURL))
+        try fixture.write("SessionAssets/\(sessionID.uuidString)/capture-1.png")
+        try fixture.write("SessionAssets/\(UUID().uuidString)/no-draft.png")
+        try fixture.write("RecoveredRecordings/unlisted-mixed-recording-1.m4a")
+        try fixture.write("Sessions/unreadable.json")
+        try fixture.write("sessions.index.json")
+        try fixture.write("LocalTranscription/keep")
+        let ours = ["Recovery-\(UUID().uuidString)", "Chunk-\(UUID().uuidString).m4a", "Preflight-\(UUID().uuidString).m4a"]
+            .map { fixture.temporaryURL.appendingPathComponent("BugNarrator-" + $0) }
+        let others = ["BugNarrator-Recovery-notes", "BugNarrator-Recovery-\(UUID().uuidString)-my-notes.txt",
+                      "BugNarrator-Recovery-\(UUID().uuidString).txt", "BugNarrator-Server-\(UUID().uuidString)", "other.m4a"]
+            .map { fixture.temporaryURL.appendingPathComponent($0) }
+        for url in ours + others { try Data("x".utf8).write(to: url) }
+        // A link inside our folders goes; what it points to stays.
+        try FileManager.default.createSymbolicLink(
+            at: folderURL.appendingPathComponent("link"), withDestinationURL: fixture.temporaryURL
+        )
+
+        let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+
+        XCTAssertEqual(undeleted, [])
+        XCTAssertTrue(service.loadDrafts().isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: fixture.appSupportURL.path), ["LocalTranscription"])
+        XCTAssertEqual(
+            Set(try FileManager.default.contentsOfDirectory(atPath: fixture.temporaryURL.path)),
+            Set(others.map(\.lastPathComponent))
+        )
+    }
+
+    func testDeletingLocalDataNamesWhatIsLeftAndStillDeletesTheRest() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let lockedURL = try fixture.write("SessionAssets/a/locked.png")
+        let otherURL = try fixture.write("SessionAssets/b/other.png")
+        let audioURL = try fixture.write("RecoveredRecordings/kept.wav")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: lockedURL.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: lockedURL.path) }
+
+        let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+
+        XCTAssertEqual(undeleted, ["screenshots and unfinished recordings"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: lockedURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: otherURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
+    }
+
+    func testDeletingLocalDataNamesALinkAndALockedFileOfOneGroup() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let lockedURL = try fixture.write("export-receipts.corrupt.json")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.appSupportURL.appendingPathComponent("export-receipts.json"), withDestinationURL: fixture.temporaryURL
+        )
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: lockedURL.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: lockedURL.path) }
+
+        let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+
+        XCTAssertEqual(undeleted, ["export history (kept in another folder that a link points to)", "export history"])
+        let message = LocalDataDeletionOutcome(deletedSessionCount: 0, undeletedItems: undeleted).statusMessage
+        XCTAssertTrue(message.contains("Delete those files and the link in Finder."), message)
+        XCTAssertTrue(message.contains("choose Delete All Local Data again"), message)
+    }
+
+    func testDeletingLocalDataReportsARecordingsFolderThatIsALinkEveryTime() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let sessionURL = try fixture.write("SessionAssets/a.png")
+        let audioURL = fixture.temporaryURL.appendingPathComponent("elsewhere.wav")
+        try Data("x".utf8).write(to: audioURL)
+        try FileManager.default.createSymbolicLink(
+            at: fixture.appSupportURL.appendingPathComponent("RecoveredRecordings"), withDestinationURL: fixture.temporaryURL
+        )
+
+        for _ in 1...2 {
+            let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+            XCTAssertEqual(undeleted, ["recorded audio (kept in another folder that a link points to)"])
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sessionURL.path))
+    }
+
+    @MainActor
+    func testDeletingLocalDataLeavesARecordingThatStartsWhileItFinishes() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        try fixture.write("RecoveredRecordings/old.wav")
+        // Runs as soon as the deletion gives up the main thread.
+        let started = Task { @MainActor in try fixture.write("RecoveredRecordings/new.wav") }
+
+        _ = await fixture.manager.clearLocalSupportArtifacts()
+
+        let newURL = try await started.value
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newURL.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: newURL.deletingLastPathComponent().path), ["new.wav"])
     }
 
     /// #955: the library is AES-GCM encrypted with a Keychain key stored
@@ -323,4 +428,35 @@ final class PrivacyDataExporterTests: XCTestCase {
         )
     }
 
+}
+
+/// The app's data folder and a stand-in for the shared temporary folder.
+private struct LocalDataFixture: Sendable {
+    let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent("LocalData-\(UUID().uuidString)")
+    var appSupportURL: URL { rootURL.appendingPathComponent("AppSupport") }
+    var temporaryURL: URL { rootURL.appendingPathComponent("Temporary") }
+    var manager: LocalPrivacyDataManager {
+        LocalPrivacyDataManager(
+            appSupportURL: appSupportURL,
+            temporaryDirectoryURL: temporaryURL,
+            telemetryRecorder: OperationalTelemetryRecorder(storageURL: rootURL.appendingPathComponent("telemetry")),
+            diagnosticsStore: DiagnosticsLogStore(storageURL: rootURL.appendingPathComponent("log"))
+        )
+    }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: temporaryURL, withIntermediateDirectories: true)
+    }
+
+    @discardableResult
+    func write(_ path: String) throws -> URL {
+        let url = appSupportURL.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+        return url
+    }
+
+    func cleanup() {
+        try? FileManager.default.removeItem(at: rootURL)
+    }
 }
