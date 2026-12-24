@@ -3,7 +3,12 @@
 import re
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:
+    raise SystemExit(
+        "FAIL: PyYAML is required to check the workflows; see docs/development/setup.md"
+    ) from None
 
 
 def problems(text):

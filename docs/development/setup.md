@@ -10,7 +10,13 @@ macOS development prerequisites:
 - Xcode
 - `xcodebuild`
 - `xcodegen`
-- Python 3 for DMG packaging helpers
+- Python 3 for the validator and DMG packaging helpers
+
+`scripts/validate.sh` also needs:
+
+- PyYAML
+- Docker running, for the pinned Semgrep image
+- `shellcheck` and `ruff` (without them those two checks report `NOT RUN` locally, but CI runs them)
 
 Windows workspace prerequisites:
 
@@ -27,7 +33,7 @@ Optional local tools:
 
 ```bash
 git clone https://github.com/SureForgeTech/sureforge-capture.git
-cd bug-narrator
+cd sureforge-capture
 git status
 ```
 
@@ -37,6 +43,15 @@ If `project.yml` changed, regenerate the Xcode project:
 
 ```bash
 xcodegen generate
+```
+
+Install the validator's tools once. The virtual environment is gitignored; activate it in each new terminal:
+
+```bash
+brew install shellcheck
+python3 -m venv build/tooling/validate-venv
+source build/tooling/validate-venv/bin/activate
+python3 -m pip install pyyaml 'ruff==0.16.6'
 ```
 
 Run the cheap local-first validator before opening a PR or spending GitHub Actions runner time:

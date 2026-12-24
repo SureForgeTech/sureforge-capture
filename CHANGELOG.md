@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [INTERNAL] The development setup guide uses the right folder name and lists every tool the validator needs, `scripts/validate.sh` names a missing PyYAML and passes with shellcheck 0.12, and `SECURITY.md` links to private vulnerability reporting.
 - [INTERNAL] The session library lists unfinished recordings left by an interrupted run: whether the saved audio can still be transcribed, how many screenshots and markers were kept, and an explicit Retry that transcribes the audio, keeps the draft when it fails, and retires it on success (#1480).
 - [INTERNAL] An in-progress recording now persists its draft (timeline markers and screenshot references) inside its artifacts directory, and a recovery helper reconstructs it after an interrupted run with whether its audio is still on disk; a failed retry keeps the draft (#1480).
 - [INTERNAL] The effort-leak audit reports an unlinked draft pull request as a note instead of a failure; the rule is written in `AGENTS.md` (#1471).

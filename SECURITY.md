@@ -159,4 +159,4 @@ It must not include:
 
 ## Reporting Security Concerns
 
-If you find a security issue, avoid posting secrets or exploit details in a public issue. Report the concern privately to the maintainer first.
+If you find a security issue, avoid posting secrets or exploit details in a public issue. Report it privately through [GitHub's private vulnerability reporting](https://github.com/SureForgeTech/sureforge-capture/security/advisories/new) for this repository.
