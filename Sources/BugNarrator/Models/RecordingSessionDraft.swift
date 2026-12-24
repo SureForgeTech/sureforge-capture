@@ -51,7 +51,9 @@ enum RecordingRecoveryRetry: Equatable {
 }
 
 enum RecordingRecoveryRetryOutcome {
-    case succeeded
+    /// Names the tracks that were empty, unreadable or gone, and so are not in the
+    /// transcript.
+    case succeeded(unusedAudioFileNames: [String] = [])
     case missingAudio
     case failed(any Error)
 }
@@ -116,16 +118,22 @@ struct RecoveredRecordingDraftRecovery {
         case .missingAudio:
             return .missingAudio
         case .ready(let audioFileURLs):
+            var unused: [String]
             do {
-                try await InterruptedRecordingAudio.withPlayableFile(from: audioFileURLs, perform: operation)
+                unused = try await InterruptedRecordingAudio.withPlayableFile(from: audioFileURLs, perform: operation)
             } catch {
                 return .failed(error)
             }
+            let names = recovered.draft.audioFileNames ?? []
+            let usedNames = audioFileURLs.map(\.lastPathComponent)
+            if names.contains(where: usedNames.contains) {
+                unused += names.filter { !usedNames.contains($0) }
+            }
             keepAudio(audioFileURLs, with: recovered.draft)
-            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded) {
+            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded()) {
                 artifactsService.removeDraft(for: recovered.draft.sessionID)
             }
-            return .succeeded
+            return .succeeded(unusedAudioFileNames: unused)
         }
     }
 
@@ -152,19 +160,34 @@ struct RecoveredRecordingDraftRecovery {
 /// read: repairs and mixing happen on copies in a temporary folder.
 @MainActor
 enum InterruptedRecordingAudio {
+    /// Runs the operation on the tracks that hold audio and returns the names of
+    /// those that do not. Fails when none does.
     static func withPlayableFile(
         from sourceURLs: [URL],
         perform operation: (URL) async throws -> Void
-    ) async throws {
+    ) async throws -> [String] {
         let workURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BugNarrator-Recovery-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workURL, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workURL) }
 
-        let playable = try sourceURLs.map { try playableFile(for: $0, workDirectoryURL: workURL) }
+        var playable: [RecordedAudio] = []
+        var unusable: [String] = []
+        for url in sourceURLs {
+            if let file = try playableFile(for: url, workDirectoryURL: workURL) {
+                playable.append(file)
+            } else {
+                unusable.append(url.lastPathComponent)
+            }
+        }
+        guard let first = playable.first else {
+            throw AppError.transcriptionFailure(
+                "SureForge Capture stopped before \(unusable.joined(separator: " and ")) was finished, and the file cannot be read. It has not been deleted; an audio repair tool may be able to open it."
+            )
+        }
         guard playable.count == 2 else {
-            guard let file = playable.first else { return }
-            return try await operation(file.fileURL)
+            try await operation(first.fileURL)
+            return unusable
         }
 
         // The two start times are lost with the process. The recorders start one
@@ -176,9 +199,21 @@ enum InterruptedRecordingAudio {
             insertionOffsets: .zero
         )
         try await operation(mixed.fileURL)
+        return unusable
     }
 
-    private static func playableFile(for sourceURL: URL, workDirectoryURL: URL) throws -> RecordedAudio {
+    /// False only for a file that certainly holds no audio: missing, empty, or a
+    /// recording that ended before its first sample. An unreadable file may hold some.
+    nonisolated static func mayHoldAudio(at url: URL) -> Bool {
+        guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber,
+              size.intValue > 0 else { return false }
+        if let unfinished = try? unfinishedWAVDataSize(at: url) { return unfinished.dataSize > 0 }
+        guard let file = try? AVAudioFile(forReading: url) else { return true }
+        return file.length > 0
+    }
+
+    /// Nil when the file holds no readable audio.
+    private static func playableFile(for sourceURL: URL, workDirectoryURL: URL) throws -> RecordedAudio? {
         var fileURL = sourceURL
         if let dataSize = try unfinishedWAVDataSize(at: sourceURL) {
             fileURL = workDirectoryURL.appendingPathComponent(sourceURL.lastPathComponent)
@@ -186,9 +221,7 @@ enum InterruptedRecordingAudio {
             try writeSizes(dataSize, to: fileURL)
         }
         guard let audioFile = try? AVAudioFile(forReading: fileURL), audioFile.length > 0 else {
-            throw AppError.transcriptionFailure(
-                "SureForge Capture stopped before \(sourceURL.lastPathComponent) was finished, and the file cannot be read. It has not been deleted; an audio repair tool may be able to open it."
-            )
+            return nil
         }
         return RecordedAudio(
             fileURL: fileURL,
@@ -196,16 +229,18 @@ enum InterruptedRecordingAudio {
         )
     }
 
-    private struct WAVDataSize {
+    struct WAVDataSize {
         let sizeFieldOffset: UInt64
-        let dataSize: UInt32
-        let riffSize: UInt32
+        let dataSize: UInt64
+        let riffSize: UInt64
+        /// A chunk the system's WAV writer leaves at the front for 64-bit sizes.
+        let hasRoomFor64BitSizes: Bool
     }
 
     /// A WAV file stores its sizes at the front and they are only final once the
     /// file is closed. Returns the sizes the file should have, or nil when it is
     /// not a WAV file or was closed properly.
-    private static func unfinishedWAVDataSize(at url: URL) throws -> WAVDataSize? {
+    nonisolated static func unfinishedWAVDataSize(at url: URL) throws -> WAVDataSize? {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let fileSize = try handle.seekToEnd()
@@ -220,6 +255,7 @@ enum InterruptedRecordingAudio {
             return nil
         }
 
+        let hasRoomFor64BitSizes = try read(8, at: 12) == Array("JUNK".utf8) + [28, 0, 0, 0]
         var offset: UInt64 = 12
         var unfinished: WAVDataSize?
         while offset < fileSize {
@@ -234,8 +270,9 @@ enum InterruptedRecordingAudio {
             if header[0..<4].elementsEqual("data".utf8) {
                 unfinished = WAVDataSize(
                     sizeFieldOffset: offset + 4,
-                    dataSize: UInt32(clamping: fileSize - offset - 8),
-                    riffSize: UInt32(clamping: fileSize - 8)
+                    dataSize: fileSize - offset - 8,
+                    riffSize: fileSize - 8,
+                    hasRoomFor64BitSizes: hasRoomFor64BitSizes
                 )
                 guard size > 0 else { return unfinished }
             }
@@ -248,9 +285,34 @@ enum InterruptedRecordingAudio {
     private static func writeSizes(_ sizes: WAVDataSize, to url: URL) throws {
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
-        for (value, offset) in [(sizes.riffSize, UInt64(4)), (sizes.dataSize, sizes.sizeFieldOffset)] {
+        func write(_ bytes: [UInt8], at offset: UInt64) throws {
             try handle.seek(toOffset: offset)
-            try handle.write(contentsOf: withUnsafeBytes(of: value.littleEndian) { Data($0) })
+            try handle.write(contentsOf: Data(bytes))
         }
+        func littleEndian(_ value: some FixedWidthInteger) -> [UInt8] {
+            withUnsafeBytes(of: value.littleEndian) { Array($0) }
+        }
+
+        if let riffSize = UInt32(exactly: sizes.riffSize) {
+            try write(littleEndian(riffSize), at: 4)
+            try write(littleEndian(UInt32(sizes.dataSize)), at: sizes.sizeFieldOffset)
+            return
+        }
+
+        // Over 4 GB the sizes need 64 bits. RF64 is WAV with those sizes in a "ds64"
+        // chunk at the front; without room for it only a part would be read.
+        guard sizes.hasRoomFor64BitSizes else {
+            throw AppError.transcriptionFailure(
+                "\(url.lastPathComponent) is larger than 4 GB, and SureForge Capture cannot read all of it. It has not been deleted; an audio repair tool may be able to open it."
+            )
+        }
+        let marker = littleEndian(UInt32.max)
+        try write(Array("RF64".utf8) + marker, at: 0)
+        try write(
+            Array("ds64".utf8) + littleEndian(UInt32(28))
+                + littleEndian(sizes.riffSize) + littleEndian(sizes.dataSize) + littleEndian(UInt64(0)),
+            at: 12
+        )
+        try write(marker, at: sizes.sizeFieldOffset)
     }
 }

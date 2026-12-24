@@ -216,6 +216,15 @@ final class RoutingAudioRecorderTests: XCTestCase {
         XCTAssertEqual(systemAudioRecorder.stopCallCount, 1)
     }
 
+    func testTheDefaultMicrophoneRecorderWritesWAVSoAnInterruptedRecordingIsReadable() {
+        let (store, defaults, defaultsSuiteName) = makeSettingsStore()
+        defer { defaults.removePersistentDomain(forName: defaultsSuiteName) }
+
+        let router = RoutingAudioRecorder(settingsStore: store, systemAudioRecorder: MockAudioRecorder())
+
+        XCTAssertEqual((router.microphoneRecorder as? AudioRecorder)?.captureFormat, .wavPCM)
+    }
+
     private func makeSettingsStore() -> (SettingsStore, UserDefaults, String) {
         let suiteName = "BugNarrator-RoutingAudioRecorderTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -3,7 +3,7 @@ import Foundation
 @MainActor
 final class RoutingAudioRecorder: AudioRecording {
     private let settingsStore: SettingsStore
-    private let microphoneRecorder: any AudioRecording
+    let microphoneRecorder: any AudioRecording
     private let systemAudioRecorder: any AudioRecording
     private let microphoneAndSystemAudioRecorder: any AudioRecording
     private let recordingLogger: DiagnosticsLogger

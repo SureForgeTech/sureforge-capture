@@ -164,24 +164,25 @@ final class RecordingSessionStopFailurePresenter {
         self.showSettingsWindow = showSettingsWindow
     }
 
-    func presentRecordingStopFailure(_ error: Error) {
-        present(error, operation: .recordingStop, fallback: { .recordingFailure($0) })
+    func presentRecordingStopFailure(_ error: Error, keptNotice: String? = nil) {
+        present(error, operation: .recordingStop, keptNotice: keptNotice, fallback: { .recordingFailure($0) })
     }
 
-    func presentTranscriptionFailure(_ error: Error) {
-        present(error, operation: .transcription)
+    func presentTranscriptionFailure(_ error: Error, keptNotice: String? = nil) {
+        present(error, operation: .transcription, keptNotice: keptNotice)
     }
 
-    func presentPreservationFailure(_ error: Error) {
-        present(error, operation: .recordingStop)
+    func presentPreservationFailure(_ error: Error, keptNotice: String? = nil) {
+        present(error, operation: .recordingStop, keptNotice: keptNotice)
     }
 
     private func present(
         _ error: Error,
         operation: AppErrorOperation,
+        keptNotice: String?,
         fallback: (String) -> AppError = { .transcriptionFailure($0) }
     ) {
-        let result = errorPresenter.presentError(error, operation: operation, fallback: fallback)
+        let result = errorPresenter.presentError(error, operation: operation, keptNotice: keptNotice, fallback: fallback)
         if result.shouldOpenSettingsWindow {
             showSettingsWindow()
         }
