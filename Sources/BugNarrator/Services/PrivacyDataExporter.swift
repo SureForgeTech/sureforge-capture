@@ -179,10 +179,12 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
     private let telemetryRecorder: OperationalTelemetryRecorder
     private let diagnosticsStore: DiagnosticsLogStore
 
+    /// The temporary folder has no default: it is shared by everything the user runs,
+    /// so a test that left it out would delete the real app's files.
     init(
         fileManager: FileManager = .default,
         appSupportURL: URL = AppSupportLocation.appDirectory(fileManager: .default),
-        temporaryDirectoryURL: URL = FileManager.default.temporaryDirectory,
+        temporaryDirectoryURL: URL,
         telemetryRecorder: OperationalTelemetryRecorder = OperationalTelemetryRecorder(),
         diagnosticsStore: DiagnosticsLogStore = BugNarratorDiagnostics.store
     ) {

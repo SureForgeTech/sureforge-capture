@@ -143,7 +143,10 @@ enum UITestRuntimeSupport {
             debugBundleExporter: DebugBundleExporter(),
             privacyDataExporter: PrivacyDataExporter(),
             telemetryRecorder: OperationalTelemetryRecorder(),
-            localPrivacyDataManager: LocalPrivacyDataManager(appSupportURL: rootURL),
+            localPrivacyDataManager: LocalPrivacyDataManager(
+                appSupportURL: rootURL,
+                temporaryDirectoryURL: rootURL.appendingPathComponent("Temporary", isDirectory: true)
+            ),
             recordingTimer: RecordingTimerViewModel(),
             runtimeEnvironment: runtimeEnvironment,
             localTranscriptionManager: localTranscriptionManager

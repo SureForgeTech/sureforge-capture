@@ -237,6 +237,7 @@ final class PrivacyDataExporterTests: XCTestCase {
         let manager = LocalPrivacyDataManager(
             fileManager: .default,
             appSupportURL: rootDirectoryURL,
+            temporaryDirectoryURL: rootDirectoryURL.appendingPathComponent("Temporary", isDirectory: true),
             telemetryRecorder: telemetryRecorder,
             diagnosticsStore: diagnosticsStore
         )
