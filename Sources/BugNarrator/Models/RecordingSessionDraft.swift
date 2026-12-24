@@ -120,13 +120,16 @@ struct RecoveredRecordingDraftRecovery {
         }
     }
 
-    /// Deletes the audio that was kept for a session that is being deleted.
-    func deleteAudio(ofSession sessionID: UUID) {
+    /// Deletes the audio that was kept for a session that is being deleted. When
+    /// some is left, the session's folder must stay: its draft names that audio.
+    func deleteAudio(ofSession sessionID: UUID) -> Bool {
+        var allDeleted = true
         for draft in artifactsService.loadDrafts() where draft.sessionID == sessionID {
             for url in artifactsService.interruptedAudioURLs(for: draft) {
                 do {
                     try FileManager.default.removeItem(at: url)
                 } catch {
+                    allDeleted = false
                     DiagnosticsLogger(category: .recording).error(
                         "deleted_session_audio_remove_failed",
                         "The audio of a deleted session is still on disk; it could not be removed.",
@@ -135,6 +138,7 @@ struct RecoveredRecordingDraftRecovery {
                 }
             }
         }
+        return allDeleted
     }
 
     func retry(

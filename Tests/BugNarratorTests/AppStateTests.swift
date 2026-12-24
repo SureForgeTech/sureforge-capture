@@ -719,9 +719,36 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: audio.fileURL.path))
         XCTAssertTrue(harness.appState.recoveredRecordingDrafts.isEmpty, "A saved session is not unfinished.")
 
+        // Audio that cannot be deleted keeps the draft that names it.
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: audio.fileURL.path)
         harness.appState.deleteSessions(withIDs: [sessionID])
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: audio.fileURL.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path), "The folder holds the draft.")
+        XCTAssertEqual(harness.appState.recoveredRecordingDrafts.map(\.draft.sessionID), [sessionID])
+    }
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.fileURL.path))
+    func testDroppingAnOldSessionDeletesItsAudioOutsideItsFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Evict-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let artifacts = SessionArtifactsService(rootDirectoryURL: root.appendingPathComponent("SessionAssets"))
+        let recordings = root.appendingPathComponent("RecoveredRecordings")
+        try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
+        let audioURL = recordings.appendingPathComponent("stuck.m4a")
+        try Data("x".utf8).write(to: audioURL)
+        let sessionID = UUID()
+        let folder = try artifacts.createArtifactsDirectory(for: sessionID)
+        try artifacts.saveDraft(RecordingSessionDraft(
+            sessionID: sessionID, artifactsDirectoryURL: folder, audioFileNames: ["stuck.m4a"]
+        ))
+        let remove = AppBootstrap.makeArtifactsRemover(artifactsService: artifacts)
+
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: audioURL.path)
+        XCTAssertNotEqual(remove(folder), .removed)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: audioURL.path)
+        XCTAssertEqual(artifacts.loadDrafts().map(\.sessionID), [sessionID])
+
+        XCTAssertEqual(remove(folder), .removed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
     }
 
     func testTheStatusDoesNotSayRecordingWhileTheRecordingIsFinished() async throws {
