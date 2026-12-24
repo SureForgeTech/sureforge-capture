@@ -27,6 +27,10 @@ final class MixedAudioRecorder: AudioRecording {
         max(microphoneRecorder.currentDuration, systemAudioRecorder.currentDuration)
     }
 
+    var activeRecordingFileURLs: [URL] {
+        microphoneRecorder.activeRecordingFileURLs + systemAudioRecorder.activeRecordingFileURLs
+    }
+
     var requiresMicrophonePermission: Bool {
         true
     }
@@ -129,7 +133,7 @@ final class MixedAudioRecorder: AudioRecording {
         let sourceFileURLs = [microphoneAudio.fileURL, systemAudio.fileURL]
         let mixedAudio: RecordedAudio
         do {
-            mixedAudio = try await mixAudioFiles(
+            mixedAudio = try await Self.mixAudioFiles(
                 microphoneAudio: microphoneAudio,
                 systemAudio: systemAudio,
                 outputURL: outputURL,
@@ -193,13 +197,16 @@ final class MixedAudioRecorder: AudioRecording {
         await systemAudioRecorder.cancelRecording(preserveFile: preserveFile)
     }
 
-    private func mixAudioFiles(
+    static func mixAudioFiles(
         microphoneAudio: RecordedAudio,
         systemAudio: RecordedAudio,
         outputURL: URL,
         insertionOffsets: MixedAudioTrackInsertionOffsets
     ) async throws -> RecordedAudio {
-        try FileManager.default.createDirectory(at: outputDirectoryURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: outputURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try? FileManager.default.removeItem(at: outputURL)
 
         var mixSucceeded = false
@@ -281,7 +288,7 @@ final class MixedAudioRecorder: AudioRecording {
         )
     }
 
-    private func addAudioTrack(
+    private static func addAudioTrack(
         fileURL: URL,
         to composition: AVMutableComposition,
         volume: Float,

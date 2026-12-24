@@ -89,7 +89,8 @@ final class RecordingSessionController: ObservableObject {
                 stopTimer(resetElapsed: true)
                 let recordingSession = RecordingSessionDraft(
                     sessionID: sessionID,
-                    artifactsDirectoryURL: artifactsDirectoryURL
+                    artifactsDirectoryURL: artifactsDirectoryURL,
+                    audioFileNames: audioRecorder.activeRecordingFileURLs.map(\.lastPathComponent)
                 )
                 activeRecordingSession = recordingSession
                 // Persist the draft so an interrupted run can be recovered from the
@@ -131,6 +132,12 @@ final class RecordingSessionController: ObservableObject {
     func stopRecording() async throws -> RecordedAudio {
         let recordedAudio = try await audioRecorder.stopRecording()
         pendingRecordedAudio = recordedAudio
+        // Mixing replaces the source files, so point the draft at the finished one
+        // in case the app stops again before the transcript is saved.
+        if var recordingSession = activeRecordingSession {
+            recordingSession.audioFileNames = [recordedAudio.fileURL.lastPathComponent]
+            updateActiveRecordingSession(recordingSession)
+        }
         return recordedAudio
     }
 

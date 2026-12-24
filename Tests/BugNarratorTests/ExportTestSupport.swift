@@ -71,6 +71,10 @@ final class MockArtifactsService: SessionArtifactsManaging {
         let files = (try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)) ?? []
         return files.first { $0.lastPathComponent.hasPrefix("recording.") }
     }
+
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
+        []
+    }
 }
 
 final class MockClipboardService: ClipboardWriting {

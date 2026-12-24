@@ -1,3 +1,4 @@
+import AVFAudio
 import XCTest
 @testable import BugNarrator
 
@@ -83,14 +84,14 @@ final class RecordingSessionDraftTests: XCTestCase {
         let recovered = InterruptedRecordingRecovery.recover(
             drafts: [draft],
             completedSessionIDs: [],
-            audioFileURL: { _ in audio }
+            audioFileURLs: { _ in [audio] }
         )
 
         XCTAssertEqual(recovered.count, 1)
         XCTAssertTrue(recovered[0].audioAvailable)
         XCTAssertEqual(recovered[0].draft.screenshots, draft.screenshots,
                        "The screenshot references are retained")
-        XCTAssertEqual(InterruptedRecordingRecovery.retry(for: recovered[0]), .ready(audioFileURL: audio))
+        XCTAssertEqual(InterruptedRecordingRecovery.retry(for: recovered[0]), .ready(audioFileURLs: [audio]))
     }
 
     func testAMissingAudioFileIsReportedButTheDraftAndItsScreenshotsAreKept() {
@@ -99,7 +100,7 @@ final class RecordingSessionDraftTests: XCTestCase {
         let recovered = InterruptedRecordingRecovery.recover(
             drafts: [draft],
             completedSessionIDs: [],
-            audioFileURL: { _ in nil }
+            audioFileURLs: { _ in [] }
         )
 
         XCTAssertEqual(recovered.count, 1)
@@ -109,7 +110,7 @@ final class RecordingSessionDraftTests: XCTestCase {
     }
 
     func testAFailedRetryKeepsTheDraftAndOnlySuccessRetiresIt() {
-        XCTAssertTrue(InterruptedRecordingRecovery.keepsDraft(after: .failed))
+        XCTAssertTrue(InterruptedRecordingRecovery.keepsDraft(after: .failed(AppError.networkFailure)))
         XCTAssertFalse(InterruptedRecordingRecovery.keepsDraft(after: .succeeded))
     }
 
@@ -118,7 +119,7 @@ final class RecordingSessionDraftTests: XCTestCase {
         let recovered = InterruptedRecordingRecovery.recover(
             drafts: [makeDraft(sessionID: completed), makeDraft()],
             completedSessionIDs: [completed],
-            audioFileURL: { _ in nil }
+            audioFileURLs: { _ in [] }
         )
 
         XCTAssertEqual(recovered.count, 1)
@@ -132,7 +133,7 @@ final class RecordingSessionDraftTests: XCTestCase {
         let recovered = InterruptedRecordingRecovery.recover(
             drafts: [makeDraft(sessionID: second), makeDraft(sessionID: first)],
             completedSessionIDs: [],
-            audioFileURL: { _ in nil }
+            audioFileURLs: { _ in [] }
         )
 
         XCTAssertEqual(recovered.map(\.draft.sessionID), [first, second])
@@ -172,7 +173,7 @@ final class RecordingSessionDraftTests: XCTestCase {
         let artifacts = MockArtifactsService(rootDirectoryURL: root)
         let sessionID = UUID()
         let directory = try artifacts.createArtifactsDirectory(for: sessionID)
-        try Data("synthetic audio".utf8).write(to: directory.appendingPathComponent("recording.m4a"))
+        try writeWAV(to: directory.appendingPathComponent("recording.wav"))
         let draft = RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: directory)
         try artifacts.saveDraft(draft)
         let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
@@ -181,7 +182,8 @@ final class RecordingSessionDraftTests: XCTestCase {
         let failed = await recovery.retry(recovered) { _ in
             throw AppError.transcriptionFailure("synthetic")
         }
-        XCTAssertEqual(failed, .failed)
+        guard case .failed(let error) = failed else { return XCTFail("Expected a failure.") }
+        XCTAssertEqual(error as? AppError, .transcriptionFailure("synthetic"), "The reason reaches the caller")
         XCTAssertEqual(artifacts.loadDrafts(), [draft])
         XCTAssertEqual(artifacts.removedDraftSessionIDs, [])
 
@@ -189,8 +191,8 @@ final class RecordingSessionDraftTests: XCTestCase {
         let succeeded = await recovery.retry(recovered) { url in
             retriedURL = url
         }
-        XCTAssertEqual(succeeded, .succeeded)
-        XCTAssertEqual(retriedURL?.lastPathComponent, "recording.m4a")
+        guard case .succeeded = succeeded else { return XCTFail("Expected success.") }
+        XCTAssertEqual(retriedURL?.lastPathComponent, "recording.wav")
         XCTAssertEqual(artifacts.loadDrafts(), [])
         XCTAssertEqual(artifacts.removedDraftSessionIDs, [sessionID])
     }
@@ -213,9 +215,151 @@ final class RecordingSessionDraftTests: XCTestCase {
             called = true
         }
 
-        XCTAssertEqual(outcome, .failed)
+        guard case .missingAudio = outcome else { return XCTFail("Expected missing audio.") }
         XCTAssertFalse(called)
         XCTAssertEqual(artifacts.loadDrafts(), [draft])
         XCTAssertEqual(artifacts.removedDraftSessionIDs, [])
+    }
+
+    // Recordings interrupted before a stop
+
+    /// Starts a session with the real storage service, writes the audio where the
+    /// recorders write it, and never stops: what a crash leaves on disk.
+    @MainActor
+    private func interruptRecording(
+        in root: URL,
+        fileNames: [String],
+        writeAudio: (URL) throws -> Void
+    ) async throws -> (service: SessionArtifactsService, audioURLs: [URL]) {
+        let recordings = root.appendingPathComponent("RecoveredRecordings", isDirectory: true)
+        try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
+        let audioURLs = fileNames.map { recordings.appendingPathComponent($0) }
+        try audioURLs.forEach(writeAudio)
+
+        let sessionAssets = root.appendingPathComponent("SessionAssets", isDirectory: true)
+        let audioRecorder = MockAudioRecorder()
+        audioRecorder.activeRecordingFileURLs = audioURLs
+        let controller = RecordingSessionController(
+            audioRecorder: audioRecorder,
+            microphonePermissionService: MicrophonePermissionService(permissionAccess: audioRecorder),
+            artifactsService: SessionArtifactsService(rootDirectoryURL: sessionAssets),
+            recordingTimer: RecordingTimerViewModel()
+        )
+        guard case .started = await controller.startSession(statusPhase: .idle, activityReason: "Test") else {
+            throw AppError.recordingFailure("The test recording did not start.")
+        }
+        controller.stopTimer(resetElapsed: true)
+        controller.endActivity()
+        return (SessionArtifactsService(rootDirectoryURL: sessionAssets), audioURLs)
+    }
+
+    private func makeRoot() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("BugNarrator-Interrupted-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func writeWAV(to url: URL, seconds: Int = 1) throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        buffer.frameLength = 44_100
+        let file = try AVAudioFile(forWriting: url, settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings)
+        for _ in 0..<seconds { try file.write(from: buffer) }
+    }
+
+    /// A WAV file whose writer was killed: all the audio is there, but the sizes at
+    /// the front still say it is empty.
+    private func writeUnfinishedWAV(to url: URL, seconds: Int = 1) throws {
+        try writeWAV(to: url, seconds: seconds)
+        var bytes = try Data(contentsOf: url)
+        let dataChunk = try XCTUnwrap(bytes.range(of: Data("data".utf8)))
+        bytes.replaceSubrange(dataChunk.upperBound..<dataChunk.upperBound + 4, with: Data(count: 4))
+        try bytes.write(to: url)
+        XCTAssertEqual(try? AVAudioFile(forReading: url).length, 0, "The fixture must read as empty")
+    }
+
+    @MainActor
+    func testARecordingInterruptedBeforeAStopIsFoundRepairedAndKept() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (service, audioURLs) = try await interruptRecording(in: root, fileNames: ["interrupted.wav"]) {
+            try writeUnfinishedWAV(to: $0, seconds: 2)
+        }
+        let original = try Data(contentsOf: audioURLs[0])
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+        XCTAssertTrue(recovered.audioAvailable)
+
+        let failed = await recovery.retry(recovered) { _ in throw AppError.networkFailure }
+        guard case .failed = failed else { return XCTFail("Expected a failure.") }
+        XCTAssertEqual(try Data(contentsOf: audioURLs[0]), original, "A failed retry must not touch the recording")
+        XCTAssertEqual(service.loadDrafts().count, 1)
+
+        var frames: AVAudioFramePosition = 0
+        let succeeded = await recovery.retry(recovered) { url in
+            frames = try AVAudioFile(forReading: url).length
+        }
+        guard case .succeeded = succeeded else { return XCTFail("Expected success, got \(succeeded)") }
+        XCTAssertEqual(frames, 88_200)
+        let kept = recovered.draft.artifactsDirectoryURL.appendingPathComponent("interrupted.wav")
+        XCTAssertEqual(try Data(contentsOf: kept), original, "The recording is kept with its session")
+        XCTAssertEqual(service.loadDrafts(), [])
+    }
+
+    @MainActor
+    func testInterruptedMicrophoneAndSystemAudioAreMixedForTheRetry() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (service, audioURLs) = try await interruptRecording(in: root, fileNames: ["mic.wav", "system.wav"]) {
+            try writeUnfinishedWAV(to: $0)
+        }
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+        XCTAssertEqual(recovered.audioFileURLs, audioURLs)
+
+        var frames: AVAudioFramePosition = 0
+        let outcome = await recovery.retry(recovered) { url in
+            frames = try AVAudioFile(forReading: url).length
+        }
+        guard case .succeeded = outcome else { return XCTFail("Expected success, got \(outcome)") }
+        XCTAssertGreaterThan(frames, 0)
+    }
+
+    @MainActor
+    func testAnUnreadableInterruptedRecordingSaysWhyAndIsNotDeleted() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (service, audioURLs) = try await interruptRecording(in: root, fileNames: ["cut-off.m4a"]) {
+            try Data("no index was written".utf8).write(to: $0)
+        }
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: service)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        let outcome = await recovery.retry(recovered) { _ in XCTFail("Nothing playable to transcribe") }
+
+        guard case .failed(let error) = outcome else { return XCTFail("Expected a failure.") }
+        XCTAssertTrue(((error as? AppError)?.userMessage ?? "").contains("cut-off.m4a"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audioURLs[0].path))
+        XCTAssertEqual(service.loadDrafts().count, 1)
+    }
+
+    func testADraftCannotPointOutsideTheRecordingsFolder() throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = SessionArtifactsService(rootDirectoryURL: root.appendingPathComponent("SessionAssets"))
+        try Data("private".utf8).write(to: root.appendingPathComponent("private.wav"))
+
+        let draft = RecordingSessionDraft(
+            sessionID: UUID(),
+            artifactsDirectoryURL: root,
+            audioFileNames: ["../private.wav"]
+        )
+        XCTAssertEqual(service.interruptedAudioURLs(for: draft), [])
+    }
+
+    func testADraftSavedBeforeAudioFilesWereRecordedStillLoads() throws {
+        let draft = RecordingSessionDraft(sessionID: UUID(), artifactsDirectoryURL: URL(fileURLWithPath: "/tmp/session"))
+        let data = try JSONEncoder().encode(draft)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("audioFileNames"))
+        XCTAssertNil(try JSONDecoder().decode(RecordingSessionDraft.self, from: data).audioFileNames)
     }
 }

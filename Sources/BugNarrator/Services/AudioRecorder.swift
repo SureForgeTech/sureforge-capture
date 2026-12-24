@@ -55,6 +55,10 @@ final class AudioRecorder: NSObject, AVAudioRecorderDelegate, AudioRecording {
         recorder?.currentTime ?? 0
     }
 
+    var activeRecordingFileURLs: [URL] {
+        currentFileURL.map { [$0] } ?? []
+    }
+
     func validateRecordingPrerequisites() async -> AppError? {
         guard recorder == nil, stopContinuation == nil, cancelContinuation == nil else {
             return .recordingFailure("A recording session is already active.")

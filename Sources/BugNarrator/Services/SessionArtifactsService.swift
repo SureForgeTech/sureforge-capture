@@ -11,6 +11,11 @@ enum ArtifactsRemovalOutcome: Equatable {
 struct SessionArtifactsService: SessionArtifactsManaging {
     private let fileManager: FileManager
     private let rootDirectoryURL: URL
+    /// Where the recorders write while recording: next to the session folders.
+    private var recordingsDirectoryURL: URL {
+        rootDirectoryURL.deletingLastPathComponent()
+            .appendingPathComponent("RecoveredRecordings", isDirectory: true)
+    }
     private let logger = DiagnosticsLogger(category: .sessionLibrary)
 
     init(fileManager: FileManager = .default, rootDirectoryURL: URL? = nil) {
@@ -169,6 +174,16 @@ struct SessionArtifactsService: SessionArtifactsManaging {
             }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
             .first
+    }
+
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
+        // A draft is data: only accept plain file names inside the recordings folder.
+        let names = draft.audioFileNames ?? []
+        let urls = names
+            .filter { !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("/") }
+            .map { recordingsDirectoryURL.appendingPathComponent($0) }
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        return urls.count == names.count ? urls : []
     }
 
     private func sanitizeFileNameComponent(_ value: String) -> String {

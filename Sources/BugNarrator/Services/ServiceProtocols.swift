@@ -4,6 +4,9 @@ import Foundation
 protocol AudioRecording: AnyObject {
     var currentDuration: TimeInterval { get }
     var requiresMicrophonePermission: Bool { get }
+    /// The files the running recording is being written to, so an interrupted run
+    /// can find them again. Empty when nothing is recording.
+    var activeRecordingFileURLs: [URL] { get }
     func validateRecordingPrerequisites() async -> AppError?
     func validateRecordingActivation() async -> AppError?
     func startRecording() async throws
@@ -14,6 +17,10 @@ protocol AudioRecording: AnyObject {
 extension AudioRecording {
     var requiresMicrophonePermission: Bool {
         true
+    }
+
+    var activeRecordingFileURLs: [URL] {
+        []
     }
 }
 
@@ -166,6 +173,9 @@ protocol SessionArtifactsManaging {
     func removeDraft(for sessionID: UUID)
     /// The recorded audio file of a session, if one was preserved on disk.
     func recordedAudioURL(in directoryURL: URL) -> URL?
+    /// The files an interrupted recording was being written to. Empty unless every
+    /// one of them is still on disk.
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL]
 }
 
 protocol ClipboardWriting {
