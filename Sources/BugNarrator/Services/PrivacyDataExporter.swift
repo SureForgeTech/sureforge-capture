@@ -212,14 +212,15 @@ struct LocalPrivacyDataManager: @unchecked Sendable {
     /// files must not be deleted.
     @MainActor
     func clearLocalSupportArtifacts() async -> [String] {
-        var undeleted = Self.removableItems.compactMap { item -> String? in
+        var undeleted = Self.removableItems.flatMap { item -> [String] in
             let urls = item.names.map { appSupportURL.appendingPathComponent($0) }
             let links = urls.filter(isLink)
             let allRemoved = urls.filter { !links.contains($0) }.map(remove).allSatisfy { $0 }
             // The files are outside the app's folder, so they are not ours to delete.
             // The link stays, or the next deletion would report success.
-            guard links.isEmpty else { return "\(item.label) (kept in another folder that a link points to)" }
-            return allRemoved ? nil : item.label
+            // Trying again can help with the other files, so they are named apart.
+            return (links.isEmpty ? [] : ["\(item.label) \(LocalDataDeletionOutcome.linkedFolderNote)"])
+                + (allRemoved ? [] : [item.label])
         }
         if !temporaryAudioURLs().map(remove).allSatisfy({ $0 }) {
             undeleted.append("temporary audio files")

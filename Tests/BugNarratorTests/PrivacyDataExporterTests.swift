@@ -303,6 +303,24 @@ final class PrivacyDataExporterTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
     }
 
+    func testDeletingLocalDataNamesALinkAndALockedFileOfOneGroup() async throws {
+        let fixture = try LocalDataFixture()
+        defer { fixture.cleanup() }
+        let lockedURL = try fixture.write("export-receipts.corrupt.json")
+        try FileManager.default.createSymbolicLink(
+            at: fixture.appSupportURL.appendingPathComponent("export-receipts.json"), withDestinationURL: fixture.temporaryURL
+        )
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: lockedURL.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: lockedURL.path) }
+
+        let undeleted = await fixture.manager.clearLocalSupportArtifacts()
+
+        XCTAssertEqual(undeleted, ["export history (kept in another folder that a link points to)", "export history"])
+        let message = LocalDataDeletionOutcome(deletedSessionCount: 0, undeletedItems: undeleted).statusMessage
+        XCTAssertTrue(message.contains("Delete those files and the link in Finder."), message)
+        XCTAssertTrue(message.contains("choose Delete All Local Data again"), message)
+    }
+
     func testDeletingLocalDataReportsARecordingsFolderThatIsALinkEveryTime() async throws {
         let fixture = try LocalDataFixture()
         defer { fixture.cleanup() }

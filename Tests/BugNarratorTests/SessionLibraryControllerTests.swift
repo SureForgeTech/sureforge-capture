@@ -110,6 +110,10 @@ final class SessionLibraryControllerTests: XCTestCase {
     func testSessionDeletionStatusPresenterMapsDeletedCounts() {
         XCTAssertNil(SessionDeletionStatusPresenter.status(deletedCount: 0))
         XCTAssertEqual(
+            SessionDeletionStatusPresenter.status(deletedCount: 0, leftFiles: true)?.phase, .error,
+            "A session whose file cannot be read is not counted, and its file may stay."
+        )
+        XCTAssertEqual(
             SessionDeletionStatusPresenter.status(deletedCount: 1),
             .success("Deleted 1 session.")
         )
@@ -117,6 +121,77 @@ final class SessionLibraryControllerTests: XCTestCase {
             SessionDeletionStatusPresenter.status(deletedCount: 3),
             .success("Deleted 3 sessions.")
         )
+    }
+
+    func testDeletionSaysWhenScreenshotsOrAudioStay() throws {
+        let harness = try SessionLibraryControllerHarness()
+        defer { harness.cleanup() }
+        let controller = SessionLibraryController(
+            transcriptStore: harness.transcriptStore,
+            artifactsService: SessionArtifactsService(
+                rootDirectoryURL: harness.rootDirectoryURL.appendingPathComponent("artifacts", isDirectory: true)
+            ),
+            clipboardService: harness.clipboardService
+        )
+        // Cannot be deleted, is not the app's own, or is only known by its screenshots.
+        for (name, hasPath, isLocked) in [("artifacts/locked", true, true), ("outside", true, false), ("shots", false, false), ("artifacts/shots", false, true)] {
+            let folder = harness.rootDirectoryURL.appendingPathComponent(name)
+            let imageURL = folder.appendingPathComponent("1.png")
+            let session = TranscriptSession(
+                id: UUID(), createdAt: Date(), transcript: "Delete me.", duration: 1, model: "whisper-1",
+                languageHint: nil, prompt: nil,
+                screenshots: [SessionScreenshot(elapsedTime: 0, filePath: imageURL.path)],
+                artifactsDirectoryPath: hasPath ? folder.path : nil
+            )
+            func delete() throws -> AppStatus? {
+                try harness.transcriptStore.add(session)
+                return SessionDeletionStatusPresenter.status(
+                    deletedCount: try controller.deleteSessions(withIDs: [session.id]),
+                    leftAudio: controller.lastDeletionLeftAudio,
+                    leftFiles: controller.lastDeletionLeftFiles,
+                    leftFolders: controller.lastDeletionLeftFolders
+                )
+            }
+            XCTAssertEqual(try delete(), .success("Deleted 1 session."), "\(name): nothing is there.")
+
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: imageURL)
+            try FileManager.default.setAttributes([.immutable: isLocked], ofItemAtPath: imageURL.path)
+            let status = try delete()
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: imageURL.path)
+
+            XCTAssertEqual(status?.phase, .error, name)
+            XCTAssertTrue(status?.detail?.contains("\(name). Delete them there in Finder.") == true, status?.detail ?? "")
+            XCTAssertFalse(status?.detail?.contains("unfinished") == true, "No recording can be retried.")
+
+            XCTAssertEqual(try controller.deleteSessions(withIDs: []), 0)
+            XCTAssertEqual(controller.lastDeletionLeftFolders, [], "An old warning must not come back.")
+        }
+    }
+
+    func testAFileThatStaysIsReportedOnceAlsoWhenTheSessionCannotBeRead() throws {
+        let harness = try SessionLibraryControllerHarness()
+        defer { harness.cleanup() }
+        let session = makeSession(index: 1)
+        try harness.transcriptStore.add(session)
+        let fileURL = harness.rootDirectoryURL.appendingPathComponent("Sessions/\(session.id.uuidString).json")
+        try Data("damaged".utf8).write(to: fileURL)
+        let store = TranscriptStore(storageURL: harness.rootDirectoryURL.appendingPathComponent("sessions.json"))
+        let controller = SessionLibraryController(
+            transcriptStore: store, artifactsService: harness.artifactsService, clipboardService: harness.clipboardService
+        )
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: fileURL.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: fileURL.path) }
+
+        XCTAssertEqual(try controller.deleteSessions(withIDs: [session.id]), 0)
+        XCTAssertTrue(controller.lastDeletionLeftFiles)
+
+        XCTAssertNil(controller.displayedTranscript)
+        XCTAssertEqual(try controller.deleteDisplayedTranscript(), 0)
+        XCTAssertFalse(controller.lastDeletionLeftFiles, "Nothing was deleted, so there is nothing to report.")
+        XCTAssertTrue(store.lastRemovalLeftFiles)
+        try store.removeSessions(withIDs: [])
+        XCTAssertFalse(store.lastRemovalLeftFiles)
     }
 
     func testDisplayedTranscriptCopyStatusPresenterMapsResults() {

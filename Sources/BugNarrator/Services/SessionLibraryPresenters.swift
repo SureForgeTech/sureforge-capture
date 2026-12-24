@@ -31,11 +31,27 @@ enum TranscriptSaveStatusPresenter {
 }
 
 enum SessionDeletionStatusPresenter {
-    static func status(deletedCount: Int) -> AppStatus? {
+    static func status(
+        deletedCount: Int, leftAudio: Bool = false, leftFiles: Bool = false, leftFolders: [URL] = []
+    ) -> AppStatus? {
+        var problems: [String] = []
+        if leftAudio {
+            problems.append("Some audio could not be deleted. Its recording is listed as unfinished again; choose Delete there to try again.")
+        }
+        if leftFiles {
+            problems.append("A deleted session is no longer listed, but its file could not be deleted. SureForge Capture tries again at the next save and the next start.")
+        }
+        if let folder = leftFolders.first {
+            let others = leftFolders.count - 1
+            let more = others == 0 ? "" : " and \(others) other folder\(others == 1 ? "" : "s")"
+            problems.append("Some screenshots or audio of a deleted session could not be deleted. They are still in \((folder.path as NSString).abbreviatingWithTildeInPath)\(more). Delete them there in Finder.")
+        }
+        guard problems.isEmpty else {
+            return .error(problems.joined(separator: " "))
+        }
         guard deletedCount > 0 else {
             return nil
         }
-
         return .success(deletedCount == 1 ? "Deleted 1 session." : "Deleted \(deletedCount) sessions.")
     }
 }
@@ -65,8 +81,12 @@ final class SessionLibraryStatusPresenter {
         }
     }
 
-    func presentDeletedCount(_ deletedCount: Int) {
-        if let status = SessionDeletionStatusPresenter.status(deletedCount: deletedCount) {
+    func presentDeletedCount(
+        _ deletedCount: Int, leftAudio: Bool = false, leftFiles: Bool = false, leftFolders: [URL] = []
+    ) {
+        if let status = SessionDeletionStatusPresenter.status(
+            deletedCount: deletedCount, leftAudio: leftAudio, leftFiles: leftFiles, leftFolders: leftFolders
+        ) {
             errorPresenter.setStatus(status)
         }
     }

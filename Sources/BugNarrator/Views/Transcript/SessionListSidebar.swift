@@ -221,7 +221,10 @@ struct SessionListSidebar: View {
     @ViewBuilder
     private var storageRecoveryBanner: some View {
         if let message = appState.storageRecoveryMessage {
-            StorageRecoveryBanner(message: message)
+            StorageRecoveryBanner(
+                message: message,
+                revealInFinder: appState.storageRecoveryFileURL.map { url in { appState.revealInFinder(url) } }
+            )
         }
     }
 

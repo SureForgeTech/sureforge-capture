@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 final class TranscriptStore: ObservableObject {
@@ -56,6 +57,14 @@ final class TranscriptStore: ObservableObject {
         }
     }
     private var writesAllowed = false
+    /// The file that postponed a rebuild since the app started.
+    private var postponingFileURL: URL?
+    /// Sessions the user deleted, or the history limit dropped, whose file may still be
+    /// on disk. Kept in the index: only these files are ever deleted. Any other session
+    /// file that the index does not name may be the only copy of something.
+    private var pendingDeletionIDs: Set<UUID> = []
+    /// A file of the last deleted sessions could not be deleted.
+    private(set) var lastRemovalLeftFiles = false
     private var migrationMarkerURL: URL { storageURL.deletingLastPathComponent().appendingPathComponent("sessions.migrated") }
     private var sessionLookup: [UUID: TranscriptSession] = [:]
 
@@ -90,20 +99,24 @@ final class TranscriptStore: ObservableObject {
         updatedEntries.insert(SessionLibraryEntry(session: session), at: 0)
         updatedEntries = normalizedEntries(updatedEntries)
         let retainedIDs = Set(updatedEntries.map(\.id))
+        let evictedIDs = Set(libraryEntries.map(\.id)).union([session.id]).subtracting(retainedIDs)
+        let earlierPendingIDs = pendingDeletionIDs
+        let fileExisted = fileManager.fileExists(atPath: sessionFileURL(for: session.id).path)
 
         do {
             try persistSessionFile(for: session)
+            pendingDeletionIDs = pendingDeletionIDs.subtracting([session.id]).union(evictedIDs)
             do {
                 try persistIndex(updatedEntries)
             } catch {
-                // No index names a new session's file, so the next clean-up would
-                // take it for a leftover and delete its folder too.
-                if !libraryEntries.contains(where: { $0.id == session.id }) {
+                pendingDeletionIDs = earlierPendingIDs
+                // The caller still has the session, and it is not in the history.
+                if !fileExisted {
                     try? fileManager.removeItem(at: sessionFileURL(for: session.id))
                 }
                 throw error
             }
-            try cleanupUnreferencedSessionFiles(retainedIDs: retainedIDs)
+            deletePendingSessionFiles(entries: updatedEntries, evictedIDs: evictedIDs)
             replaceState(
                 with: updatedEntries,
                 loadedSessions: upsertLoadedSession(session, retainedIDs: retainedIDs)
@@ -128,6 +141,7 @@ final class TranscriptStore: ObservableObject {
 
     @discardableResult
     func removeSessions(withIDs ids: Set<UUID>) throws -> [TranscriptSession] {
+        lastRemovalLeftFiles = false
         guard !ids.isEmpty else {
             return []
         }
@@ -135,24 +149,19 @@ final class TranscriptStore: ObservableObject {
         try requireWritableStorage()
         let removedSessions = ids.compactMap { session(with: $0) }
         let remainingEntries = libraryEntries.filter { !ids.contains($0.id) }
+        let earlierPendingIDs = pendingDeletionIDs
 
         do {
-            try persistIndex(remainingEntries)
-            for id in ids {
-                let fileURL = sessionFileURL(for: id)
-                guard fileManager.fileExists(atPath: fileURL.path) else { continue }
-                do {
-                    try fileManager.removeItem(at: fileURL)
-                } catch {
-                    logStorageFailure(
-                        "session_file_delete_failed",
-                        "Failed to delete a session file during removal; it may be orphaned.",
-                        error: error,
-                        fileName: fileURL.lastPathComponent
-                    )
-                }
+            pendingDeletionIDs.formUnion(ids)
+            do {
+                try persistIndex(remainingEntries)
+            } catch {
+                pendingDeletionIDs = earlierPendingIDs
+                throw error
             }
-            try cleanupUnreferencedSessionFiles(retainedIDs: Set(remainingEntries.map(\.id)))
+            // The caller deletes their screenshots and audio.
+            deletePendingSessionFiles(entries: remainingEntries, keepingArtifactsOf: ids)
+            lastRemovalLeftFiles = !pendingDeletionIDs.isDisjoint(with: ids)
             replaceState(
                 with: remainingEntries,
                 loadedSessions: sessions.filter { !ids.contains($0.id) }
@@ -226,9 +235,13 @@ final class TranscriptStore: ObservableObject {
 
     private func load() {
         writesAllowed = false
+        pendingDeletionIDs = []
         if let state = loadPartitionedState(from: indexURL) {
             replaceState(with: state.entries, loadedSessions: state.loadedSessions)
             finishRecovery()
+            if writesAllowed {
+                deletePendingSessionFiles(entries: state.entries)
+            }
             lastLoadRecoveryEvent = nil
             logger.info(
                 "session_store_loaded",
@@ -240,6 +253,8 @@ final class TranscriptStore: ObservableObject {
 
         if let backupState = loadPartitionedState(from: backupIndexURL) {
             replaceState(with: backupState.entries, loadedSessions: backupState.loadedSessions)
+            // The backup can be older: a session it calls deleted may have been saved again.
+            pendingDeletionIDs = []
             do {
                 try persistIndex(backupState.entries)
             } catch {
@@ -313,6 +328,40 @@ final class TranscriptStore: ObservableObject {
             return
         }
 
+        switch rebuildMissingIndex() {
+        case .rebuilt(let entries, let event):
+            replaceState(with: entries, loadedSessions: [])
+            writesAllowed = true
+            lastLoadRecoveryEvent = event
+            logger.warning(
+                "session_index_rebuilt",
+                "The session index was missing and was rebuilt from the session files.",
+                metadata: ["session_count": "\(entries.count)"]
+            )
+            return
+        case .postponed(let fileURL):
+            postponingFileURL = fileURL
+            replaceState(with: [], loadedSessions: [])
+            lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(
+                source: .rebuildPostponed, recoveredSessionCount: 0, blockingFileURL: fileURL
+            )
+            logger.warning(
+                "session_index_rebuild_postponed",
+                "The session index is missing, and a session file or its key cannot be read now. Nothing was changed."
+            )
+            return
+        case .newerVersion:
+            replaceState(with: [], loadedSessions: [])
+            lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(source: .newerVersion, recoveredSessionCount: 0)
+            logger.warning(
+                "session_index_rebuild_newer_version",
+                "The session index is missing, and a session file is from a newer version. Nothing was changed."
+            )
+            return
+        case .notPossible:
+            break
+        }
+
         replaceState(with: [], loadedSessions: [])
         if fileManager.fileExists(atPath: storageURL.path) ||
             fileManager.fileExists(atPath: indexURL.path) ||
@@ -328,6 +377,120 @@ final class TranscriptStore: ObservableObject {
         logger.info("session_store_empty", "No existing session history was found on disk.")
     }
 
+    private enum IndexRebuild {
+        case rebuilt([SessionLibraryEntry], TranscriptStoreRecoveryEvent?)
+        /// This file, or without one the key, could not be read now, which says nothing
+        /// about the sessions.
+        case postponed(URL?)
+        /// Listed, a session of a newer version could be dropped by the history limit.
+        /// Left out, it would stay unlisted after the app is updated.
+        case newerVersion
+        case notPossible
+    }
+
+    /// Rebuilds a missing index from the session files. A crash during the first save
+    /// leaves such a library: the session file is written before the index.
+    ///
+    /// The index is the only file written here. Files that are left out stay as they are:
+    /// a save never deletes a session file that the index does not name.
+    private func rebuildMissingIndex() -> IndexRebuild {
+        // An index or another history file may be damaged, older or from a newer version.
+        guard let libraryFiles = try? fileManager.contentsOfDirectory(atPath: indexURL.deletingLastPathComponent().path),
+              !libraryFiles.contains(where: { $0.hasPrefix("sessions.") && $0 != migrationMarkerURL.lastPathComponent }),
+              let allNames = try? fileManager.contentsOfDirectory(atPath: sessionsDirectoryURL.path) else { return .notPossible }
+        // An interrupted atomic write leaves a hidden temporary file, never a session.
+        let names = allNames.filter { !$0.hasPrefix(".") }
+        if names.isEmpty, !allNames.isEmpty, !libraryFiles.contains(migrationMarkerURL.lastPathComponent) {
+            return .rebuilt([], nil)
+        }
+        // The user moved the last file out of the folder, as the message says.
+        if names.isEmpty, postponingFileURL != nil { return .rebuilt([], nil) }
+
+        var entries: [SessionLibraryEntry] = []
+        var notSessions = 0, misnamed = 0
+        var undecryptable: [URL] = []
+        var keyIsRight = false
+        for name in names where name.hasSuffix(".json") {
+            let fileURL = sessionsDirectoryURL.appendingPathComponent(name)
+            guard let stored = try? Data(contentsOf: fileURL) else { return .postponed(fileURL) }
+            guard !KeychainSessionDataProtector.isFromNewerVersion(stored) else { return .newerVersion }
+            let data: Data
+            do {
+                data = try sessionDataProtector.unprotect(stored)
+            } catch is CryptoKitError {
+                undecryptable.append(fileURL)
+                continue
+            } catch {
+                return .postponed(nil)
+            }
+            keyIsRight = keyIsRight || data != stored
+            if let session = try? decoder.decode(TranscriptSession.self, from: data) {
+                guard session.schemaVersion <= TranscriptSession.currentSchemaVersion else { return .newerVersion }
+                // Sessions are looked up by file name. A copy under another name would
+                // list a session twice.
+                if name == sessionFileURL(for: session.id).lastPathComponent {
+                    entries.append(SessionLibraryEntry(session: session))
+                } else {
+                    misnamed += 1
+                }
+            } else if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["id"] != nil {
+                // It may be a session from a newer version.
+                let version = object["schemaVersion"] as? Int ?? 0
+                return version > TranscriptSession.currentSchemaVersion ? .newerVersion : .notPossible
+            } else {
+                notSessions += 1
+            }
+        }
+        // Without one file that opens, the key may be the wrong one, not the files damaged.
+        if let fileURL = undecryptable.first, !keyIsRight { return .postponed(fileURL) }
+        guard !entries.isEmpty else { return .notPossible }
+
+        let readableCount = entries.count
+        entries = normalizedEntries(entries)
+        do {
+            try persistIndex(entries)
+        } catch {
+            logStorageFailure("session_index_rebuild_failed", "The missing session index could not be rebuilt.", error: error)
+            return .notPossible
+        }
+        return .rebuilt(entries, TranscriptStoreRecoveryEvent(
+            source: .rebuiltIndex,
+            recoveredSessionCount: entries.count,
+            unreadableFileCount: notSessions + undecryptable.count,
+            misnamedFileCount: misnamed,
+            unlistedOlderCount: readableCount - entries.count
+        ))
+    }
+
+    private func protect(_ data: Data) throws -> Data {
+        try sessionDataProtector.protect(data) { !hasEncryptedFiles() }
+    }
+
+    /// A new key could not open these files, and would take the place of the missing one.
+    /// The index does not have to name them. Files of deleted sessions do not count, so
+    /// that sessions can be deleted without their key.
+    private func hasEncryptedFiles() -> Bool {
+        let deletedNames = Set(pendingDeletionIDs.map { sessionFileURL(for: $0).lastPathComponent })
+        for (folderURL, prefix) in [(indexURL.deletingLastPathComponent(), "sessions."), (sessionsDirectoryURL, "")] {
+            guard fileManager.fileExists(atPath: folderURL.path) else { continue }
+            // What cannot be read may be encrypted.
+            guard let names = try? fileManager.contentsOfDirectory(atPath: folderURL.path) else { return true }
+            for name in names where name.hasPrefix(prefix) && !name.hasPrefix(".") && !deletedNames.contains(name) {
+                let fileURL = folderURL.appendingPathComponent(name)
+                var isDirectory: ObjCBool = false
+                if fileManager.fileExists(atPath: fileURL.path, isDirectory: &isDirectory), isDirectory.boolValue { continue }
+                do {
+                    let file = try FileHandle(forReadingFrom: fileURL)
+                    defer { try? file.close() }
+                    if KeychainSessionDataProtector.isEncrypted(try file.read(upToCount: 8) ?? Data()) { return true }
+                } catch {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private func persist(_ sessions: [TranscriptSession]) throws {
         let parentDirectoryURL = indexURL.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: parentDirectoryURL.path) {
@@ -338,15 +501,13 @@ final class TranscriptStore: ObservableObject {
         }
 
         let normalizedSessions = normalizedSessions(sessions)
-        let normalizedIDs = Set(normalizedSessions.map(\.id))
         for session in normalizedSessions {
-            let data = try sessionDataProtector.protect(encoder.encode(session))
+            let data = try protect(encoder.encode(session))
             try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
         }
 
         try persistIndex(normalizedSessions.map(SessionLibraryEntry.init(session:)))
         try retireLegacyStorage(entries: normalizedSessions.map(SessionLibraryEntry.init(session:)))
-        try cleanupUnreferencedSessionFiles(retainedIDs: normalizedIDs)
     }
 
     /// Retry recovery before a mutation, including after a temporarily locked keychain.
@@ -364,6 +525,9 @@ final class TranscriptStore: ObservableObject {
             }
         }
         guard writesAllowed else {
+            if lastLoadRecoveryEvent?.source == .newerVersion {
+                throw AppError.storageFailure("A session was saved by a newer version of SureForge Capture. Update the app, then open it again.")
+            }
             throw AppError.storageFailure("Session history could not be recovered safely. Restore access to the existing history before saving or deleting sessions.")
         }
     }
@@ -435,6 +599,7 @@ final class TranscriptStore: ObservableObject {
             // protected on the next save. No migration step needed.
             let indexData = try sessionDataProtector.unprotect(try Data(contentsOf: indexURL))
             let index = try decoder.decode(TranscriptStoreIndex.self, from: indexData)
+            pendingDeletionIDs = Set(index.deletedIDs ?? []).subtracting(index.sessionIDs + index.entries.map(\.id))
 
             if !index.entries.isEmpty {
                 return (normalizedEntries(index.entries), [])
@@ -534,13 +699,13 @@ final class TranscriptStore: ObservableObject {
         }
 
         let normalizedEntries = normalizedEntries(entries)
-        let index = TranscriptStoreIndex(entries: normalizedEntries)
+        let index = TranscriptStoreIndex(entries: normalizedEntries, deletedIDs: pendingDeletionIDs.sorted { $0.uuidString < $1.uuidString })
         // Protected at rest like the session bodies. The index carries the
         // full-transcript search text since #957; before that it held a
         // 160-character preview and was written in the clear. Either way it is
         // transcript content, and it sat unencrypted beside encrypted session
         // files — the inconsistency #954 names.
-        let indexData = try sessionDataProtector.protect(encoder.encode(index))
+        let indexData = try protect(encoder.encode(index))
         try indexData.write(to: indexURL, options: [.atomic])
         do {
             try indexData.write(to: backupIndexURL, options: [.atomic])
@@ -578,82 +743,65 @@ final class TranscriptStore: ObservableObject {
             try fileManager.createDirectory(at: sessionsDirectoryURL, withIntermediateDirectories: true)
         }
 
-        let data = try sessionDataProtector.protect(encoder.encode(session))
+        let data = try protect(encoder.encode(session))
         try data.write(to: sessionFileURL(for: session.id), options: [.atomic])
     }
 
-    private func cleanupUnreferencedSessionFiles(retainedIDs: Set<UUID>) throws {
-        let fileURLs: [URL]
-        do {
-            fileURLs = try fileManager.contentsOfDirectory(
-                at: sessionsDirectoryURL,
-                includingPropertiesForKeys: nil
-            )
-        } catch {
-            logStorageFailure(
-                "session_cleanup_enumeration_failed",
-                "Could not enumerate the sessions directory to clean up unreferenced files.",
-                error: error
-            )
-            return
-        }
-
-        var evictedCount = 0
-
-        for fileURL in fileURLs where fileURL.pathExtension == "json" {
-            let rawID = fileURL.deletingPathExtension().lastPathComponent
-            guard let id = UUID(uuidString: rawID), !retainedIDs.contains(id) else {
-                continue
-            }
-
-            // Never listed, but its folder still holds a draft: a save stopped
-            // between the file and the index. It is an unfinished recording that
-            // can be retried, so neither the file nor the folder is a leftover.
-            if !libraryEntries.contains(where: { $0.id == id }),
-               let directoryURL = loadSessionFile(with: id)?.artifactsDirectoryURL,
-               fileManager.fileExists(
-                   atPath: directoryURL.appendingPathComponent(SessionArtifactsService.draftFileName).path
-               ) {
+    /// Deletes the files of sessions that were deleted or dropped, including those that
+    /// an earlier attempt or a crash left behind.
+    private func deletePendingSessionFiles(
+        entries: [SessionLibraryEntry],
+        evictedIDs: Set<UUID> = [],
+        keepingArtifactsOf deletedIDs: Set<UUID> = []
+    ) {
+        guard !pendingDeletionIDs.isEmpty else { return }
+        for id in pendingDeletionIDs {
+            let fileURL = sessionFileURL(for: id)
+            guard fileManager.fileExists(atPath: fileURL.path) else {
+                pendingDeletionIDs.remove(id)
                 continue
             }
 
             // Read the session before deleting its file: the artifacts
             // directory path lives inside it, and once the JSON is gone the
             // screenshots and audio are unreachable forever.
-            if let artifactsRemover,
-               let session = loadSessionFile(with: id),
-               let artifactsDirectoryURL = session.artifactsDirectoryURL {
-                if case .failed(let message) = artifactsRemover(artifactsDirectoryURL) {
-                    logStorageFailure(
-                        "session_artifacts_evict_failed",
-                        "Removed an unreferenced session but could not remove its artifacts.",
-                        error: AppError.storageFailure(message),
-                        fileName: artifactsDirectoryURL.lastPathComponent
-                    )
-                }
+            // A draft found later belongs to a recording that is listed as unfinished.
+            if let artifactsRemover, !deletedIDs.contains(id),
+               let artifactsDirectoryURL = loadSessionFile(with: id)?.artifactsDirectoryURL,
+               evictedIDs.contains(id) || !fileManager.fileExists(
+                   atPath: artifactsDirectoryURL.appendingPathComponent(SessionArtifactsService.draftFileName).path
+               ),
+               case .failed(let message) = artifactsRemover(artifactsDirectoryURL) {
+                logStorageFailure(
+                    "session_artifacts_evict_failed",
+                    "Removed a dropped session but could not remove its artifacts.",
+                    error: AppError.storageFailure(message),
+                    fileName: artifactsDirectoryURL.lastPathComponent
+                )
             }
-
-            evictedCount += 1
 
             do {
                 try fileManager.removeItem(at: fileURL)
+                pendingDeletionIDs.remove(id)
             } catch {
                 logStorageFailure(
-                    "session_orphan_delete_failed",
-                    "Failed to delete an unreferenced session file.",
+                    "session_file_delete_failed",
+                    "Failed to delete the file of a deleted session; it is tried again later.",
                     error: error,
                     fileName: fileURL.lastPathComponent
                 )
             }
         }
+        // Without this the index only names files that are gone, which is harmless.
+        try? persistIndex(entries)
 
         // Surface the retention cap. It is documented nowhere in the UI and the
         // spec frames deletion as user-driven only, so dropping sessions
         // without saying so is data loss the user never agreed to.
-        if evictedCount > 0 {
+        if !evictedIDs.isEmpty {
             lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(
                 source: .retentionEviction,
-                recoveredSessionCount: evictedCount
+                recoveredSessionCount: evictedIDs.count
             )
         }
     }
@@ -691,11 +839,13 @@ private struct TranscriptStoreIndex: Codable {
     let version: Int
     let entries: [SessionLibraryEntry]
     let sessionIDs: [UUID]
+    let deletedIDs: [UUID]?
 
     private enum CodingKeys: String, CodingKey {
         case version
         case entries
         case sessionIDs
+        case deletedIDs
     }
 
     /// Lenient on purpose (#1017).
@@ -740,11 +890,13 @@ private struct TranscriptStoreIndex: Codable {
 
         entries = decodedEntries ?? []
         sessionIDs = decodedSessionIDs ?? []
+        deletedIDs = try container.decodeIfPresent([UUID].self, forKey: .deletedIDs)
     }
 
-    init(version: Int = 2, entries: [SessionLibraryEntry], sessionIDs: [UUID]? = nil) {
+    init(version: Int = 2, entries: [SessionLibraryEntry], sessionIDs: [UUID]? = nil, deletedIDs: [UUID] = []) {
         self.version = version
         self.entries = entries
         self.sessionIDs = sessionIDs ?? entries.map(\.id)
+        self.deletedIDs = deletedIDs.isEmpty ? nil : deletedIDs
     }
 }
