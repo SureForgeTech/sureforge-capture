@@ -175,34 +175,83 @@ extension PrivacyDataExporter: PrivacyDataExporting {}
 struct LocalPrivacyDataManager: @unchecked Sendable {
     private let fileManager: FileManager
     private let appSupportURL: URL
+    private let temporaryDirectoryURL: URL
     private let telemetryRecorder: OperationalTelemetryRecorder
     private let diagnosticsStore: DiagnosticsLogStore
 
     init(
         fileManager: FileManager = .default,
         appSupportURL: URL = AppSupportLocation.appDirectory(fileManager: .default),
+        temporaryDirectoryURL: URL = FileManager.default.temporaryDirectory,
         telemetryRecorder: OperationalTelemetryRecorder = OperationalTelemetryRecorder(),
         diagnosticsStore: DiagnosticsLogStore = BugNarratorDiagnostics.store
     ) {
         self.fileManager = fileManager
         self.appSupportURL = appSupportURL
+        self.temporaryDirectoryURL = temporaryDirectoryURL
         self.telemetryRecorder = telemetryRecorder
         self.diagnosticsStore = diagnosticsStore
     }
 
-    func clearLocalSupportArtifacts() async {
-        try? telemetryRecorder.clear()
-        await diagnosticsStore.clear()
+    /// What to delete, under the name shown when it cannot be deleted. Whole folders
+    /// go, so files no draft or session lists are included.
+    private static let removableItems: [(label: String, names: [String])] = [
+        ("saved sessions", [
+            "Sessions", "sessions.json", "sessions.backup.json",
+            "sessions.index.json", "sessions.index.backup.json", "sessions.migrated"
+        ]),
+        ("screenshots and unfinished recordings", ["SessionAssets"]),
+        ("recorded audio", ["RecoveredRecordings"]),
+        ("export history", ["export-receipts.json", "export-receipts.corrupt.json"])
+    ]
 
-        let removableURLs = [
-            appSupportURL.appendingPathComponent("RecoveredRecordings", isDirectory: true),
-            appSupportURL.appendingPathComponent("export-receipts.json", isDirectory: false),
-            appSupportURL.appendingPathComponent("export-receipts.corrupt.json", isDirectory: false)
-        ]
-
-        for url in removableURLs where fileManager.fileExists(atPath: url.path) {
-            try? fileManager.removeItem(at: url)
+    /// Returns the names of what could not be deleted. The recordings are removed
+    /// before the first suspension: a recording could start during one, and its
+    /// files must not be deleted.
+    @MainActor
+    func clearLocalSupportArtifacts() async -> [String] {
+        var undeleted = Self.removableItems.filter { item in
+            !item.names.map { remove(appSupportURL.appendingPathComponent($0)) }.allSatisfy { $0 }
+        }.map(\.label)
+        if !temporaryAudioURLs().map(remove).allSatisfy({ $0 }) {
+            undeleted.append("temporary audio files")
         }
+        do {
+            try telemetryRecorder.clear()
+        } catch {
+            undeleted.append("usage analytics")
+        }
+        if await !diagnosticsStore.clear() {
+            undeleted.append("diagnostics")
+        }
+        return undeleted
+    }
+
+    /// Audio left in the shared temporary folder by a run that ended early. Only
+    /// names this app generates match.
+    private func temporaryAudioURLs() -> [URL] {
+        let names = (try? fileManager.contentsOfDirectory(atPath: temporaryDirectoryURL.path)) ?? []
+        return names
+            .filter { name in
+                ["Recovery", "Chunk", "Preflight", "ActivationProbe"].contains { kind in
+                    let prefix = "BugNarrator-\(kind)-"
+                    return name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count).prefix(36))) != nil
+                }
+            }
+            .map { temporaryDirectoryURL.appendingPathComponent($0) }
+    }
+
+    /// False when something is left. One file that cannot be deleted does not keep
+    /// the others. Links are removed, never followed.
+    private func remove(_ url: URL) -> Bool {
+        guard let type = try? fileManager.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType else {
+            return !fileManager.fileExists(atPath: url.path)
+        }
+        if (try? fileManager.removeItem(at: url)) != nil { return true }
+        guard type == .typeDirectory,
+              let names = try? fileManager.contentsOfDirectory(atPath: url.path) else { return false }
+        names.forEach { _ = remove(url.appendingPathComponent($0)) }
+        return (try? fileManager.removeItem(at: url)) != nil
     }
 }
 

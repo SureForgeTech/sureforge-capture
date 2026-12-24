@@ -96,7 +96,7 @@ struct SettingsDiagnosticsPrivacyPane: View {
                         }
                         .disabled(secureControlsDisabled)
 
-                        Text("Removes locally stored sessions, temporary recording files, export history, and diagnostics files. Saved credentials in the macOS Keychain are not deleted.")
+                        Text("Removes locally stored sessions, unfinished recordings, temporary recording files, export history, and diagnostics files. Saved credentials in the macOS Keychain are not deleted.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

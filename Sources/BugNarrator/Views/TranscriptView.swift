@@ -11,6 +11,8 @@ struct TranscriptView: View {
     @State private var exportErrorMessage: String?
     @State private var pendingDeletionIDs: Set<UUID> = []
     @State private var showDeletionConfirmation = false
+    @State private var pendingDraftDeletion: RecoveredRecordingDraft?
+    @State private var showDraftDeletionConfirmation = false
 
     private let exporter = TranscriptExporter()
 
@@ -35,7 +37,11 @@ struct TranscriptView: View {
             appState: appState,
             transcriptStore: transcriptStore,
             viewModel: libraryVM,
-            requestDeletion: { requestDeletion(for: $0) }
+            requestDeletion: { requestDeletion(for: $0) },
+            requestDraftDeletion: { recovered in
+                pendingDraftDeletion = recovered
+                showDraftDeletionConfirmation = true
+            }
         )
     }
 
@@ -73,6 +79,19 @@ struct TranscriptView: View {
             }
         } message: {
             Text(deletionAlertMessage)
+        }
+        .alert(
+            "Delete Unfinished Recording?",
+            isPresented: $showDraftDeletionConfirmation,
+            presenting: pendingDraftDeletion
+        ) { recovered in
+            Button("Delete", role: .destructive) {
+                appState.deleteRecoveredRecordingDraft(recovered)
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This permanently deletes the audio, screenshots and markers of this unfinished recording from this Mac.")
         }
         .alert("Export Failed", isPresented: exportErrorBinding) {
             Button("OK", role: .cancel) {

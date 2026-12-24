@@ -67,6 +67,12 @@ final class MockArtifactsService: SessionArtifactsManaging {
         savedDrafts.removeAll { $0.sessionID == sessionID }
     }
 
+    var deleteDraftError: (any Error)?
+    func deleteDraft(_ draft: RecordingSessionDraft) throws {
+        if let deleteDraftError { throw deleteDraftError }
+        savedDrafts.removeAll { $0.sessionID == draft.sessionID }
+    }
+
     func recordedAudioURL(in directoryURL: URL) -> URL? {
         let files = (try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)) ?? []
         return files.first { $0.lastPathComponent.hasPrefix("recording.") }

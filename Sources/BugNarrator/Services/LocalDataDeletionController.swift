@@ -2,8 +2,14 @@ import Foundation
 
 struct LocalDataDeletionOutcome: Equatable {
     let deletedSessionCount: Int
+    /// Names of what is still on disk because it could not be deleted.
+    var undeletedItems: [String] = []
 
     var statusMessage: String {
+        guard undeletedItems.isEmpty else {
+            return "Some local data could not be deleted: \(undeletedItems.joined(separator: ", ")). Quit and reopen SureForge Capture, then choose Delete All Local Data again."
+        }
+
         if deletedSessionCount == 0 {
             return "Cleared local diagnostics and export history."
         }
@@ -42,9 +48,12 @@ final class LocalDataDeletionController {
 
     func deleteAllLocalData(
         currentTranscript: TranscriptSession?,
-        statusPhase: AppStatus.Phase
+        statusPhase: AppStatus.Phase,
+        isRecordingWorkInProgress: Bool = false
     ) async throws -> LocalDataDeletionResult {
-        guard statusPhase != .recording, statusPhase != .transcribing else {
+        // The status alone misses a recording that is starting, and a mix that is
+        // still running would write its file after the deletion.
+        guard !isRecordingWorkInProgress, statusPhase != .recording, statusPhase != .transcribing else {
             return .blocked(message: "Stop recording or transcription before deleting local data.")
         }
 
@@ -62,9 +71,9 @@ final class LocalDataDeletionController {
             deletedSessionCount = try sessionLibrary.deleteSessions(withIDs: idsToDelete)
         }
 
-        await supportDataController.clearLocalPrivacyArtifacts()
+        let undeletedItems = await supportDataController.clearLocalPrivacyArtifacts()
         await exportHistoryController.refreshExportHistory()
 
-        return LocalDataDeletionOutcome(deletedSessionCount: deletedSessionCount)
+        return LocalDataDeletionOutcome(deletedSessionCount: deletedSessionCount, undeletedItems: undeletedItems)
     }
 }

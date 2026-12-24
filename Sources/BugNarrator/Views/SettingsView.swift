@@ -121,7 +121,7 @@ struct SettingsView: View {
 
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently removes local sessions, local diagnostics, and local export history from this Mac. Keychain credentials remain stored until you remove them separately.")
+            Text("This permanently removes local sessions, unfinished recordings, local diagnostics, and local export history from this Mac. Keychain credentials remain stored until you remove them separately.")
         }
     }
 

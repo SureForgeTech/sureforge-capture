@@ -610,6 +610,64 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(harness.appState.activeRecordingSession)
     }
 
+    func testDeletingAnUnfinishedRecordingSaysWhetherItWorked() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        _ = try await stop(
+            harness, with: .failure(AppError.recordingFailure("The mix failed.")), audioContents: ["mic": "audio"]
+        )
+        let recovered = try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first)
+
+        harness.artifactsService.deleteDraftError = makeFixtureError("The file is locked.")
+        harness.appState.deleteRecoveredRecordingDraft(recovered)
+        XCTAssertEqual(
+            harness.appState.status,
+            .error("The unfinished recording could not be deleted completely. The file is locked.")
+        )
+
+        harness.artifactsService.deleteDraftError = nil
+        harness.appState.deleteRecoveredRecordingDraft(recovered)
+        XCTAssertEqual(harness.appState.status, .success("Deleted the unfinished recording."))
+        XCTAssertTrue(harness.appState.recoveredRecordingDrafts.isEmpty)
+    }
+
+    func testAnUnfinishedRecordingThatWasTranscribedMeanwhileIsNotDeleted() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let (draft, _) = try await stop(
+            harness, with: .failure(AppError.recordingFailure("The mix failed.")), audioContents: ["mic": "audio"]
+        )
+        let recovered = try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first)
+        try harness.transcriptStore.add(TranscriptSession(
+            id: draft.sessionID, createdAt: Date(), transcript: "Done.", duration: 1,
+            model: "whisper-1", languageHint: nil, prompt: nil
+        ))
+        let status = harness.appState.status
+
+        harness.appState.deleteRecoveredRecordingDraft(recovered)
+
+        XCTAssertEqual(harness.appState.status, status)
+    }
+
+    func testDeleteAllLocalDataWaitsForAStartingRecordingAndNamesWhatIsLeft() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.audioRecorder.suspendStart = true
+        let start = Task { await harness.appState.startSession() }
+        await waitUntil { harness.audioRecorder.startCallCount > 0 }
+
+        await harness.appState.deleteAllLocalData()
+        XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 0)
+        harness.audioRecorder.resumeStart()
+        await start.value
+        await harness.appState.cancelSession()
+
+        harness.localPrivacyDataManager.undeletedItems = ["recorded audio", "diagnostics"]
+        await harness.appState.deleteAllLocalData()
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertTrue(harness.appState.status.detail?.contains("recorded audio, diagnostics") == true)
+    }
+
     func testAnUnexpectedFailureAfterTheStopKeepsTheFinishedAudio() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }

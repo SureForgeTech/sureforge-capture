@@ -686,11 +686,26 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Deletes one unfinished recording with its audio, screenshots and markers.
+    func deleteRecoveredRecordingDraft(_ recovered: RecoveredRecordingDraft) {
+        // The session may have been transcribed since; then its files belong to it.
+        guard !localServerControlsDisabled,
+              recoveredRecordingDrafts.contains(where: { $0.draft.sessionID == recovered.draft.sessionID })
+        else { return }
+        do {
+            try artifactsService.deleteDraft(recovered.draft)
+            sessionLibraryStatusPresenter.presentDeletedUnfinishedRecording()
+        } catch {
+            sessionLibraryStatusPresenter.presentUnfinishedRecordingDeletionFailure(error)
+        }
+    }
+
     func deleteAllLocalData() async {
         do {
             let result = try await localDataDeletionController.deleteAllLocalData(
                 currentTranscript: currentTranscript,
-                statusPhase: status.phase
+                statusPhase: status.phase,
+                isRecordingWorkInProgress: localServerControlsDisabled
             )
             supportDataActionPresenter.presentLocalDataDeletion(result)
         } catch {

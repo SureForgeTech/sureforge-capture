@@ -171,6 +171,9 @@ protocol SessionArtifactsManaging {
     func loadDrafts() -> [RecordingSessionDraft]
     /// Removes only the persisted draft, keeping the artifacts (screenshots, audio).
     func removeDraft(for sessionID: UUID)
+    /// Deletes a draft with its screenshots and every audio file it names. Throws
+    /// when something is left; the draft then stays listed if possible.
+    func deleteDraft(_ draft: RecordingSessionDraft) throws
     /// The recorded audio file of a session, if one was preserved on disk.
     func recordedAudioURL(in directoryURL: URL) -> URL?
     /// The files an interrupted recording was being written to that are still on disk.
@@ -209,7 +212,8 @@ extension OperationalTelemetryRecording {
 
 @MainActor
 protocol LocalPrivacyDataManaging {
-    func clearLocalSupportArtifacts() async
+    /// Returns the names of what could not be deleted.
+    func clearLocalSupportArtifacts() async -> [String]
 }
 
 protocol KeychainServicing {

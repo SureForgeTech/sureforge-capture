@@ -3,6 +3,36 @@ import XCTest
 @testable import BugNarrator
 
 final class SessionArtifactsServiceTests: XCTestCase {
+    func testDeletingADraftRemovesOnlyItsOwnFolderAndNamedAudio() throws {
+        let manager = FileManager.default
+        let base = makeTempDirectory()
+        defer { try? manager.removeItem(at: base) }
+        let recordings = base.appendingPathComponent("RecoveredRecordings")
+        try manager.createDirectory(at: recordings, withIntermediateDirectories: true)
+        for name in ["mic.wav", "system.wav", "other.wav"] {
+            // Not real audio: a file that cannot be read must be deletable too.
+            try Data("unreadable".utf8).write(to: recordings.appendingPathComponent(name))
+        }
+        try Data("x".utf8).write(to: base.appendingPathComponent("outside.wav"))
+        let service = SessionArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let other = RecordingSessionDraft(sessionID: UUID(), artifactsDirectoryURL: try service.createArtifactsDirectory(for: UUID()))
+        let sessionID = UUID()
+        let folder = try service.createArtifactsDirectory(for: sessionID)
+        // The stored folder and names are data and must not lead anywhere else.
+        let draft = RecordingSessionDraft(
+            sessionID: sessionID,
+            artifactsDirectoryURL: other.artifactsDirectoryURL,
+            audioFileNames: ["mic.wav", "system.wav", "../outside.wav"]
+        )
+
+        try service.deleteDraft(draft)
+
+        XCTAssertFalse(manager.fileExists(atPath: folder.path))
+        XCTAssertTrue(manager.fileExists(atPath: other.artifactsDirectoryURL.path))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: recordings.path), ["other.wav"])
+        XCTAssertTrue(manager.fileExists(atPath: base.appendingPathComponent("outside.wav").path))
+    }
+
     func testRemoveArtifactsDirectoryOnlyDeletesManagedDirectories() throws {
         let rootDirectoryURL = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
