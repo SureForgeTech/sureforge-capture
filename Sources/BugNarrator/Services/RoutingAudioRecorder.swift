@@ -18,9 +18,9 @@ final class RoutingAudioRecorder: AudioRecording {
         recordingLogger: DiagnosticsLogger = DiagnosticsLogger(category: .recording)
     ) {
         self.settingsStore = settingsStore
-        let microphoneRecorder = microphoneRecorder ?? AudioRecorder(
-            captureFormat: settingsStore.debugMode ? .wavPCM : .aacM4A
-        )
+        // WAV, not M4A: an M4A file only becomes readable when it is closed, so a
+        // crash or power loss mid-recording would lose all of it.
+        let microphoneRecorder = microphoneRecorder ?? AudioRecorder(captureFormat: .wavPCM)
         self.microphoneRecorder = microphoneRecorder
         self.systemAudioRecorder = systemAudioRecorder
         self.microphoneAndSystemAudioRecorder = microphoneAndSystemAudioRecorder ?? MixedAudioRecorder(
@@ -32,6 +32,10 @@ final class RoutingAudioRecorder: AudioRecording {
 
     var currentDuration: TimeInterval {
         activeRecorder?.currentDuration ?? selectedRecorder.currentDuration
+    }
+
+    var activeRecordingFileURLs: [URL] {
+        activeRecorder?.activeRecordingFileURLs ?? []
     }
 
     var requiresMicrophonePermission: Bool {

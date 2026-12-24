@@ -1,4 +1,5 @@
 import AppKit
+import AVFAudio
 import Combine
 import XCTest
 @testable import BugNarrator
@@ -539,6 +540,35 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.transcriptStore.sessions.count, 1)
         XCTAssertEqual(harness.transcriptStore.sessions.first?.transcript, "Forced save transcript.")
         XCTAssertEqual(harness.appState.status.detail, "Session saved. Transcript copied to the clipboard.")
+    }
+
+    func testAFailedRetryOfAnUnfinishedRecordingSaysWhatWentWrong() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let sessionID = UUID()
+        let directory = try harness.artifactsService.createArtifactsDirectory(for: sessionID)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))
+        buffer.frameLength = 4_410
+        try AVAudioFile(
+            forWriting: directory.appendingPathComponent("recording.wav"),
+            settings: AudioRecorderCaptureFormat.wavPCM.recordingSettings
+        ).write(from: buffer)
+        try harness.artifactsService.saveDraft(
+            RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: directory)
+        )
+        let recovered = try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first)
+        await harness.transcriptionClient.enqueue(.failure(AppError.providerQuotaExhausted))
+
+        await harness.appState.retryRecoveredRecordingDraft(recovered)
+
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertEqual(
+            harness.appState.status.detail,
+            AppError.providerQuotaExhausted.userMessage(for: harness.settingsStore.aiProvider)
+                + " The unfinished recording was kept."
+        )
+        XCTAssertEqual(harness.artifactsService.loadDrafts().count, 1)
     }
 
     func testTransientTranscriptionFailurePreservesRetryableSession() async throws {

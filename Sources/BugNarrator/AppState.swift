@@ -641,6 +641,9 @@ final class AppState: ObservableObject {
             progressMessage: recordingStatusMessages.transcriptionRetryProgressMessage()
         )
         let outcome = await recovery.retry(recovered) { audioFileURL in
+            if let setupIssue = settingsStore.aiProviderCompatibilityIssue {
+                throw AppError.transcriptionFailure(setupIssue)
+            }
             guard let apiKey = try await settingsStore.verifiedAIProviderCredentialForUserInitiatedAccess() else {
                 throw AppError.missingAPIKey
             }
@@ -666,15 +669,15 @@ final class AppState: ObservableObject {
             // block the next recording and every other workflow that waits for it.
             postTranscriptionStatusPresenter.presentTranscriptWindow()
             postTranscriptionStatusPresenter.presentSuccess()
-        case .failed:
-            let message = InterruptedRecordingRecovery.retry(for: recovered) == .missingAudio
-                ? "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
-                : "The unfinished recording could not be transcribed. Its draft was kept."
+        case .missingAudio:
+            let message = "The audio for this unfinished recording is no longer available, so it cannot be transcribed. Its screenshots and markers are kept."
             retryTranscriptionStatusPresenter.presentRetryContextFailure(
                 appError: .transcriptionFailure(message),
                 opensSettings: false,
                 statusMessage: message
             )
+        case .failed(let error):
+            retryTranscriptionStatusPresenter.presentRecoveredDraftFailure(error, provider: settingsStore.aiProvider)
         }
     }
 
