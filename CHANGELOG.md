@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [INTERNAL] The DCO `sign-off` workflow now also reports on `push` to `main` and `merge_group` events so default-branch required-check readiness sees `sign-off` on `main` (#1495).
 - [FIX] If the app stops during the very first save of a transcript, the session history opens again: its missing list is rebuilt from the session files. Before, every later save was refused, and only Delete All Local Data helped. If a file or its encryption key cannot be read at that moment, nothing is changed and it is tried again. Saving never creates a new encryption key while encrypted session files exist. If a session was saved by a newer version of the app, the message says to update. Saving no longer deletes session files, screenshots or audio that the list does not know. Older leftover files that could not be deleted at the time stay until Delete All Local Data (#1484).
 - [FIX] Deleting a session no longer reports success when its file, screenshots or audio could not be deleted, and says where they are. Delete All Local Data keeps the advice to try again when that can help, and Delete All Local Data says what to do about a folder that is a link (#1484).
 - [FIX] Delete All Local Data also removes unfinished recordings with their screenshots and markers, recordings that no session lists, session files that could not be read, and temporary audio the app left behind. If something cannot be deleted, it says what is left instead of reporting success, and it waits while a recording is starting or finishing (#1484).
