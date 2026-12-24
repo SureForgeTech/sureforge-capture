@@ -141,6 +141,7 @@ final class TranscriptStore: ObservableObject {
 
     @discardableResult
     func removeSessions(withIDs ids: Set<UUID>) throws -> [TranscriptSession] {
+        lastRemovalLeftFiles = false
         guard !ids.isEmpty else {
             return []
         }
@@ -349,6 +350,14 @@ final class TranscriptStore: ObservableObject {
                 "The session index is missing, and a session file or its key cannot be read now. Nothing was changed."
             )
             return
+        case .newerVersion:
+            replaceState(with: [], loadedSessions: [])
+            lastLoadRecoveryEvent = TranscriptStoreRecoveryEvent(source: .newerVersion, recoveredSessionCount: 0)
+            logger.warning(
+                "session_index_rebuild_newer_version",
+                "The session index is missing, and a session file is from a newer version. Nothing was changed."
+            )
+            return
         case .notPossible:
             break
         }
@@ -373,6 +382,9 @@ final class TranscriptStore: ObservableObject {
         /// This file, or without one the key, could not be read now, which says nothing
         /// about the sessions.
         case postponed(URL?)
+        /// Listed, a session of a newer version could be dropped by the history limit.
+        /// Left out, it would stay unlisted after the app is updated.
+        case newerVersion
         case notPossible
     }
 
@@ -401,7 +413,7 @@ final class TranscriptStore: ObservableObject {
         for name in names where name.hasSuffix(".json") {
             let fileURL = sessionsDirectoryURL.appendingPathComponent(name)
             guard let stored = try? Data(contentsOf: fileURL) else { return .postponed(fileURL) }
-            guard !KeychainSessionDataProtector.isFromNewerVersion(stored) else { return .notPossible }
+            guard !KeychainSessionDataProtector.isFromNewerVersion(stored) else { return .newerVersion }
             let data: Data
             do {
                 data = try sessionDataProtector.unprotect(stored)
@@ -413,6 +425,7 @@ final class TranscriptStore: ObservableObject {
             }
             keyIsRight = keyIsRight || data != stored
             if let session = try? decoder.decode(TranscriptSession.self, from: data) {
+                guard session.schemaVersion <= TranscriptSession.currentSchemaVersion else { return .newerVersion }
                 // Sessions are looked up by file name. A copy under another name would
                 // list a session twice.
                 if name == sessionFileURL(for: session.id).lastPathComponent {
@@ -422,7 +435,8 @@ final class TranscriptStore: ObservableObject {
                 }
             } else if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["id"] != nil {
                 // It may be a session from a newer version.
-                return .notPossible
+                let version = object["schemaVersion"] as? Int ?? 0
+                return version > TranscriptSession.currentSchemaVersion ? .newerVersion : .notPossible
             } else {
                 notSessions += 1
             }
@@ -511,6 +525,9 @@ final class TranscriptStore: ObservableObject {
             }
         }
         guard writesAllowed else {
+            if lastLoadRecoveryEvent?.source == .newerVersion {
+                throw AppError.storageFailure("A session was saved by a newer version of SureForge Capture. Update the app, then open it again.")
+            }
             throw AppError.storageFailure("Session history could not be recovered safely. Restore access to the existing history before saving or deleting sessions.")
         }
     }

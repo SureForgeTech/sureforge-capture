@@ -225,7 +225,8 @@ final class TranscriptStoreTests: XCTestCase {
         XCTAssertTrue(noKey.values.isEmpty, "Reading must not replace a missing key.")
 
         // The key opens one file, so the other one is damaged.
-        _ = try library.write(Data(contentsOf: encryptedURL).dropLast() + [0], "\(UUID().uuidString).json")
+        let lastByte = try XCTUnwrap(before[encryptedURL.lastPathComponent]?.last)
+        _ = try library.write(Data(contentsOf: encryptedURL).dropLast() + [lastByte ^ 1], "\(UUID().uuidString).json")
         let store = library.open(KeychainSessionDataProtector(keychainService: rightKey))
         XCTAssertEqual(Set(store.allStoredSessionIDs()), [library.session.id, encrypted.id])
         XCTAssertEqual(store.lastLoadRecoveryEvent?.unreadableFileCount, 1)
@@ -467,7 +468,6 @@ final class TranscriptStoreTests: XCTestCase {
             ("sessions.index.backup.json", Data("damaged".utf8)),
             ("sessions.index.v3.json", newer),
             ("sessions.json", try JSONEncoder().encode([makeSampleTranscriptSession(index: 5)])),
-            ("Sessions/\(UUID().uuidString).json", newer),
             ("Sessions/\(UUID().uuidString).json", Data(#"{"id":"1","format":3}"#.utf8))
         ]
         for (name, contents) in cases {
@@ -489,6 +489,36 @@ final class TranscriptStoreTests: XCTestCase {
         try Data("damaged".utf8).write(to: library.bodyURL)
         XCTAssertThrowsError(try library.open().add(makeSampleTranscriptSession(index: 2)), "Nothing can be read.")
         XCTAssertEqual(try Data(contentsOf: library.bodyURL), Data("damaged".utf8))
+    }
+
+    func testASessionFromANewerVersionIsNeitherListedNorHidden() throws {
+        let newer = TranscriptSession(
+            id: UUID(), createdAt: Date(), transcript: "Newer.", duration: 1, model: "whisper-1",
+            languageHint: nil, prompt: nil, schemaVersion: TranscriptSession.currentSchemaVersion + 1
+        )
+        let contents = [
+            try JSONEncoder().encode(newer),
+            Data(#"{"id":"1","schemaVersion":2}"#.utf8),
+            Data("BNENC2\nx".utf8)
+        ]
+        for (index, data) in contents.enumerated() {
+            let library = try LibraryWithoutIndex()
+            defer { library.cleanup() }
+            let url = try library.write(data, "\(newer.id.uuidString).json")
+            let before = try library.sessionFiles()
+
+            let store = library.open()
+
+            XCTAssertEqual(store.lastLoadRecoveryEvent?.source, .newerVersion, "\(index)")
+            XCTAssertThrowsError(try store.add(makeSampleTranscriptSession(index: 2))) {
+                XCTAssertTrue($0.localizedDescription.contains("saved by a newer version of SureForge Capture. Update the app"))
+            }
+            XCTAssertEqual(try library.sessionFiles(), before)
+            XCTAssertFalse(library.hasIndex)
+
+            try FileManager.default.removeItem(at: url)
+            XCTAssertEqual(library.open().allStoredSessionIDs(), [library.session.id])
+        }
     }
 
     func testLegacyCopiesAreRetiredAndCannotResurrectDeletedSessions() throws {

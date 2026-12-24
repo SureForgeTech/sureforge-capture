@@ -8,6 +8,8 @@ struct TranscriptStoreRecoveryEvent: Equatable {
         case rebuiltIndex
         /// The index is missing, and a session file or the key cannot be read now.
         case rebuildPostponed
+        /// The index is missing, and a session file is from a newer version of the app.
+        case newerVersion
         /// The 500-session retention cap dropped older sessions. Previously
         /// this happened silently and left their screenshots and audio
         /// orphaned on disk with nothing referencing them (#960).
@@ -51,6 +53,8 @@ struct TranscriptStoreRecoveryEvent: Equatable {
                 return "The list of saved sessions is missing, and the encryption key of the session files cannot be read. Nothing was changed, and nothing can be saved to the history until it can be read. Unlock the login keychain, then reopen the app."
             }
             return "The list of saved sessions is missing, and the session file \(blockingFileURL.lastPathComponent) or its encryption key cannot be read right now. Nothing was changed, and nothing can be saved to the history until it can be read. SureForge Capture tries again at the next save and the next start. If this stays, choose Reveal in Finder, move the file from the Sessions folder to another folder, then save again before you quit the app. Do not delete it."
+        case .newerVersion:
+            return "The list of saved sessions is missing, and a session was saved by a newer version of SureForge Capture. Nothing was changed, and nothing can be saved to the history with this version. Update the app, then open it again."
         case .retentionEviction:
             let sessionWord = recoveredSessionCount == 1 ? "session" : "sessions"
             return "SureForge Capture keeps the 500 most recent sessions. \(recoveredSessionCount) older \(sessionWord), and the screenshots and audio recorded with \(recoveredSessionCount == 1 ? "it" : "them"), were removed to stay within that limit."

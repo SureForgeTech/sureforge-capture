@@ -118,7 +118,7 @@ final class SessionLibraryController: ObservableObject {
     @discardableResult
     func deleteDisplayedTranscript() throws -> Int {
         guard let displayedTranscript else {
-            return 0
+            return try deleteSessions(withIDs: [])
         }
 
         return try deleteSessions(withIDs: [displayedTranscript.id])
@@ -127,10 +127,16 @@ final class SessionLibraryController: ObservableObject {
     /// Some audio of the last deleted sessions could not be deleted.
     private(set) var lastDeletionLeftAudio = false
 
-    var lastDeletionLeftFiles: Bool { transcriptStore.lastRemovalLeftFiles }
+    /// Session files that could not be deleted. The store tries again.
+    private(set) var lastDeletionLeftFiles = false
+    /// Folders that still hold screenshots or audio of the last deleted sessions.
+    private(set) var lastDeletionLeftFolders: [URL] = []
 
     @discardableResult
     func deleteSessions(withIDs ids: Set<UUID>) throws -> Int {
+        lastDeletionLeftAudio = false
+        lastDeletionLeftFiles = false
+        lastDeletionLeftFolders = []
         guard !ids.isEmpty else {
             return 0
         }
@@ -141,6 +147,7 @@ final class SessionLibraryController: ObservableObject {
             ?? false
 
         let removedSessions = try transcriptStore.removeSessions(withIDs: ids)
+        lastDeletionLeftFiles = transcriptStore.lastRemovalLeftFiles
         var sessionsToCleanup = removedSessions
         if let currentTranscript,
            ids.contains(currentTranscript.id),
@@ -148,8 +155,7 @@ final class SessionLibraryController: ObservableObject {
            transcriptStore.session(with: currentTranscript.id) == nil {
             sessionsToCleanup.append(currentTranscript)
         }
-        let audioWasDeleted = sessionsToCleanup.map(cleanupArtifactsForDeletedSession)
-        lastDeletionLeftAudio = audioWasDeleted.contains(false)
+        sessionsToCleanup.forEach(cleanupArtifactsForDeletedSession)
 
         if currentTranscript.map({ ids.contains($0.id) }) == true {
             currentTranscript = nil
@@ -244,16 +250,17 @@ final class SessionLibraryController: ObservableObject {
         return transcriptStore.libraryEntries.first?.id
     }
 
-    /// Returns false when the session's audio could not be deleted.
-    private func cleanupArtifactsForDeletedSession(_ session: TranscriptSession) -> Bool {
+    /// Notes what could not be deleted.
+    private func cleanupArtifactsForDeletedSession(_ session: TranscriptSession) {
         // Before its folder, which holds the draft that names the audio.
         // If that audio cannot be deleted, the recording is listed as unfinished again.
         guard RecoveredRecordingDraftRecovery(artifactsService: artifactsService).deleteAudio(ofSession: session.id) else {
-            return false
+            lastDeletionLeftAudio = true
+            return
         }
         if let artifactsDirectoryURL = session.artifactsDirectoryURL {
-            artifactsService.removeArtifactsDirectory(at: artifactsDirectoryURL)
-            return true
+            removeFolder(artifactsDirectoryURL, holding: [artifactsDirectoryURL])
+            return
         }
 
         let directories = Set(
@@ -263,8 +270,24 @@ final class SessionLibraryController: ObservableObject {
         )
 
         directories.forEach { directoryURL in
-            artifactsService.removeArtifactsDirectory(at: directoryURL)
+            removeFolder(directoryURL, holding: session.screenshots.map(\.fileURL).filter {
+                $0.deletingLastPathComponent() == directoryURL
+            })
         }
-        return true
+    }
+
+    /// A folder outside the app's own is never deleted. It counts as left when it still
+    /// holds the files.
+    private func removeFolder(_ folderURL: URL, holding fileURLs: [URL]) {
+        let isLeft: Bool
+        switch artifactsService.removeArtifactsDirectory(at: folderURL) {
+        case .removed, .nothingToRemove:
+            isLeft = false
+        case .failed:
+            isLeft = FileManager.default.fileExists(atPath: folderURL.path)
+        case .rejectedUnmanagedDirectory:
+            isLeft = fileURLs.contains { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        if isLeft { lastDeletionLeftFolders.append(folderURL) }
     }
 }

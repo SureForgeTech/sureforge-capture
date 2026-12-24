@@ -20,7 +20,8 @@ extension AppState {
             success: { sessionLibraryStatusPresenter.presentDeletedCount(
                 $0,
                 leftAudio: sessionLibrary.lastDeletionLeftAudio,
-                leftFiles: sessionLibrary.lastDeletionLeftFiles
+                leftFiles: sessionLibrary.lastDeletionLeftFiles,
+                leftFolders: sessionLibrary.lastDeletionLeftFolders
             ) }
         )
     }
@@ -31,7 +32,8 @@ extension AppState {
             success: { sessionLibraryStatusPresenter.presentDeletedCount(
                 $0,
                 leftAudio: sessionLibrary.lastDeletionLeftAudio,
-                leftFiles: sessionLibrary.lastDeletionLeftFiles
+                leftFiles: sessionLibrary.lastDeletionLeftFiles,
+                leftFolders: sessionLibrary.lastDeletionLeftFolders
             ) }
         )
     }
