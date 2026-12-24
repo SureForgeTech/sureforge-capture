@@ -10,7 +10,7 @@ macOS development prerequisites:
 - Xcode
 - `xcodebuild`
 - `xcodegen`
-- Python 3 for the validator and DMG packaging helpers
+- Python 3.9 or later for the validator and DMG packaging helpers
 
 `scripts/validate.sh` also needs:
 
