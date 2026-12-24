@@ -97,7 +97,10 @@ struct RecoveredRecordingDraftRecovery {
 
     func recoveredDrafts(completedSessionIDs: Set<UUID>) -> [RecoveredRecordingDraft] {
         let drafts = artifactsService.loadDrafts()
-        for draft in drafts where completedSessionIDs.contains(draft.sessionID) {
+        // While audio is still in the recordings folder, only the draft says whose it
+        // is. It stays, unlisted, so deleting the session deletes that audio too.
+        for draft in drafts where completedSessionIDs.contains(draft.sessionID)
+            && artifactsService.interruptedAudioURLs(for: draft).isEmpty {
             artifactsService.removeDraft(for: draft.sessionID)
         }
         return InterruptedRecordingRecovery.recover(
@@ -108,6 +111,34 @@ struct RecoveredRecordingDraftRecovery {
                     ?? artifactsService.interruptedAudioURLs(for: draft)
             }
         )
+    }
+
+    /// A session saved after a first failure takes the audio that was kept for it.
+    func keepAudio(ofSavedSession sessionID: UUID) {
+        for draft in artifactsService.loadDrafts() where draft.sessionID == sessionID {
+            keepAudio(artifactsService.interruptedAudioURLs(for: draft), with: draft)
+        }
+    }
+
+    /// Deletes the audio that was kept for a session that is being deleted. When
+    /// some is left, the session's folder must stay: its draft names that audio.
+    func deleteAudio(ofSession sessionID: UUID) -> Bool {
+        var allDeleted = true
+        for draft in artifactsService.loadDrafts() where draft.sessionID == sessionID {
+            for url in artifactsService.interruptedAudioURLs(for: draft) {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                } catch {
+                    allDeleted = false
+                    DiagnosticsLogger(category: .recording).error(
+                        "deleted_session_audio_remove_failed",
+                        "The audio of a deleted session is still on disk; it could not be removed.",
+                        metadata: ["file_name": url.lastPathComponent, "error": error.localizedDescription]
+                    )
+                }
+            }
+        }
+        return allDeleted
     }
 
     func retry(
@@ -130,7 +161,8 @@ struct RecoveredRecordingDraftRecovery {
                 unused += names.filter { !usedNames.contains($0) }
             }
             keepAudio(audioFileURLs, with: recovered.draft)
-            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded()) {
+            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded()),
+               artifactsService.interruptedAudioURLs(for: recovered.draft).isEmpty {
                 artifactsService.removeDraft(for: recovered.draft.sessionID)
             }
             return .succeeded(unusedAudioFileNames: unused)

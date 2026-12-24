@@ -97,7 +97,8 @@ final class MixedAudioRecorder: AudioRecording {
 
     /// Throws without deleting anything that was captured: when a source fails to
     /// stop or the mix fails, every source file stays where the session's draft
-    /// says it is, so the recording can be retried from the session library.
+    /// says it is, so the recording can be retried from the session library. After a
+    /// good mix the caller deletes the sources, once the draft names the mix.
     func stopRecording() async throws -> RecordedAudio {
         guard isRecording, !isStopping else {
             throw AppError.recordingFailure("There is no active recording.")
@@ -130,8 +131,7 @@ final class MixedAudioRecorder: AudioRecording {
 
         let outputURL = makeMixedRecordingURL()
         let insertionOffsets = sourceStartTimes?.insertionOffsets ?? .zero
-        let sourceFileURLs = [microphoneAudio.fileURL, systemAudio.fileURL]
-        let mixedAudio = try await Self.mixAudioFiles(
+        var mixedAudio = try await Self.mixAudioFiles(
             microphoneAudio: microphoneAudio,
             systemAudio: systemAudio,
             outputURL: outputURL,
@@ -139,7 +139,7 @@ final class MixedAudioRecorder: AudioRecording {
             timeLimit: mixTimeLimit
         )
 
-        removeSourceAudioFiles(sourceFileURLs, preserving: mixedAudio.fileURL)
+        mixedAudio.replacedFileURLs = [microphoneAudio.fileURL, systemAudio.fileURL]
 
         recordingLogger.info(
             "mixed_recording_stopped",
@@ -169,13 +169,6 @@ final class MixedAudioRecorder: AudioRecording {
         }
     }
 
-    private func removeSourceAudioFiles(_ sourceURLs: [URL], preserving outputURL: URL) {
-        let preservedURL = outputURL.standardizedFileURL
-        for sourceURL in sourceURLs where sourceURL.standardizedFileURL != preservedURL {
-            try? FileManager.default.removeItem(at: sourceURL)
-        }
-    }
-
     func cancelRecording(preserveFile: Bool) async {
         guard isRecording else {
             return
@@ -202,7 +195,8 @@ final class MixedAudioRecorder: AudioRecording {
         systemAudio: RecordedAudio,
         outputURL: URL,
         insertionOffsets: MixedAudioTrackInsertionOffsets,
-        timeLimit: (TimeInterval) -> TimeInterval = MixedAudioRecorder.defaultMixTimeLimit
+        timeLimit: (TimeInterval) -> TimeInterval = MixedAudioRecorder.defaultMixTimeLimit,
+        verify: (URL, TimeInterval) throws -> Void = MixedAudioRecorder.verifyMix
     ) async throws -> RecordedAudio {
         try FileManager.default.createDirectory(
             at: outputURL.deletingLastPathComponent(),
@@ -267,7 +261,7 @@ final class MixedAudioRecorder: AudioRecording {
             },
             cancel: { exportBridge.session.cancelExport() }
         )
-        try verifyMix(at: outputURL, expectedDuration: expectedDuration)
+        try verify(outputURL, expectedDuration)
 
         mixSucceeded = true
         return RecordedAudio(
@@ -312,7 +306,7 @@ final class MixedAudioRecorder: AudioRecording {
     }
 
     /// A mix is good when it opens, is as long as the sources, and its end decodes.
-    static func verifyMix(at url: URL, expectedDuration: TimeInterval) throws {
+    nonisolated static func verifyMix(at url: URL, expectedDuration: TimeInterval) throws {
         let incomplete = AppError.recordingFailure("The combined microphone and system audio file was incomplete.")
         guard let file = try? AVAudioFile(forReading: url), file.length > 0,
               Double(file.length) / file.processingFormat.sampleRate >= expectedDuration - 0.5,

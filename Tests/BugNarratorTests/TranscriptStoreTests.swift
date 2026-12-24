@@ -477,6 +477,60 @@ final class TranscriptStoreTests: XCTestCase {
     }
 
 
+    /// A save that stops between the session file and the index must not cost the
+    /// unfinished recording its folder when another session is saved or deleted.
+    func testAnInterruptedSaveKeepsTheFolderOfItsUnfinishedRecording() throws {
+        for crashed in [true, false] {
+            let root = makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: root) }
+            let artifacts = SessionArtifactsService(rootDirectoryURL: root.appendingPathComponent("SessionAssets"))
+            func makeStore() -> TranscriptStore {
+                TranscriptStore(
+                    storageURL: root.appendingPathComponent("sessions.json"),
+                    artifactsRemover: { artifacts.removeArtifactsDirectory(at: $0) }
+                )
+            }
+            func makeSession(_ id: UUID = UUID(), folder: URL? = nil) -> TranscriptSession {
+                TranscriptSession(
+                    id: id, createdAt: Date(), transcript: "t", duration: 1, model: "whisper-1",
+                    languageHint: nil, prompt: nil, artifactsDirectoryPath: folder?.path
+                )
+            }
+            var store = makeStore()
+            let other = makeSession()
+            try store.add(other)
+            let id = UUID()
+            let folder = try artifacts.createArtifactsDirectory(for: id)
+            try artifacts.saveDraft(RecordingSessionDraft(sessionID: id, artifactsDirectoryURL: folder))
+            let session = makeSession(id, folder: folder)
+            let bodyURL = root.appendingPathComponent("Sessions/\(id.uuidString).json")
+            let indexURL = root.appendingPathComponent("sessions.index.json")
+            let index = try Data(contentsOf: indexURL)
+
+            if crashed {
+                // The session file is written, and the index is still the old one.
+                try store.add(session)
+                try index.write(to: indexURL)
+                store = makeStore()
+                XCTAssertTrue(FileManager.default.fileExists(atPath: bodyURL.path))
+            } else {
+                try FileManager.default.removeItem(at: indexURL)
+                try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+                XCTAssertThrowsError(try store.add(session))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: bodyURL.path))
+                try FileManager.default.removeItem(at: indexURL)
+            }
+            try store.add(makeSession())
+            _ = try store.removeSessions(withIDs: [other.id])
+
+            XCTAssertEqual(artifacts.loadDrafts().map(\.sessionID), [id])
+
+            // Retrying it completes the save.
+            try store.add(session)
+            XCTAssertEqual(store.session(with: id)?.transcript, "t")
+        }
+    }
+
     /// #960: the 500-session retention cap dropped the oldest session's JSON but
     /// left its artifacts directory — screenshots and preserved audio — on disk
     /// with nothing referencing it, and told the user nothing.

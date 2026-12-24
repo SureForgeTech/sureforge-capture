@@ -62,7 +62,9 @@ struct AppBootstrap {
             self.transcriptStore = TranscriptStore(
                 fileManager: fileManager,
                 storageURL: storageRootURL.appendingPathComponent("sessions.json"),
-                artifactsRemover: Self.makeArtifactsRemover()
+                artifactsRemover: Self.makeArtifactsRemover(artifactsService: SessionArtifactsService(
+                    rootDirectoryURL: storageRootURL.appendingPathComponent("SessionAssets", isDirectory: true)
+                ))
             )
             self.localTranscriptionManager = .isolated(directory: isolatedInstallDirectory)
             self.isolatedDefaultsSuiteName = defaultsSuiteName
@@ -83,10 +85,16 @@ struct AppBootstrap {
     /// the retention cap evicts it (#960). Routed through the artifacts service
     /// so the managed-directory guard still applies — the store must not be
     /// able to delete an arbitrary path.
-    private static func makeArtifactsRemover() -> (URL) -> ArtifactsRemovalOutcome {
-        let artifactsService = SessionArtifactsService()
+    static func makeArtifactsRemover(
+        artifactsService: SessionArtifactsService = SessionArtifactsService()
+    ) -> (URL) -> ArtifactsRemovalOutcome {
         return { directoryURL in
-            artifactsService.removeArtifactsDirectory(at: directoryURL)
+            // Audio that could not be moved into the folder goes with it.
+            if let sessionID = UUID(uuidString: directoryURL.lastPathComponent),
+               !RecoveredRecordingDraftRecovery(artifactsService: artifactsService).deleteAudio(ofSession: sessionID) {
+                return .failed("The session's audio could not be deleted.")
+            }
+            return artifactsService.removeArtifactsDirectory(at: directoryURL)
         }
     }
 }

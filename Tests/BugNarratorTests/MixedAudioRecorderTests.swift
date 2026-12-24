@@ -28,7 +28,7 @@ final class MixedAudioRecorderTests: XCTestCase {
         XCTAssertEqual(offsets.systemAudioInsertionTime.seconds, 0.080, accuracy: 0.000_001)
     }
 
-    func testStopRecordingRemovesSourceFilesAfterSuccessfulMix() async throws {
+    func testStopRecordingLeavesTheSourcesForTheCallerToDelete() async throws {
         let rootDirectoryURL = temporaryDirectoryURL()
         defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
 
@@ -56,8 +56,37 @@ final class MixedAudioRecorderTests: XCTestCase {
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: mixedAudio.fileURL.path))
         XCTAssertEqual(mixedAudio.fileURL.pathExtension, "m4a")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: microphoneURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: systemAudioURL.path))
+        XCTAssertEqual(mixedAudio.replacedFileURLs, [microphoneURL, systemAudioURL])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: microphoneURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: systemAudioURL.path))
+    }
+
+    func testAMixThatFailsItsCheckIsNotReturnedAndNotLeftBehind() async throws {
+        let rootDirectoryURL = temporaryDirectoryURL()
+        defer { try? FileManager.default.removeItem(at: rootDirectoryURL) }
+        let urls = ["microphone.wav", "system.wav"].map { rootDirectoryURL.appendingPathComponent($0) }
+        for url in urls { try writeSilentAudioFile(to: url) }
+        let outputURL = rootDirectoryURL.appendingPathComponent("mix.m4a")
+        var checkedAFile = false
+
+        do {
+            _ = try await MixedAudioRecorder.mixAudioFiles(
+                microphoneAudio: RecordedAudio(fileURL: urls[0], duration: 0.1),
+                systemAudio: RecordedAudio(fileURL: urls[1], duration: 0.1),
+                outputURL: outputURL,
+                insertionOffsets: .zero,
+                verify: { url, _ in
+                    checkedAFile = FileManager.default.fileExists(atPath: url.path)
+                    throw AppError.recordingFailure("Too short.")
+                }
+            )
+            XCTFail("Expected the check to stop the mix.")
+        } catch {
+            XCTAssertEqual(error as? AppError, .recordingFailure("Too short."))
+        }
+
+        XCTAssertTrue(checkedAFile)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
     }
 
     func testStopRecordingKeepsMicrophoneFileWhenSystemAudioStopFails() async throws {
