@@ -940,7 +940,7 @@ final class AppState: ObservableObject {
 
         if hasAudio {
             // Lets go of the finished file without deleting it.
-            recordingSessionController.cleanupPendingRecordedAudioIfNeeded(debugMode: true)
+            recordingSessionController.keepPendingRecordedAudio()
         } else if !hasEvidence, !settingsStore.debugMode {
             artifactsService.removeArtifactsDirectory(at: session.artifactsDirectoryURL)
         }

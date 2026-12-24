@@ -198,6 +198,29 @@ final class RecordingSessionDraftTests: XCTestCase {
     }
 
     @MainActor
+    func testARetryWhoseAudioCannotBeMovedKeepsTheDraftThatNamesIt() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("DraftMove-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let artifacts = MockArtifactsService(rootDirectoryURL: base.appendingPathComponent("SessionAssets"))
+        let sessionID = UUID()
+        let folder = try artifacts.createArtifactsDirectory(for: sessionID)
+        try writeWAV(to: base.appendingPathComponent("mic.wav"))
+        // The name is taken, so the move fails.
+        try Data("x".utf8).write(to: folder.appendingPathComponent("mic.wav"))
+        let draft = RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: folder, audioFileNames: ["mic.wav"])
+        try artifacts.saveDraft(draft)
+        let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifacts)
+        let recovered = try XCTUnwrap(recovery.recoveredDrafts(completedSessionIDs: []).first)
+
+        guard case .succeeded = await recovery.retry(recovered, using: { _ in }) else {
+            return XCTFail("Expected success.")
+        }
+
+        XCTAssertEqual(artifacts.loadDrafts(), [draft])
+        XCTAssertEqual(recovery.recoveredDrafts(completedSessionIDs: [sessionID]), [])
+    }
+
+    @MainActor
     func testMissingAudioRetryFailsWithoutTranscribingOrRemovingTheDraft() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("BugNarrator-Recovery-\(UUID().uuidString)", isDirectory: true)

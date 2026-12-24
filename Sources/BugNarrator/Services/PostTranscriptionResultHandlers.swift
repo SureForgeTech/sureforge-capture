@@ -72,7 +72,7 @@ final class FinishedRecordingPostTranscriptionResultHandler {
         // The transcript is only in memory, so the audio is the only copy on disk.
         // Let go of it without deleting it.
         let audioWasKept = recordingSessionController.pendingRecordedAudioSnapshot != nil
-        recordingSessionController.cleanupPendingRecordedAudioIfNeeded(debugMode: true)
+        recordingSessionController.keepPendingRecordedAudio()
         recordingSessionController.endActivity()
 
         transcriptPersistenceFailurePresenter.present(

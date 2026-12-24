@@ -97,7 +97,10 @@ struct RecoveredRecordingDraftRecovery {
 
     func recoveredDrafts(completedSessionIDs: Set<UUID>) -> [RecoveredRecordingDraft] {
         let drafts = artifactsService.loadDrafts()
-        for draft in drafts where completedSessionIDs.contains(draft.sessionID) {
+        // While audio is still in the recordings folder, only the draft says whose it
+        // is. It stays, unlisted, so deleting the session deletes that audio too.
+        for draft in drafts where completedSessionIDs.contains(draft.sessionID)
+            && artifactsService.interruptedAudioURLs(for: draft).isEmpty {
             artifactsService.removeDraft(for: draft.sessionID)
         }
         return InterruptedRecordingRecovery.recover(
@@ -154,7 +157,8 @@ struct RecoveredRecordingDraftRecovery {
                 unused += names.filter { !usedNames.contains($0) }
             }
             keepAudio(audioFileURLs, with: recovered.draft)
-            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded()) {
+            if !InterruptedRecordingRecovery.keepsDraft(after: .succeeded()),
+               artifactsService.interruptedAudioURLs(for: recovered.draft).isEmpty {
                 artifactsService.removeDraft(for: recovered.draft.sessionID)
             }
             return .succeeded(unusedAudioFileNames: unused)

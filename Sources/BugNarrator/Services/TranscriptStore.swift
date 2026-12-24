@@ -93,7 +93,16 @@ final class TranscriptStore: ObservableObject {
 
         do {
             try persistSessionFile(for: session)
-            try persistIndex(updatedEntries)
+            do {
+                try persistIndex(updatedEntries)
+            } catch {
+                // No index names a new session's file, so the next clean-up would
+                // take it for a leftover and delete its folder too.
+                if !libraryEntries.contains(where: { $0.id == session.id }) {
+                    try? fileManager.removeItem(at: sessionFileURL(for: session.id))
+                }
+                throw error
+            }
             try cleanupUnreferencedSessionFiles(retainedIDs: retainedIDs)
             replaceState(
                 with: updatedEntries,
@@ -594,6 +603,17 @@ final class TranscriptStore: ObservableObject {
         for fileURL in fileURLs where fileURL.pathExtension == "json" {
             let rawID = fileURL.deletingPathExtension().lastPathComponent
             guard let id = UUID(uuidString: rawID), !retainedIDs.contains(id) else {
+                continue
+            }
+
+            // Never listed, but its folder still holds a draft: a save stopped
+            // between the file and the index. It is an unfinished recording that
+            // can be retried, so neither the file nor the folder is a leftover.
+            if !libraryEntries.contains(where: { $0.id == id }),
+               let directoryURL = loadSessionFile(with: id)?.artifactsDirectoryURL,
+               fileManager.fileExists(
+                   atPath: directoryURL.appendingPathComponent(SessionArtifactsService.draftFileName).path
+               ) {
                 continue
             }
 

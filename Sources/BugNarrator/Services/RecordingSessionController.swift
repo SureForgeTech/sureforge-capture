@@ -142,6 +142,7 @@ final class RecordingSessionController: ObservableObject {
             guard saveDraft(recordingSession) else { return recordedAudio }
         }
         recordedAudio.replacedFileURLs.forEach { try? fileManager.removeItem(at: $0) }
+        pendingRecordedAudio?.replacedFileURLs = []
         return recordedAudio
     }
 
@@ -219,6 +220,17 @@ final class RecordingSessionController: ObservableObject {
         }
 
         processActivity = nil
+    }
+
+    /// Lets go of the finished audio without deleting the recording. When the draft
+    /// could not be updated it still names the source files, so those are kept and
+    /// the combined copy, which nothing would list, is not.
+    func keepPendingRecordedAudio() {
+        if let pendingRecordedAudio, !pendingRecordedAudio.replacedFileURLs.isEmpty,
+           pendingRecordedAudio.replacedFileURLs.allSatisfy({ fileManager.fileExists(atPath: $0.path) }) {
+            try? fileManager.removeItem(at: pendingRecordedAudio.fileURL)
+        }
+        pendingRecordedAudio = nil
     }
 
     func cleanupPendingRecordedAudioIfNeeded(debugMode: Bool) {

@@ -670,6 +670,60 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    func testAFailedDraftUpdateAndAFailedSaveLeaveNoUnlistedAudio() async throws {
+        for saves in [true, false] {
+            let harness = AppStateHarness()
+            defer { harness.cleanup() }
+            let source = try harness.makeRecordedAudio(fileName: "source")
+            var mixed = try harness.makeRecordedAudio(fileName: "mixed")
+            mixed.replacedFileURLs = [source.fileURL]
+            harness.audioRecorder.activeRecordingFileURLs = [source.fileURL]
+            harness.audioRecorder.stopResults = [.success(mixed)]
+            await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+            await harness.appState.startSession()
+            let draft = try XCTUnwrap(harness.appState.activeRecordingSession)
+            harness.artifactsService.onSaveDraft = { throw CocoaError(.fileWriteOutOfSpace) }
+            let indexURL = harness.rootDirectoryURL.appendingPathComponent("sessions.index.json")
+            try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+
+            await harness.appState.stopSession()
+
+            XCTAssertFalse(FileManager.default.fileExists(atPath: mixed.fileURL.path))
+            XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [source.fileURL])
+            try FileManager.default.removeItem(at: indexURL)
+            if saves {
+                harness.appState.saveCurrentTranscriptToHistory()
+            } else {
+                harness.appState.deleteSessions(withIDs: [draft.sessionID])
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: source.fileURL.path))
+        }
+    }
+
+    func testAudioThatCouldNotBeMovedToItsSessionIsDeletedWithIt() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let audio = try harness.makeRecordedAudio(fileName: "stuck")
+        let sessionID = UUID()
+        let folder = try harness.artifactsService.createArtifactsDirectory(for: sessionID)
+        // The name is taken, so the move fails. A move never replaces a file.
+        try Data("x".utf8).write(to: folder.appendingPathComponent("stuck.m4a"))
+        try harness.artifactsService.saveDraft(RecordingSessionDraft(
+            sessionID: sessionID, artifactsDirectoryURL: folder, audioFileNames: ["stuck.m4a"]
+        ))
+        harness.appState.currentTranscript = TranscriptSession(
+            id: sessionID, createdAt: Date(), transcript: "Hello.", duration: 1, model: "whisper-1",
+            languageHint: nil, prompt: nil, artifactsDirectoryPath: folder.path
+        )
+        harness.appState.saveCurrentTranscriptToHistory()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: audio.fileURL.path))
+        XCTAssertTrue(harness.appState.recoveredRecordingDrafts.isEmpty, "A saved session is not unfinished.")
+
+        harness.appState.deleteSessions(withIDs: [sessionID])
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.fileURL.path))
+    }
+
     func testTheStatusDoesNotSayRecordingWhileTheRecordingIsFinished() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
