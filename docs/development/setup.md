@@ -57,8 +57,10 @@ python3 -m pip install pyyaml 'ruff==0.16.6'
 Run the cheap local-first validator before opening a PR or spending GitHub Actions runner time:
 
 ```bash
-./scripts/validate.sh origin/main
+VALIDATE_SKIP_BOARD_AUDIT=1 ./scripts/validate.sh origin/main
 ```
+
+The setting skips a check of the project's open issues and pull requests. That check can fail for reasons that have nothing to do with your change, and CI runs it separately.
 
 This is the portable validation entry point used by CI runtime guardrails. It records status files under `artifacts/validation/` and runs, in execution order: the session-bundle contract fixture against the product spec, changed-file Semgrep (Docker, or a local install) when available, the version contract (VERSION, `project.yml` and the latest released changelog heading agree, and the build number is a number), Swift parse checks, the effort-leak board audit (skippable with `VALIDATE_SKIP_BOARD_AUDIT=1`), repository docs drift checks, the agent-file check (CLAUDE.md is exactly the `@AGENTS.md` import, `.agent/rules.md` points at AGENTS.md), shellcheck at info severity over `scripts/` and `local-transcription/`, ruff (pyflakes rules) over the Python scripts, the accessibility regression check, site doc mirrors, and the local-transcription syntax check plus its unit suite (reported `NOT RUN` when no interpreter has the server's dependencies).
 

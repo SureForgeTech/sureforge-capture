@@ -35,6 +35,31 @@ final class LocalDataDeletionControllerTests: XCTestCase {
         XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 0)
     }
 
+    func testDeleteAllLocalDataIsBlockedWhileARecordingStartsOrAMixFinishes() async throws {
+        let harness = LocalDataDeletionControllerHarness()
+        defer { harness.cleanup() }
+
+        let result = try await harness.controller.deleteAllLocalData(
+            currentTranscript: nil,
+            statusPhase: .idle,
+            isRecordingWorkInProgress: true
+        )
+
+        XCTAssertNil(result.deletedOutcome)
+        XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 0)
+    }
+
+    func testTheAdviceFitsWhatIsLeft() {
+        let linked = "recorded audio \(LocalDataDeletionOutcome.linkedFolderNote)"
+        func message(_ items: [String]) -> String {
+            LocalDataDeletionOutcome(deletedSessionCount: 0, undeletedItems: items).statusMessage
+        }
+        XCTAssertTrue(message([linked]).contains("in Finder"))
+        XCTAssertFalse(message([linked]).contains("Quit and reopen"), "Trying again cannot help.")
+        XCTAssertTrue(message([linked, "diagnostics"]).contains("Quit and reopen"))
+        XCTAssertFalse(message(["diagnostics"]).contains("in Finder"))
+    }
+
     func testDeleteAllLocalDataClearsPrivacyArtifactsWhenNoSessionsExist() async throws {
         let harness = LocalDataDeletionControllerHarness()
         defer { harness.cleanup() }
@@ -42,7 +67,7 @@ final class LocalDataDeletionControllerTests: XCTestCase {
         let outcome = try await harness.controller.deleteAllLocalData(currentTranscript: nil)
 
         XCTAssertEqual(outcome.deletedSessionCount, 0)
-        XCTAssertEqual(outcome.statusMessage, "Cleared local diagnostics and export history.")
+        XCTAssertEqual(outcome.statusMessage, "Cleared any unfinished recordings, local diagnostics, and export history.")
         XCTAssertEqual(harness.localPrivacyDataManager.clearCallCount, 1)
     }
 

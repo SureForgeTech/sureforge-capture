@@ -28,6 +28,10 @@ final class SystemAudioRecorder: AudioRecording {
         return Date().timeIntervalSince(recordingStartedAt)
     }
 
+    var activeRecordingFileURLs: [URL] {
+        currentFileURL.map { [$0] } ?? []
+    }
+
     var requiresMicrophonePermission: Bool {
         false
     }

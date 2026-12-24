@@ -71,8 +71,10 @@ final class FinishedRecordingPostTranscriptionResultHandlerTests: XCTestCase {
         XCTAssertEqual(harness.sessionLibrary.selectedTranscriptID, session.id)
         XCTAssertNil(harness.recordingSessionController.activeRecordingSession)
         XCTAssertNil(harness.recordingSessionController.pendingRecordedAudioSnapshot)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: recordedAudio.fileURL.path))
+        // The transcript is only in memory, so the audio must survive.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recordedAudio.fileURL.path))
         XCTAssertEqual(harness.presentationState.status.phase, .error)
+        XCTAssertTrue(harness.presentationState.status.detail?.contains("RecoveredRecordings folder") == true)
         XCTAssertEqual(harness.presentationState.currentError, .storageFailure("Disk full."))
         XCTAssertTrue(harness.transcriptWindowSpy.didShow)
     }

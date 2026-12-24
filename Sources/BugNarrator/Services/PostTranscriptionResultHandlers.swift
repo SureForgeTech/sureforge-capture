@@ -69,10 +69,26 @@ final class FinishedRecordingPostTranscriptionResultHandler {
         )
         recordingSessionController.clearActiveRecordingSession()
 
-        cleanupPendingRecordedAudio()
+        // The transcript is only in memory, so the audio is the only copy on disk.
+        // Let go of it without deleting it.
+        let audioWasKept = recordingSessionController.pendingRecordedAudioSnapshot != nil
+        recordingSessionController.keepPendingRecordedAudio()
         recordingSessionController.endActivity()
 
-        transcriptPersistenceFailurePresenter.present(error, sessionID: session.id)
+        transcriptPersistenceFailurePresenter.present(
+            error,
+            sessionID: session.id,
+            keptNotice: audioWasKept ? keptAudioNotice(sessionID: session.id) : nil
+        )
+    }
+
+    private func keptAudioNotice(sessionID: UUID) -> String {
+        let canRetry = sessionLibrary.recoveredRecordingDrafts.contains {
+            $0.draft.sessionID == sessionID && $0.audioAvailable
+        }
+        return canRetry
+            ? "The audio was kept. Choose Save to History in the session library to try again. If the app closes first, choose Retry under the unfinished recording."
+            : "The audio was kept in the app's RecoveredRecordings folder. Choose Save to History in the session library to try again."
     }
 }
 

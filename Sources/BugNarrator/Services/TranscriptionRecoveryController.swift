@@ -285,7 +285,13 @@ final class TranscriptionRecoveryController: ObservableObject {
                 try fileManager.removeItem(at: preservedAudioURL)
             }
 
-            try fileManager.copyItem(at: recordedAudio.fileURL, to: preservedAudioURL)
+            do {
+                try fileManager.copyItem(at: recordedAudio.fileURL, to: preservedAudioURL)
+            } catch {
+                // Recovery prefers this file, so a partial copy must not stay.
+                try? fileManager.removeItem(at: preservedAudioURL)
+                throw error
+            }
         }
 
         try validatePreservedAudio(at: preservedAudioURL)

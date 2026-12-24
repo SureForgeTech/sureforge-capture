@@ -2,10 +2,26 @@ import Foundation
 
 struct LocalDataDeletionOutcome: Equatable {
     let deletedSessionCount: Int
+    /// Ends the name of an item that is a link to a folder outside the app's own.
+    static let linkedFolderNote = "(kept in another folder that a link points to)"
+    /// Names of what is still on disk because it could not be deleted.
+    var undeletedItems: [String] = []
 
     var statusMessage: String {
+        guard undeletedItems.isEmpty else {
+            var message = "Some local data could not be deleted: \(undeletedItems.joined(separator: ", "))."
+            let linkedCount = undeletedItems.filter { $0.hasSuffix(Self.linkedFolderNote) }.count
+            if linkedCount > 0 {
+                message += " SureForge Capture does not delete files outside its own folder. Delete those files and the link in Finder."
+            }
+            if linkedCount < undeletedItems.count {
+                message += " Quit and reopen SureForge Capture, then choose Delete All Local Data again."
+            }
+            return message
+        }
+
         if deletedSessionCount == 0 {
-            return "Cleared local diagnostics and export history."
+            return "Cleared any unfinished recordings, local diagnostics, and export history."
         }
 
         if deletedSessionCount == 1 {
@@ -42,9 +58,12 @@ final class LocalDataDeletionController {
 
     func deleteAllLocalData(
         currentTranscript: TranscriptSession?,
-        statusPhase: AppStatus.Phase
+        statusPhase: AppStatus.Phase,
+        isRecordingWorkInProgress: Bool = false
     ) async throws -> LocalDataDeletionResult {
-        guard statusPhase != .recording, statusPhase != .transcribing else {
+        // The status alone misses a recording that is starting, and a mix that is
+        // still running would write its file after the deletion.
+        guard !isRecordingWorkInProgress, statusPhase != .recording, statusPhase != .transcribing else {
             return .blocked(message: "Stop recording or transcription before deleting local data.")
         }
 
@@ -62,9 +81,9 @@ final class LocalDataDeletionController {
             deletedSessionCount = try sessionLibrary.deleteSessions(withIDs: idsToDelete)
         }
 
-        await supportDataController.clearLocalPrivacyArtifacts()
+        let undeletedItems = await supportDataController.clearLocalPrivacyArtifacts()
         await exportHistoryController.refreshExportHistory()
 
-        return LocalDataDeletionOutcome(deletedSessionCount: deletedSessionCount)
+        return LocalDataDeletionOutcome(deletedSessionCount: deletedSessionCount, undeletedItems: undeletedItems)
     }
 }

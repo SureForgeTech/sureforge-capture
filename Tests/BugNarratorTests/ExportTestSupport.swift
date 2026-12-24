@@ -53,7 +53,9 @@ final class MockArtifactsService: SessionArtifactsManaging {
 
     private(set) var savedDrafts: [RecordingSessionDraft] = []
     private(set) var removedDraftSessionIDs: [UUID] = []
+    var onSaveDraft: () throws -> Void = {}
     func saveDraft(_ draft: RecordingSessionDraft) throws {
+        try onSaveDraft()
         savedDrafts.removeAll { $0.sessionID == draft.sessionID }
         savedDrafts.append(draft)
     }
@@ -67,9 +69,22 @@ final class MockArtifactsService: SessionArtifactsManaging {
         savedDrafts.removeAll { $0.sessionID == sessionID }
     }
 
+    var deleteDraftError: (any Error)?
+    func deleteDraft(_ draft: RecordingSessionDraft) throws {
+        if let deleteDraftError { throw deleteDraftError }
+        savedDrafts.removeAll { $0.sessionID == draft.sessionID }
+    }
+
     func recordedAudioURL(in directoryURL: URL) -> URL? {
         let files = (try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil)) ?? []
         return files.first { $0.lastPathComponent.hasPrefix("recording.") }
+    }
+
+    /// The harness writes recorded audio next to the artifacts folder.
+    func interruptedAudioURLs(for draft: RecordingSessionDraft) -> [URL] {
+        (draft.audioFileNames ?? [])
+            .map { rootDirectoryURL.deletingLastPathComponent().appendingPathComponent($0) }
+            .filter { fileManager.fileExists(atPath: $0.path) }
     }
 }
 

@@ -34,13 +34,15 @@ final class AppErrorPresenter {
     func presentError(
         _ error: Error,
         operation: AppErrorOperation = .generic,
+        keptNotice: String? = nil,
         fallback: (String) -> AppError = { .transcriptionFailure($0) }
     ) -> AppErrorPresentationResult {
         let normalizedError = normalizeError(error, operation: operation, fallback: fallback)
         let appError = normalizedError.appError
         let currentProvider = provider()
         logAppError(normalizedError, context: "present_error")
-        setStatus(.error(appError.userMessage(for: currentProvider)), error: appError)
+        let message = [keptNotice, appError.userMessage(for: currentProvider)].compactMap { $0 }.joined(separator: " ")
+        setStatus(.error(message), error: appError)
         return AppErrorPresentationResult(
             appError: appError,
             shouldOpenSettingsWindow: shouldOpenSettingsWindowAfterPresenting(appError)

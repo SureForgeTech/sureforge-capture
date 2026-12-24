@@ -173,6 +173,10 @@ final class AppUtilityActionController {
     }
 
     func revealInFinder(_ url: URL) -> AppUtilityActionResult {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return .failed(message: "The file is no longer there. It may have been moved or deleted.")
+        }
+
         NSWorkspace.shared.activateFileViewerSelecting([url])
         return .opened
     }
