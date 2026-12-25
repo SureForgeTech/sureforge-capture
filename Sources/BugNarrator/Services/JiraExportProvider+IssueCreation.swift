@@ -41,19 +41,19 @@ extension JiraExportProvider {
                 continue
             }
 
+            // Built first: a failure here sent nothing, so it must not leave a receipt.
+            let request = try makeURLRequest(
+                issue: issue,
+                session: reviewSession,
+                configuration: configuration,
+                exportFingerprint: fingerprint
+            )
             let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.outcome == .uncertain
             try await receiptStore.markPending(
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
                 destination: .jira,
                 targetIdentity: configuration.targetIdentity
-            )
-
-            let request = try makeURLRequest(
-                issue: issue,
-                session: reviewSession,
-                configuration: configuration,
-                exportFingerprint: fingerprint
             )
 
             let result = try await createWithRetry(
@@ -158,7 +158,7 @@ extension JiraExportProvider {
         do {
             let (data, response) = try await BoundedHTTPResponseReader.data(for: request, using: session, delegate: redirectPolicy)
             guard let httpResponse = response as? HTTPURLResponse else {
-                return .permanent(.exportFailure("Jira returned an invalid response."))
+                return .transient(.exportFailure("Jira returned an invalid response."), retryAfterSeconds: nil)
             }
 
             guard (200...299).contains(httpResponse.statusCode) else {

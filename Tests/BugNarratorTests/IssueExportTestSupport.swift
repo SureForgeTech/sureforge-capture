@@ -366,6 +366,9 @@ actor StubExportReceiptStore: ExportReceiptStoring {
     }
 
     func markRefused(for fingerprint: String) async throws {
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
         receipts[fingerprint]?.wasRefused = true
     }
 }

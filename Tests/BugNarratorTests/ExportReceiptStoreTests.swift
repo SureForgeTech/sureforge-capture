@@ -115,6 +115,23 @@ final class ExportReceiptStoreTests: XCTestCase {
         XCTAssertEqual(receipts.map(\.outcome), [.uncertain])
     }
 
+    func testDeletingTheFileAlsoForgetsTheHistoryInMemory() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storageURL = dir.appendingPathComponent("export-receipts.json")
+        let store = ExportReceiptStore(storageURL: storageURL)
+        try await store.markPending(fingerprint: "old", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+
+        // What Delete Local Data does while the app keeps running.
+        try FileManager.default.removeItem(at: storageURL)
+
+        let afterDeletion = try await store.allReceipts()
+        XCTAssertEqual(afterDeletion, [])
+        try await store.markPending(fingerprint: "new", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+        let saved = try await ExportReceiptStore(storageURL: storageURL).allReceipts()
+        XCTAssertEqual(saved.map(\.fingerprint), ["new"])
+    }
+
     func testExportsToBothTrackersKeepEachOthersReceiptsAcrossARestart() async throws {
         let dir = makeTempDir()
         let trackerSession = makeMockURLSession()

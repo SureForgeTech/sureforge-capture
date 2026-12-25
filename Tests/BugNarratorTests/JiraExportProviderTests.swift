@@ -1275,6 +1275,32 @@ final class JiraExportProviderTests: XCTestCase {
         request.httpMethod == "POST" && request.url?.path == "/rest/api/3/issue"
     }
 
+    func testAnIssueThatWasNeverSentLeavesNoReceipt() async throws {
+        let issue = makeRetryFixtureIssue()
+        let receiptStore = StubExportReceiptStore()
+        let provider = JiraExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+        MockURLProtocol.requestHandler = { _ in
+            XCTFail("No request may be made.")
+            throw URLError(.badURL)
+        }
+
+        // The app refuses to build a request that would send the token unencrypted.
+        do {
+            _ = try await provider.export(
+                issues: [issue],
+                session: makeRetryFixtureSession(issue: issue),
+                configuration: JiraExportConfiguration(
+                    baseURL: URL(string: "http://jira.example.com")!,
+                    email: "you@example.com", apiToken: "fixture-jira-token", projectKey: "FM", issueType: "Task"
+                )
+            )
+            XCTFail("The export has to fail.")
+        } catch is AppError {}
+
+        let receipts = await receiptStore.receipts
+        XCTAssertTrue(receipts.isEmpty)
+    }
+
     private func makeRetryFixtureIssue() -> ExtractedIssue {
         ExtractedIssue(
             title: "Retry fixture issue",
