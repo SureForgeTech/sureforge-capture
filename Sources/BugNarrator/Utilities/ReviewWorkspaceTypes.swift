@@ -57,12 +57,14 @@ struct IssueExportStatus: Identifiable, Equatable {
     let outcome: ExportReceipt.Outcome
     let remoteIdentifier: String?
     let remoteURL: URL?
+    let targetName: String?
 
     init(receipt: ExportReceipt) {
         id = receipt.fingerprint
         destination = receipt.destination
         outcome = receipt.outcome
         remoteIdentifier = receipt.remoteIdentifier
+        targetName = receipt.targetName
         // The tracker's reply supplied the address, so only a web address becomes a link.
         remoteURL = receipt.remoteURL.flatMap { ["https", "http"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
     }
@@ -83,9 +85,9 @@ struct IssueExportStatus: Identifiable, Equatable {
         case .confirmed:
             return nil
         case .uncertain:
-            return "It may already be there. Select this issue and choose Send to \(destination.rawValue) again with the same target. SureForge Capture looks for it first."
+            return "It may already be there. Select this issue and choose Send to \(destination.rawValue) again with \(targetName ?? "the same target"). SureForge Capture looks for it first."
         case .failed:
-            return "Check the target and your access to it. Then select this issue and choose Send to \(destination.rawValue) again."
+            return "Check \(targetName ?? "the target") and your access to it. Then select this issue and choose Send to \(destination.rawValue) again."
         }
     }
 

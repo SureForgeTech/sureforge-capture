@@ -111,4 +111,18 @@ actor ExportService: IssueExporting {
     func exportHistory() async throws -> [ExportReceipt] {
         try await receiptStore.allReceipts()
     }
+
+    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {
+        for receipt in try await receiptStore.savedReceipts(for: result.sourceIssueID, target: target)
+        where receipt.state == .pending {
+            try await receiptStore.markSucceeded(
+                fingerprint: receipt.fingerprint,
+                sourceIssueID: receipt.sourceIssueID,
+                destination: receipt.destination,
+                targetIdentity: receipt.targetIdentity,
+                remoteIdentifier: result.remoteIdentifier,
+                remoteURL: result.remoteURL
+            )
+        }
+    }
 }

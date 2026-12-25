@@ -22,15 +22,18 @@ extension GitHubExportProvider {
             ]
         )
 
+        let target = configuration.exportTarget
         var results: [ExportResult] = []
 
         for issue in issues {
-            let fingerprint = TrackerExportFingerprint.make(
-                destination: .github,
-                targetIdentity: configuration.targetIdentity,
-                sessionID: reviewSession.id,
-                issueID: issue.id
-            )
+            // An earlier receipt keeps its key: the issue in the tracker carries it.
+            let fingerprint = try await receiptStore.savedReceipts(for: issue.id, target: target).first?.fingerprint
+                ?? TrackerExportFingerprint.make(
+                    destination: .github,
+                    targetIdentity: configuration.targetIdentity,
+                    sessionID: reviewSession.id,
+                    issueID: issue.id
+                )
 
             if let existingResult = try await existingExportResult(
                 fingerprint: fingerprint,
@@ -53,7 +56,8 @@ extension GitHubExportProvider {
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
                 destination: .github,
-                targetIdentity: configuration.targetIdentity
+                targetIdentity: configuration.targetIdentity,
+                targetName: target.name
             )
 
             let result = try await createWithRetry(

@@ -47,14 +47,36 @@ struct JiraExportConfiguration: Equatable {
     }
 
     var targetIdentity: String {
-        let normalizedProjectID = projectID?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? projectKey.uppercased()
-        let normalizedIssueTypeID = issueTypeID.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        let normalizedIssueTypeName = issueTypeName
+        "\(normalizedProjectID ?? projectKey.uppercased())::\(normalizedIssueTypeID ?? normalizedIssueTypeName)"
+    }
+
+    var exportTarget: TrackerExportTarget {
+        let projects = [normalizedProjectID, projectKey.uppercased()].compactMap { $0 }
+        let issueTypes = [normalizedIssueTypeID, normalizedIssueTypeName].compactMap { $0 }
+        let displayedIssueType = issueTypeName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return TrackerExportTarget(
+            destination: .jira,
+            identity: targetIdentity,
+            knownIdentities: Set(projects.flatMap { project in issueTypes.map { "\(project)::\($0)" } }),
+            name: displayedIssueType.isEmpty ? projectKey : "\(projectKey) (\(displayedIssueType))",
+            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil
+        )
+    }
+
+    private var normalizedProjectID: String? {
+        projectID?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
+    private var normalizedIssueTypeID: String? {
+        issueTypeID.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
+    private var normalizedIssueTypeName: String {
+        issueTypeName
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .nilIfEmpty
             ?? "unknown"
-        return "\(normalizedProjectID)::\(normalizedIssueTypeID ?? normalizedIssueTypeName)"
     }
 
     var issueExportTarget: JiraIssueExportTarget {

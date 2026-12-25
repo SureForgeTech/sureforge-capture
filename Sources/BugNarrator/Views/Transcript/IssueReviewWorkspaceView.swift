@@ -29,6 +29,14 @@ struct IssueReviewWorkspaceView: View {
                             message: "Issue extraction ran, but it did not return any draft issues for this session."
                         )
                     } else {
+                        if let message = appState.exportHistoryErrorMessage {
+                            Label("The results of earlier exports cannot be shown. \(message)", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("issue-export-history-error")
+                        }
+
                         LazyVStack(alignment: .leading, spacing: 14) {
                             ForEach(extraction.issues) { issue in
                                 issueReviewRow(issue: issue, session: session, availableWidth: availableWidth)

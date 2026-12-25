@@ -324,6 +324,14 @@ final class IssueExportController: ObservableObject {
         let duplicateMatches = try IssueExportReviewPolicy.duplicateMatchResults(from: review)
 
         pendingExportReview = nil
+        // First, so that a failed export of the other issues does not lose the user's match.
+        for match in duplicateMatches {
+            if let issue = review.items.first(where: { $0.issue.id == match.sourceIssueID })?.issue,
+               let target = exportTarget(for: issue, destination: review.destination) {
+                try await exportService.confirmOpenExports(as: match, target: target)
+            }
+        }
+
         let combinedResults: [ExportResult]
         var performedRemoteExport = false
 
@@ -444,6 +452,15 @@ final class IssueExportController: ObservableObject {
             if let compatibilityIssue = settingsStore.jiraBaseURLCompatibilityIssue {
                 throw AppError.exportConfigurationIncompatible(compatibilityIssue)
             }
+        }
+    }
+
+    private func exportTarget(for issue: ExtractedIssue, destination: ExportDestination) -> TrackerExportTarget? {
+        switch destination {
+        case .github:
+            return gitHubExportConfiguration(for: issue)?.exportTarget
+        case .jira:
+            return jiraExportConfiguration(for: issue)?.exportTarget
         }
     }
 

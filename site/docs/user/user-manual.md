@@ -93,8 +93,10 @@ Current export options:
 Under each extracted issue you sent to GitHub or Jira, the review shows the result, also after a relaunch:
 
 - exported, with a link to the issue in the tracker
-- not confirmed: no clear reply came, so the issue may already be there. Send it again with the same target; SureForge Capture looks for it first
+- not confirmed: no clear reply came, so the issue may already be there. Send it again with the target named there; SureForge Capture looks for it first
 - refused: check the target and your access to it, then send it again
+
+No result under an issue means that it was not sent. An issue you only marked as a duplicate shows none either, unless you had sent it before. Deleting the local data clears all results. If the saved results cannot be read, a note above the issues says so.
 
 ## Accessibility
 

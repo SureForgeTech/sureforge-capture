@@ -148,6 +148,10 @@ protocol IssueExporting: Sendable {
     ) async throws -> [ExportResult]
 
     func exportHistory() async throws -> [ExportReceipt]
+
+    /// Confirms what earlier exports of an issue left open, once the user matched the issue
+    /// to one in the tracker. Saves nothing for an issue that was never sent.
+    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws
 }
 
 protocol SessionArtifactsManaging {

@@ -1033,6 +1033,36 @@ final class GitHubExportProviderTests: XCTestCase {
         XCTAssertEqual(afterRetry, [.confirmed])
     }
 
+    func testAnEarlierExportIsFoundWhenTheRepositoryIDBecomesKnownLater() async throws {
+        let issue = makeRetryFixtureIssue()
+        let session = makeRetryFixtureSession(issue: issue)
+        let receiptStore = StubExportReceiptStore()
+        let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+        let withoutID = makeRetryFixtureConfiguration()
+        let withID = GitHubExportConfiguration(
+            token: withoutID.token, repositoryID: "R_kgDOFixture", owner: withoutID.owner, repository: withoutID.repository, labels: []
+        )
+        _ = answerCreates(with: [503, 503, 503])
+        do {
+            _ = try await provider.export(issues: [issue], session: session, configuration: withoutID)
+            XCTFail("The export has to fail.")
+        } catch is AppError {}
+
+        let creates = answerCreates(with: [201], foundIssues: """
+        {"number":77,"title":"Created issue","body":"","html_url":"https://github.com/acme/bugnarrator/issues/77"}
+        """)
+        // The second round is an ID that was cleared again.
+        for configuration in [withID, withoutID] {
+            let results = try await provider.export(issues: [issue], session: session, configuration: configuration)
+            XCTAssertEqual(results.map(\.remoteIdentifier), ["#77"])
+        }
+
+        XCTAssertEqual(creates(), 0)
+        let receipts = await receiptStore.receipts.values.map { $0 }
+        XCTAssertEqual(receipts.map(\.outcome), [.confirmed])
+        XCTAssertEqual(receipts.map(\.targetName), ["acme/bugnarrator"])
+    }
+
     func testARateLimitOrATimeoutIsNotKeptAsARefusal() async throws {
         let cases: [(status: Int, message: String, creates: Int, outcome: ExportReceipt.Outcome)] = [
             // No automatic retry: GitHub named no wait, and it asks for at least a minute.

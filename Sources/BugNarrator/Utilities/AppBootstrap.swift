@@ -539,6 +539,8 @@ private actor UITestIssueExportService: IssueExporting {
     func exportHistory() async throws -> [ExportReceipt] {
         []
     }
+
+    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {}
 }
 
 private final class UITestClipboardService: ClipboardWriting {

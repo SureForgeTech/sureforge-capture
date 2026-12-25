@@ -30,6 +30,17 @@ struct GitHubExportConfiguration: Equatable {
             ?? "\(owner.lowercased())/\(repository.lowercased())"
     }
 
+    var exportTarget: TrackerExportTarget {
+        let name = "\(owner)/\(repository)"
+        return TrackerExportTarget(
+            destination: .github,
+            identity: targetIdentity,
+            knownIdentities: [targetIdentity, name.lowercased()],
+            name: name,
+            hasTrackerIDs: targetIdentity != name.lowercased()
+        )
+    }
+
     var issueExportTarget: GitHubIssueExportTarget {
         GitHubIssueExportTarget(
             repositoryID: repositoryID,

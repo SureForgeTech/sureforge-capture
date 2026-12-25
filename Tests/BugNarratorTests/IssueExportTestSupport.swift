@@ -296,6 +296,8 @@ actor MockExportService: IssueExporting {
     func exportHistory() async throws -> [ExportReceipt] {
         exportReceipts
     }
+
+    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {}
 }
 
 /// In-memory `ExportReceiptStoring` for tests that need to drive the receipt
@@ -336,7 +338,8 @@ actor StubExportReceiptStore: ExportReceiptStoring {
         fingerprint: String,
         sourceIssueID: UUID,
         destination: ExportDestination,
-        targetIdentity: String
+        targetIdentity: String,
+        targetName: String?
     ) async throws {
         receipts[fingerprint] = ExportReceipt(
             fingerprint: fingerprint,
@@ -346,7 +349,8 @@ actor StubExportReceiptStore: ExportReceiptStoring {
             state: .pending,
             remoteIdentifier: nil,
             remoteURL: nil,
-            updatedAt: Date(timeIntervalSince1970: 0)
+            updatedAt: Date(timeIntervalSince1970: 0),
+            targetName: targetName
         )
     }
 
@@ -367,7 +371,8 @@ actor StubExportReceiptStore: ExportReceiptStoring {
             state: .succeeded,
             remoteIdentifier: remoteIdentifier,
             remoteURL: remoteURL,
-            updatedAt: Date(timeIntervalSince1970: 0)
+            updatedAt: Date(timeIntervalSince1970: 0),
+            targetName: receipts[fingerprint]?.targetName
         )
     }
 

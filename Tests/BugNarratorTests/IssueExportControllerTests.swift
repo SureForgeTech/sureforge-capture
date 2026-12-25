@@ -454,6 +454,41 @@ final class IssueExportControllerTests: XCTestCase {
         XCTAssertNil(harness.controller.pendingExportReview)
     }
 
+    func testMarkingADuplicateSettlesAnOpenExportOfThatIssueOnly() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DuplicateReceipts-\(UUID().uuidString)", isDirectory: true)
+        let storageURL = directory.appendingPathComponent("export-receipts.json")
+        let service = ExportService(receiptStorageURL: storageURL)
+        let harness = try IssueExportControllerHarness(reviewExportService: service)
+        defer {
+            harness.cleanup()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        harness.settingsStore.githubToken = "fixture-github-token"
+        harness.settingsStore.githubRepositoryOwner = "acme"
+        harness.settingsStore.githubRepositoryName = "bugnarrator"
+        let unclear = harness.makeIssue(title: "Sent before, no clear reply")
+        let neverSent = harness.makeIssue(title: "Never sent")
+        let session = harness.makeSession(issues: [unclear, neverSent])
+        try harness.transcriptStore.add(session)
+        try await ExportReceiptStore(storageURL: storageURL).markPending(
+            fingerprint: "open", sourceIssueID: unclear.id, destination: .github, targetIdentity: "acme/bugnarrator"
+        )
+
+        var review = harness.makeReview(for: unclear, sessionID: session.id)
+        review.items += harness.makeReview(for: neverSent, sessionID: session.id).items
+        for index in review.items.indices {
+            review.items[index].setResolution(.markDuplicate)
+        }
+        _ = try await harness.controller.finalizeIssueExport(using: review)
+
+        let receipts = try await service.exportHistory()
+        XCTAssertEqual(receipts.map(\.sourceIssueID), [unclear.id])
+        XCTAssertEqual(receipts.first?.outcome, .confirmed)
+        XCTAssertEqual(receipts.first?.remoteIdentifier, "#142")
+        XCTAssertEqual(receipts.first?.remoteURL?.absoluteString, "https://github.com/acme/bugnarrator/issues/142")
+    }
+
     func testFinalizeReviewedExportAddsRelatedContextForRemoteExport() async throws {
         let harness = try IssueExportControllerHarness()
         defer { harness.cleanup() }

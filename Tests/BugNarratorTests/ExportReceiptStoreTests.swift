@@ -161,6 +161,45 @@ final class ExportReceiptStoreTests: XCTestCase {
         XCTAssertEqual(trackers.createCount(.jira), 1, "Sending the issue again must not create a second one.")
     }
 
+    func testSavedReceiptsAreFoundUnderEveryIdentityOfTheSameTarget() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ExportReceiptStore(storageURL: dir.appendingPathComponent("export-receipts.json"))
+        let issueID = UUID()
+        func jira(projectID: String?, key: String = "FM", typeID: String) -> TrackerExportTarget {
+            JiraExportConfiguration(
+                baseURL: URL(string: "https://acme.atlassian.net")!, email: "you@example.com", apiToken: "fixture-jira-token",
+                projectID: projectID, projectKey: key, issueTypeID: typeID, issueTypeName: "Task"
+            ).exportTarget
+        }
+        func save(_ fingerprint: String, _ target: TrackerExportTarget) async throws {
+            try await store.markPending(
+                fingerprint: fingerprint, sourceIssueID: issueID, destination: target.destination,
+                targetIdentity: target.identity, targetName: target.name
+            )
+        }
+        func found(_ target: TrackerExportTarget) async throws -> [String] {
+            try await store.savedReceipts(for: issueID, target: target).map(\.fingerprint)
+        }
+
+        try await save("by-name", jira(projectID: nil, typeID: ""))
+        let afterIDsBecameKnown = try await found(jira(projectID: "10000", typeID: "10001"))
+        XCTAssertEqual(afterIDsBecameKnown, ["by-name"])
+        let inAnotherProject = try await found(jira(projectID: "20000", key: "OPS", typeID: "10001"))
+        XCTAssertEqual(inAnotherProject, [])
+
+        try await save("by-id", jira(projectID: "20000", key: "OPS", typeID: "10001"))
+        let afterIDsWereCleared = try await found(jira(projectID: nil, key: "OPS", typeID: ""))
+        XCTAssertEqual(afterIDsWereCleared, ["by-id"])
+        let withAnotherID = try await found(jira(projectID: "30000", key: "OPS", typeID: "10001"))
+        XCTAssertEqual(withAnotherID, [], "Another project can have taken over the key.")
+
+        try await store.markRefused(for: "by-id")
+        try await save("open", jira(projectID: nil, key: "OPS", typeID: ""))
+        let mostUsefulFirst = try await found(jira(projectID: "20000", key: "OPS", typeID: "10001"))
+        XCTAssertEqual(mostUsefulFirst, ["open", "by-id"])
+    }
+
     private let gitHubConfiguration = GitHubExportConfiguration(
         token: "fixture-github-token", owner: "acme", repository: "app", labels: []
     )

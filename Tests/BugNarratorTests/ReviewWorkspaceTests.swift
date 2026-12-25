@@ -80,6 +80,16 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(refused.title, "GitHub refused this issue")
         XCTAssertTrue(refused.nextStep?.contains("Check the target and your access") == true)
         XCTAssertEqual(ReviewWorkspace.exportStatuses(for: UUID(), in: receipts), [])
+
+        // The next step names the target, also after a restart.
+        try await store.markPending(
+            fingerprint: "d", sourceIssueID: uncertain, destination: .github, targetIdentity: "R_kgDOFixture", targetName: "acme/app"
+        )
+        let named = try await ExportReceiptStore(storageURL: storageURL).allReceipts().filter { $0.fingerprint == "d" }
+        XCTAssertEqual(
+            ReviewWorkspace.exportStatuses(for: uncertain, in: named).first?.nextStep,
+            "It may already be there. Select this issue and choose Send to GitHub again with acme/app. SureForge Capture looks for it first."
+        )
     }
 
     func testARefusalIsLeftOutOnceTheIssueReachedTheSameTracker() {
