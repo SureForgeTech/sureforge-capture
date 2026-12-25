@@ -76,9 +76,10 @@ enum TrackerExportSupport {
         return " Wait a moment and try again."
     }
 
-    /// Whether an HTTP status warrants a retry (secondary rate limit / server error).
+    /// Whether an HTTP status warrants a retry (request timeout / secondary rate limit /
+    /// server error). None of them is an answer about the issue itself.
     static func isTransientStatus(_ status: Int) -> Bool {
-        status == 429 || (500...599).contains(status)
+        status == 408 || status == 429 || (500...599).contains(status)
     }
 
     /// Backoff before the next retry: honor `Retry-After` if present, else
@@ -103,9 +104,10 @@ extension TrackerExportSupport {
     /// - `reconcile` searches for an already-created issue by its export marker.
     ///
     /// Invariant: a created-but-unacknowledged issue is never duplicated. On a
-    /// transient failure, reconciliation runs *before* any retry create; the
-    /// pending receipt is preserved across transient retries and cleared only on a
-    /// confirmed permanent failure.
+    /// transient failure, reconciliation runs *before* any retry create, and the
+    /// pending receipt is never removed. A refused create is noted on it, unless
+    /// `mayAlreadyExist` or a transient failure in this run means that an earlier
+    /// attempt can have created the issue: a refusal says nothing about that one.
     ///
     /// Runs in the *caller's* isolation domain (`isolation: #isolation`), so when
     /// a provider actor delegates here the state machine stays on that actor — the
@@ -117,6 +119,7 @@ extension TrackerExportSupport {
         fingerprint: String,
         targetIdentity: String,
         successfulCount: Int,
+        mayAlreadyExist: Bool,
         configuration retryConfiguration: ExportRetryConfiguration,
         receiptStore: any ExportReceiptStoring,
         logger: DiagnosticsLogger,
@@ -125,6 +128,7 @@ extension TrackerExportSupport {
         attemptCreate: () async -> ExportCreateOutcome,
         reconcile: () async throws -> ExportResult?
     ) async throws -> ExportResult {
+        var mayAlreadyExist = mayAlreadyExist
         for attempt in 1...retryConfiguration.maxAttempts {
             switch await attemptCreate() {
             case .success(let remoteIdentifier, let remoteURL):
@@ -149,6 +153,7 @@ extension TrackerExportSupport {
                 )
 
             case .transient(let createError, let retryAfterSeconds):
+                mayAlreadyExist = true
                 logger.error(
                     context.failedLogEvent,
                     createError.diagnosticMessage(),
@@ -196,7 +201,9 @@ extension TrackerExportSupport {
                 if let reconciled = try? await reconcile() {
                     return reconciled
                 }
-                try? await receiptStore.clearReceipt(for: fingerprint)
+                if !mayAlreadyExist {
+                    try? await receiptStore.markRefused(for: fingerprint)
+                }
                 throw partialExportError(error, providerName: context.displayName, successfulCount: successfulCount)
             }
         }

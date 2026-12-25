@@ -956,6 +956,129 @@ final class GitHubExportProviderTests: XCTestCase {
         }
     }
 
+    /// Answers each create with the next status, and each search with `foundIssues`.
+    private func answerCreates(with statuses: [Int], message: String = "refused", foundIssues: String = "") -> () -> Int {
+        var createCount = 0
+        MockURLProtocol.requestHandler = { request in
+            let isCreate = request.httpMethod == "POST"
+            if isCreate { createCount += 1 }
+            let status = isCreate ? (createCount <= statuses.count ? statuses[createCount - 1] : 500) : 200
+            let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil)!
+            let body = isCreate
+                ? #"{"message":"\#(message)","number":88,"html_url":"https://github.com/acme/bugnarrator/issues/88"}"#
+                : #"{"items":[\#(foundIssues)]}"#
+            return (response, Data(body.utf8))
+        }
+        return { createCount }
+    }
+
+    func testMixedOutcomesAreKeptAcrossARestartAndARetryLooksForTheRefusedIssueFirst() async throws {
+        let storageURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GitHubMixedOutcomes-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("export-receipts.json")
+        defer { try? FileManager.default.removeItem(at: storageURL.deletingLastPathComponent()) }
+        let created = makeRetryFixtureIssue()
+        let refused = makeRetryFixtureIssue()
+        let session = makeRetryFixtureSession(issue: refused)
+        let configuration = makeRetryFixtureConfiguration()
+        let creates = answerCreates(with: [201, 422])
+
+        do {
+            _ = try await GitHubExportProvider(
+                session: makeMockURLSession(), receiptStore: ExportReceiptStore(storageURL: storageURL), retryConfiguration: .immediate
+            ).export(issues: [created, refused], session: session, configuration: configuration)
+            XCTFail("The second issue has to fail.")
+        } catch is AppError {}
+
+        XCTAssertEqual(creates(), 2)
+        let reopened = ExportReceiptStore(storageURL: storageURL)
+        let outcomes: [UUID: ExportReceipt.Outcome] = try await reopened.allReceipts().reduce(into: [:]) { $0[$1.sourceIssueID] = $1.outcome }
+        XCTAssertEqual(outcomes, [created.id: .confirmed, refused.id: .failed])
+
+        // Someone may have created it meanwhile. The retry must find it, not add a second one.
+        let fingerprint = TrackerExportFingerprint.make(
+            destination: .github, targetIdentity: configuration.targetIdentity, sessionID: session.id, issueID: refused.id
+        )
+        let createsOnRetry = answerCreates(with: [], foundIssues: """
+        {"number":77,"title":"Created issue","body":"\(TrackerExportFingerprint.marker(for: fingerprint))","html_url":"https://github.com/acme/bugnarrator/issues/77"}
+        """)
+        let results = try await GitHubExportProvider(
+            session: makeMockURLSession(), receiptStore: reopened, retryConfiguration: .immediate
+        ).export(issues: [created, refused], session: session, configuration: configuration)
+
+        XCTAssertEqual(createsOnRetry(), 0)
+        XCTAssertEqual(results.map(\.remoteIdentifier), ["#88", "#77"])
+        let receipt = try await reopened.receipt(for: fingerprint)
+        XCTAssertEqual(receipt?.outcome, .confirmed)
+    }
+
+    func testARefusedExportCanBeExportedAgainOnceTheCauseIsFixed() async throws {
+        let issue = makeRetryFixtureIssue()
+        let session = makeRetryFixtureSession(issue: issue)
+        let receiptStore = StubExportReceiptStore()
+        let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+        let creates = answerCreates(with: [401, 201])
+        do {
+            _ = try await provider.export(issues: [issue], session: session, configuration: makeRetryFixtureConfiguration())
+            XCTFail("The first export has to fail.")
+        } catch is AppError {}
+        let afterRefusal = await receiptStore.receipts.values.map(\.outcome)
+        XCTAssertEqual(afterRefusal, [.failed])
+
+        let results = try await provider.export(issues: [issue], session: session, configuration: makeRetryFixtureConfiguration())
+
+        XCTAssertEqual(results.map(\.remoteIdentifier), ["#88"])
+        XCTAssertEqual(creates(), 2)
+        let afterRetry = await receiptStore.receipts.values.map(\.outcome)
+        XCTAssertEqual(afterRetry, [.confirmed])
+    }
+
+    func testARateLimitOrATimeoutIsNotKeptAsARefusal() async throws {
+        let cases: [(status: Int, message: String, creates: Int, outcome: ExportReceipt.Outcome)] = [
+            // No automatic retry: GitHub named no wait, and it asks for at least a minute.
+            (403, "API rate limit exceeded for user ID 1.", 1, .uncertain),
+            (408, "Request timeout", 3, .uncertain),
+            (403, "Resource not accessible by personal access token", 1, .failed)
+        ]
+        for expected in cases {
+            let issue = makeRetryFixtureIssue()
+            let receiptStore = StubExportReceiptStore()
+            let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+            let creates = answerCreates(with: [expected.status, expected.status, expected.status], message: expected.message)
+
+            do {
+                _ = try await provider.export(
+                    issues: [issue], session: makeRetryFixtureSession(issue: issue), configuration: makeRetryFixtureConfiguration()
+                )
+                XCTFail("The export has to fail.")
+            } catch is AppError {}
+
+            XCTAssertEqual(creates(), expected.creates, expected.message)
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [expected.outcome], expected.message)
+        }
+    }
+
+    func testARefusalAfterAnUnclearAttemptStaysUncertain() async throws {
+        let issue = makeRetryFixtureIssue()
+        let session = makeRetryFixtureSession(issue: issue)
+        let receiptStore = StubExportReceiptStore()
+        let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+
+        // The 503 may have created the issue. The refusals after it, in this export and in
+        // the next one, say nothing about that.
+        for statuses in [[503, 422], [422]] {
+            let creates = answerCreates(with: statuses)
+            do {
+                _ = try await provider.export(issues: [issue], session: session, configuration: makeRetryFixtureConfiguration())
+                XCTFail("The export has to fail.")
+            } catch is AppError {}
+            XCTAssertEqual(creates(), statuses.count)
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [.uncertain])
+        }
+    }
+
     func testExportTreatsUnreadable2xxBodyAsAmbiguousAndReconcilesWithoutDuplicate() async throws {
         // GitHub accepted the create (2xx) but the body is unreadable. This is a
         // created-but-unacknowledged issue: it must be reconciled by marker, never
