@@ -4,6 +4,8 @@ import Foundation
 @MainActor
 final class ExportHistoryController: ObservableObject {
     @Published private(set) var exportHistory: [ExportReceipt]
+    /// Why the history cannot be shown. Without it, an unreadable history looks like an empty one.
+    @Published private(set) var errorMessage: String?
 
     private let exportService: any IssueExporting
     private let exportLogger = DiagnosticsLogger(category: .export)
@@ -19,6 +21,7 @@ final class ExportHistoryController: ObservableObject {
     func refreshExportHistory() async {
         do {
             exportHistory = try await exportService.exportHistory()
+            errorMessage = nil
         } catch {
             let appError = (error as? AppError) ?? .exportFailure(error.localizedDescription)
             exportLogger.warning(
@@ -30,6 +33,7 @@ final class ExportHistoryController: ObservableObject {
                 ]
             )
             exportHistory = []
+            errorMessage = appError.userMessage
         }
     }
 }

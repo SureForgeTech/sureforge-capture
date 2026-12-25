@@ -22,10 +22,13 @@ extension JiraExportProvider {
             ]
         )
 
+        let target = configuration.exportTarget
         var results: [ExportResult] = []
 
         for issue in issues {
-            let fingerprint = TrackerExportFingerprint.make(
+            // An earlier receipt keeps its key: the issue in the tracker carries it.
+            let earlier = try await receiptStore.savedReceipts(for: issue.id, target: target).map(\.fingerprint)
+            let fingerprint = earlier.first ?? TrackerExportFingerprint.make(
                 destination: .jira,
                 targetIdentity: configuration.targetIdentity,
                 sessionID: reviewSession.id,
@@ -33,10 +36,11 @@ extension JiraExportProvider {
             )
 
             if let existingResult = try await existingExportResult(
-                fingerprint: fingerprint,
+                fingerprints: earlier.isEmpty ? [fingerprint] : earlier,
                 sourceIssueID: issue.id,
                 configuration: configuration
             ) {
+                try await receiptStore.confirmOpenReceipts(as: existingResult, target: target)
                 results.append(existingResult)
                 continue
             }
@@ -48,12 +52,13 @@ extension JiraExportProvider {
                 configuration: configuration,
                 exportFingerprint: fingerprint
             )
-            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.outcome == .uncertain
+            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.mayHaveCreatedIssue == true
             try await receiptStore.markPending(
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
                 destination: .jira,
-                targetIdentity: configuration.targetIdentity
+                targetIdentity: configuration.targetIdentity,
+                targetName: target.name
             )
 
             let result = try await createWithRetry(
@@ -64,6 +69,7 @@ extension JiraExportProvider {
                 successfulCount: results.count,
                 mayAlreadyExist: mayAlreadyExist
             )
+            try await receiptStore.confirmOpenReceipts(as: result, target: target)
             results.append(result)
         }
 

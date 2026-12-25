@@ -34,7 +34,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
         fingerprint: String,
         sourceIssueID: UUID,
         destination: ExportDestination,
-        targetIdentity: String
+        targetIdentity: String,
+        targetName: String? = nil
     ) async throws {
         var receipts = try await loadCacheIfNeeded()
         receipts[fingerprint] = ExportReceipt(
@@ -45,7 +46,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
             state: .pending,
             remoteIdentifier: nil,
             remoteURL: nil,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetName: targetName
         )
         try await persist(receipts)
     }
@@ -67,7 +69,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
             state: .succeeded,
             remoteIdentifier: remoteIdentifier,
             remoteURL: remoteURL,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetName: receipts[fingerprint]?.targetName
         )
         try await persist(receipts)
     }
@@ -78,6 +81,16 @@ actor ExportReceiptStore: ExportReceiptStoring {
             return
         }
         receipts[fingerprint]?.wasRefused = true
+        try await persist(receipts)
+    }
+
+    func markDuplicate(for fingerprint: String, of match: ExportResult) async throws {
+        var receipts = try await loadCacheIfNeeded()
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.matchedIdentifier = match.remoteIdentifier
+        receipts[fingerprint]?.matchedURL = match.remoteURL
         try await persist(receipts)
     }
 

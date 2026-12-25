@@ -305,6 +305,7 @@ Extracted issues are drafts:
 - they remain editable before export
 - they preserve transcript evidence and timestamp context when available
 - selection state for export must persist while the user refines them
+- on macOS, each exported issue shows whether its export is confirmed (with a link), not confirmed or refused, and what to do next, or that the user marked it as a duplicate afterwards (with a link to the match); exporting again stays an explicit choice and looks for the issue in the tracker before it creates one
 
 The session library is an archive of review sessions, not only a transcript list.
 

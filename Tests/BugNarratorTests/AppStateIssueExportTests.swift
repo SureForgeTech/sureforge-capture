@@ -178,6 +178,43 @@ final class AppStateIssueExportTests: XCTestCase {
         )
     }
 
+    func testAFailedExportShowsWhatHappenedToEachIssue() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.settingsStore.githubToken = "fixture-github-token"
+        harness.settingsStore.githubRepositoryOwner = "acme"
+        harness.settingsStore.githubRepositoryName = "bugnarrator"
+        let issues = ["First", "Second"].map {
+            ExtractedIssue(
+                title: $0, category: .bug, summary: "Summary", evidenceExcerpt: "Evidence", timestamp: 2, isSelectedForExport: true
+            )
+        }
+        let session = TranscriptSession(
+            createdAt: Date(), transcript: "Transcript", duration: 6, model: "whisper-1", languageHint: nil, prompt: nil,
+            issueExtraction: IssueExtractionResult(summary: "Summary", issues: issues)
+        )
+        try harness.transcriptStore.add(session)
+        harness.appState.selectedTranscriptID = session.id
+        await harness.exportService.setGitHubExportError(AppError.exportFailure("GitHub exported 1 issue before failing."))
+        await harness.exportService.setExportReceipts(zip(issues, [ExportReceipt.State.succeeded, .pending]).map { issue, state in
+            ExportReceipt(
+                fingerprint: issue.title, sourceIssueID: issue.id, destination: .github, targetIdentity: "acme/bugnarrator",
+                state: state, remoteIdentifier: state == .succeeded ? "#12" : nil, remoteURL: nil, updatedAt: Date()
+            )
+        })
+
+        await harness.appState.exportSelectedIssues(from: session, to: .github)
+
+        let callCount = await harness.exportService.gitHubCallCount
+        XCTAssertEqual(callCount, 1)
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertFalse(harness.appState.isExporting(to: .github))
+        XCTAssertEqual(
+            issues.flatMap { ReviewWorkspace.exportStatuses(for: $0.id, in: harness.appState.exportHistory).map(\.outcome) },
+            [.confirmed, .uncertain]
+        )
+    }
+
     func testExportSelectedIssuesCallsGitHubProviderWhenConfigured() async {
         let harness = AppStateHarness()
         defer { harness.cleanup() }

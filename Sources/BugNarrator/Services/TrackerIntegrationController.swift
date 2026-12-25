@@ -211,9 +211,7 @@ final class TrackerIntegrationController: ObservableObject {
                 || ($0.owner.compare(settingsStore.normalizedGitHubRepositoryOwner, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
                     && $0.name.compare(settingsStore.normalizedGitHubRepositoryName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame)
         }) {
-            settingsStore.githubRepositoryID = selectedRepository.repositoryID
-            settingsStore.githubRepositoryOwner = selectedRepository.owner
-            settingsStore.githubRepositoryName = selectedRepository.name
+            settingsStore.selectGitHubRepository(selectedRepository)
         }
     }
 }

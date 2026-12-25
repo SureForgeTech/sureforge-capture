@@ -72,25 +72,28 @@ extension GitHubExportProvider {
         )
     }
 
+    /// The first of these exports that is in the tracker. An open one is looked up there by its marker.
     func existingExportResult(
-        fingerprint: String,
+        fingerprints: [String],
         sourceIssueID: UUID,
         configuration: GitHubExportConfiguration
     ) async throws -> ExportResult? {
-        if let receipt = try await receiptStore.receipt(for: fingerprint),
-           let exportResult = receipt.asExportResult() {
-            return exportResult
+        for fingerprint in fingerprints {
+            guard let receipt = try await receiptStore.receipt(for: fingerprint) else {
+                continue
+            }
+            if let exportResult = receipt.asExportResult() {
+                return exportResult
+            }
+            if let exportResult = try await reconcilePendingExport(
+                fingerprint: fingerprint,
+                sourceIssueID: sourceIssueID,
+                configuration: configuration
+            ) {
+                return exportResult
+            }
         }
-
-        guard try await receiptStore.receipt(for: fingerprint)?.state == .pending else {
-            return nil
-        }
-
-        return try await reconcilePendingExport(
-            fingerprint: fingerprint,
-            sourceIssueID: sourceIssueID,
-            configuration: configuration
-        )
+        return nil
     }
 
     func reconcilePendingExport(

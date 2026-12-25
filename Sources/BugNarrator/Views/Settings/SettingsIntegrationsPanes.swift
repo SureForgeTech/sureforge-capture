@@ -200,9 +200,7 @@ struct SettingsGitHubExportPane: View {
                     return
                 }
 
-                settingsStore.githubRepositoryID = selectedRepository.repositoryID
-                settingsStore.githubRepositoryOwner = selectedRepository.owner
-                settingsStore.githubRepositoryName = selectedRepository.name
+                settingsStore.selectGitHubRepository(selectedRepository)
             }
         )
     }
@@ -481,8 +479,7 @@ struct SettingsJiraExportPane: View {
                     return
                 }
 
-                settingsStore.jiraIssueTypeID = selectedIssueType.id
-                settingsStore.jiraIssueType = selectedIssueType.name
+                settingsStore.selectJiraIssueType(selectedIssueType)
             }
         )
     }
