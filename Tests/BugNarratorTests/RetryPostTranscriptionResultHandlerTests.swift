@@ -32,6 +32,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
             harness.handler.handle(result, context: context)
 
             XCTAssertEqual(harness.presentationState.status.phase, .error, "It must not say that the session was saved.")
+            XCTAssertTrue(harness.presentationState.status.detail?.contains("not saved yet") == true)
             XCTAssertTrue(FileManager.default.fileExists(atPath: context.audioFileURL.path))
         }
     }

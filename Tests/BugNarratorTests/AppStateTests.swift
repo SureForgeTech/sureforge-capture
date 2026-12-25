@@ -858,6 +858,10 @@ final class AppStateTests: XCTestCase {
             XCTAssertEqual(harness.appState.currentTranscript?.transcript, isPending ? "Hello." : "Unsaved.")
             XCTAssertEqual(harness.appState.currentTranscriptIsPersisted, isPending)
             XCTAssertEqual(harness.appState.status.phase, isPending ? .success : .error)
+            XCTAssertEqual(
+                harness.appState.status.detail?.contains("Deleting that transcript also deletes the recording."),
+                !isPending
+            )
             XCTAssertFalse(harness.appState.localServerControlsDisabled)
         }
     }

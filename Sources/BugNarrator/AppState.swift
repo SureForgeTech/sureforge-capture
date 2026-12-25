@@ -646,7 +646,7 @@ final class AppState: ObservableObject {
         guard !localServerControlsDisabled else { return }
         // A finished transcript that is only in memory would be replaced.
         if isUnsaved(recovered.draft.sessionID), currentTranscript?.requiresTranscriptionRetry == false {
-            sessionLibraryStatusPresenter.presentUnfinishedRecordingHasUnsavedTranscript()
+            sessionLibraryStatusPresenter.presentUnfinishedRecordingAlreadyTranscribed()
             return
         }
         guard transcriptionRecovery.beginRetry(for: recovered.draft.sessionID) else { return }

@@ -148,6 +148,9 @@ final class RetryPostTranscriptionResultHandler {
             transcriptionRecovery.finishRetry()
             recordingSessionController.endActivity()
             postTranscriptionFailurePresenter.present(error, operation: .retryTranscription)
+            if !transcriptionRecovery.isInHistory(context.session.id) {
+                statusPresenter.presentTranscriptNotSaved()
+            }
         }
     }
 

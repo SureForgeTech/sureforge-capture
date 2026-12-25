@@ -86,8 +86,8 @@ Tracked active risks include:
 
 The 1.1.0 release pins patched transitive versions of `qs` 6.16.0 and `joi` 17.13.8.
 That clears the four corresponding Dependabot alerts without applying npm's unsafe
-downgrade-based audit fix. The remaining audit output is the documented `image-size`
-build-time exception above.
+downgrade-based audit fix. The remaining audit output is the documented build-time
+exceptions above.
 
 Track these in [GitHub Issues](https://github.com/SureForgeTech/sureforge-capture/issues). Use [docs/roadmap/roadmap.md](../roadmap/roadmap.md) only for historical roadmap context.
 
