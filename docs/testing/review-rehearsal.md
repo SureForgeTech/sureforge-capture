@@ -14,7 +14,7 @@ xcodebuild -project BugNarrator.xcodeproj -scheme BugNarrator -configuration Deb
 
 ## Hands-On Rehearsal
 
-This runs a Debug build in the isolated mode the UI tests use. The recorder, the screenshots, the AI provider and the trackers are stand-ins with fixed answers. Sessions, settings and credentials live in a temporary folder that is emptied at each launch, so your own library is not touched.
+This runs a Debug build in the isolated mode the UI tests use. The recorder, the screenshots, the AI provider and the trackers are stand-ins with fixed answers. Sessions live in a temporary folder that is emptied at each launch, settings in a separate preferences domain, and credentials in memory, so your own library is not touched. The diagnostics log is the exception: the rehearsal writes its entries to your normal one.
 
 Only a Debug build has the stand-ins, and only with all the variables below. Do not try this with a Release build or the installed app. Quit the installed app first, or you will see two identical menu bar icons.
 
@@ -33,7 +33,7 @@ env BUGNARRATOR_UI_TEST_MODE=1 \
 ### Record
 
 1. In the recording controls window, click `Start Recording`. macOS must not ask for the microphone. If it does, a variable is missing: quit and check the command.
-2. Click `Capture Screenshot` twice. No selection overlay appears, because the stand-in picks the region. After the short confirmation fades, the count reads `2 timeline moments · 2 screenshots`.
+2. Click the camera button (`Capture Screenshot`) twice. No selection overlay appears, because the stand-in picks the region. After the short confirmation fades, the count reads `2 timeline moments · 2 screenshots`.
 3. Click `Stop Recording`.
 
 ### Review
