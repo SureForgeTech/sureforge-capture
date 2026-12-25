@@ -200,6 +200,82 @@ final class ExportReceiptStoreTests: XCTestCase {
         XCTAssertEqual(mostUsefulFirst, ["open", "by-id"])
     }
 
+    func testAConfirmedReceiptWithoutATargetNameIsFoundByWhereItsIssueIs() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ExportReceiptStore(storageURL: dir.appendingPathComponent("export-receipts.json"))
+        let issueID = UUID()
+        // As version 1.2.1 saved them, under the trackers' own IDs.
+        try await store.markSucceeded(
+            fingerprint: "github", sourceIssueID: issueID, destination: .github, targetIdentity: "R_kgDOFixture",
+            remoteIdentifier: "#5", remoteURL: URL(string: "https://github.com/Acme/app/issues/5")
+        )
+        try await store.markSucceeded(
+            fingerprint: "jira", sourceIssueID: issueID, destination: .jira, targetIdentity: "10000::10001",
+            remoteIdentifier: "FM-5", remoteURL: URL(string: "https://acme.atlassian.net/browse/FM-5")
+        )
+        func found(_ target: TrackerExportTarget) async throws -> [String] {
+            try await store.savedReceipts(for: issueID, target: target).map(\.fingerprint)
+        }
+
+        let inGitHub = try await found(gitHubConfiguration.exportTarget)
+        XCTAssertEqual(inGitHub, ["github"])
+        let inJira = try await found(jiraConfiguration.exportTarget)
+        XCTAssertEqual(inJira, ["jira"])
+        let inAnotherRepository = try await found(
+            GitHubExportConfiguration(token: "fixture-github-token", owner: "acme", repository: "app-2", labels: []).exportTarget
+        )
+        XCTAssertEqual(inAnotherRepository, [])
+    }
+
+    func testEveryOpenExportOfAnIssueIsLookedForBeforeItIsCreated() async throws {
+        let dir = makeTempDir()
+        let trackerSession = makeMockURLSession()
+        defer {
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let issues = [makeExportIssue("Already there"), makeExportIssue("Not there")]
+        let session = makeExportSession(issues: issues)
+        let gitHub = GitHubExportConfiguration(
+            token: "fixture-github-token", repositoryID: "R_kgDOFixture", owner: "acme", repository: "app", labels: []
+        )
+        let jira = JiraExportConfiguration(
+            baseURL: jiraConfiguration.baseURL, email: "you@example.com", apiToken: "fixture-jira-token",
+            projectID: "10000", projectKey: "FM", issueTypeID: "10001", issueTypeName: "Task"
+        )
+        for (name, newer, older) in [
+            ("github", gitHub.exportTarget, gitHubConfiguration.exportTarget), ("jira", jira.exportTarget, jiraConfiguration.exportTarget)
+        ] {
+            // Only the older of two unclear exports reached the tracker.
+            let storageURL = dir.appendingPathComponent("\(name).json")
+            let store = ExportReceiptStore(storageURL: storageURL)
+            for issue in issues {
+                for (age, target) in [("older", older), ("newer", newer)] {
+                    try await store.markPending(
+                        fingerprint: "\(age)-\(issue.title)", sourceIssueID: issue.id, destination: target.destination,
+                        targetIdentity: target.identity, targetName: target.name
+                    )
+                }
+            }
+            let tracker = FakeTracker(existingFingerprint: "older-Already")
+            let service = ExportService(receiptStorageURL: storageURL, trackerSession: trackerSession)
+
+            let results = try await name == "github"
+                ? service.exportToGitHub(issues: issues, session: session, configuration: gitHub)
+                : service.exportToJira(issues: issues, session: session, configuration: jira)
+
+            XCTAssertEqual(results.map(\.remoteIdentifier), name == "github" ? ["#77", "#88"] : ["FM-77", "FM-88"])
+            XCTAssertEqual(tracker.createdCount, 1, "The issue that is already there must not be created again.")
+            let receipts = try await service.exportHistory()
+            XCTAssertEqual(receipts.map(\.outcome), Array(repeating: .confirmed, count: 4))
+            for issue in issues {
+                XCTAssertEqual(ReviewWorkspace.exportStatuses(for: issue.id, in: receipts).count, 1, "One tracker issue is shown once.")
+            }
+        }
+    }
+
     private let gitHubConfiguration = GitHubExportConfiguration(
         token: "fixture-github-token", owner: "acme", repository: "app", labels: []
     )

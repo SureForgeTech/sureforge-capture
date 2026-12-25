@@ -427,7 +427,7 @@ final class IssueExportControllerTests: XCTestCase {
 
         harness.settingsStore.githubToken = "fixture-github-token"
         harness.settingsStore.githubRepositoryOwner = "acme"
-        harness.settingsStore.githubRepositoryName = "bugnarrator"
+        harness.settingsStore.githubRepositoryName = "frontend"
         let issue = harness.makeIssue(title: "Duplicate login issue")
         let session = harness.makeSession(issues: [issue])
         try harness.transcriptStore.add(session)
@@ -442,6 +442,7 @@ final class IssueExportControllerTests: XCTestCase {
             apiBaseURL: URL(string: "https://api.example.test")!
         )
         harness.controller.setExportReviewResolution(.markDuplicate, for: issue.id)
+        harness.settingsStore.githubRepositoryName = "changed-while-the-review-is-open"
 
         let review = try XCTUnwrap(harness.controller.pendingExportReview)
         XCTAssertFalse(try harness.controller.pendingReviewRequiresRemoteExport(review))
@@ -452,41 +453,65 @@ final class IssueExportControllerTests: XCTestCase {
         XCTAssertEqual(completion.duplicateCount, 1)
         XCTAssertFalse(completion.performedRemoteExport)
         XCTAssertNil(harness.controller.pendingExportReview)
+        let duplicateTargets = await harness.exportService.duplicateTargets
+        XCTAssertEqual(duplicateTargets.map(\.name), ["acme/frontend"], "The match was found there.")
     }
 
-    func testMarkingADuplicateSettlesAnOpenExportOfThatIssueOnly() async throws {
+    func testAnIssueMarkedAsDuplicateAfterARefusalCanStillBeExportedAsNew() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DuplicateReceipts-\(UUID().uuidString)", isDirectory: true)
-        let storageURL = directory.appendingPathComponent("export-receipts.json")
-        let service = ExportService(receiptStorageURL: storageURL)
+        let trackerSession = makeMockURLSession()
+        let tracker = FakeTracker()
+        let service = ExportService(
+            receiptStorageURL: directory.appendingPathComponent("export-receipts.json"), trackerSession: trackerSession
+        )
         let harness = try IssueExportControllerHarness(reviewExportService: service)
         defer {
             harness.cleanup()
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
             try? FileManager.default.removeItem(at: directory)
         }
         harness.settingsStore.githubToken = "fixture-github-token"
         harness.settingsStore.githubRepositoryOwner = "acme"
         harness.settingsStore.githubRepositoryName = "bugnarrator"
-        let unclear = harness.makeIssue(title: "Sent before, no clear reply")
+        let issue = harness.makeIssue(title: "Refused at first")
         let neverSent = harness.makeIssue(title: "Never sent")
-        let session = harness.makeSession(issues: [unclear, neverSent])
+        let session = harness.makeSession(issues: [issue, neverSent])
         try harness.transcriptStore.add(session)
-        try await ExportReceiptStore(storageURL: storageURL).markPending(
-            fingerprint: "open", sourceIssueID: unclear.id, destination: .github, targetIdentity: "acme/bugnarrator"
-        )
-
-        var review = harness.makeReview(for: unclear, sessionID: session.id)
-        review.items += harness.makeReview(for: neverSent, sessionID: session.id).items
-        for index in review.items.indices {
-            review.items[index].setResolution(.markDuplicate)
+        func finish(_ issue: ExtractedIssue, _ resolution: SimilarIssueResolution) async throws {
+            var review = harness.makeReview(for: issue, sessionID: session.id)
+            review.items[0].setResolution(resolution)
+            _ = try await harness.controller.finalizeIssueExport(using: review)
         }
-        _ = try await harness.controller.finalizeIssueExport(using: review)
+        func shown() async throws -> [IssueExportStatus] {
+            ReviewWorkspace.exportStatuses(for: issue.id, in: try await service.exportHistory())
+        }
 
-        let receipts = try await service.exportHistory()
-        XCTAssertEqual(receipts.map(\.sourceIssueID), [unclear.id])
-        XCTAssertEqual(receipts.first?.outcome, .confirmed)
-        XCTAssertEqual(receipts.first?.remoteIdentifier, "#142")
-        XCTAssertEqual(receipts.first?.remoteURL?.absoluteString, "https://github.com/acme/bugnarrator/issues/142")
+        tracker.setRefusesCreates(true)
+        do {
+            try await finish(issue, .exportNew)
+            XCTFail("The export has to fail.")
+        } catch is AppError {}
+        let afterRefusal = try await shown()
+        XCTAssertEqual(afterRefusal.map(\.title), ["GitHub refused this issue"])
+
+        tracker.setRefusesCreates(false)
+        try await finish(issue, .markDuplicate)
+        try await finish(neverSent, .markDuplicate)
+        let afterMatch = try await shown()
+        XCTAssertEqual(afterMatch.map(\.title), ["Marked as duplicate of #142"])
+        XCTAssertEqual(afterMatch.map(\.remoteURL), [URL(string: "https://github.com/acme/bugnarrator/issues/142")])
+        XCTAssertEqual(afterMatch.map(\.nextStep), [nil])
+        XCTAssertEqual(tracker.createdCount, 0)
+        let receiptCount = try await service.exportHistory().count
+        XCTAssertEqual(receiptCount, 1, "An issue that was never sent has no receipt.")
+
+        try await finish(issue, .exportNew)
+        try await finish(issue, .exportNew)
+        XCTAssertEqual(tracker.createdCount, 1)
+        let afterExport = try await shown()
+        XCTAssertEqual(afterExport.map(\.title), ["Exported to GitHub: #88"])
     }
 
     func testFinalizeReviewedExportAddsRelatedContextForRemoteExport() async throws {
@@ -658,6 +683,10 @@ private final class IssueExportControllerHarness {
                             reasoning: "Both reports describe the same blocked login action after valid input."
                         )
                     ]
+                ).withTarget(
+                    GitHubExportConfiguration(
+                        token: "fixture-github-token", owner: "acme", repository: "bugnarrator", labels: []
+                    ).exportTarget
                 )
             ]
         )

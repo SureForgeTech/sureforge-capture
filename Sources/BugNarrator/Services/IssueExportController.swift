@@ -251,7 +251,7 @@ final class IssueExportController: ObservableObject {
                     model: model,
                     apiBaseURL: reviewBaseURL
                 )
-                items.append(contentsOf: groupReview.items)
+                items.append(contentsOf: groupReview.items.map { $0.withTarget(group.configuration.exportTarget) })
             }
             review = IssueExportReview(destination: .github, sessionID: context.session.id, items: items)
         case .jira:
@@ -266,7 +266,7 @@ final class IssueExportController: ObservableObject {
                     model: model,
                     apiBaseURL: reviewBaseURL
                 )
-                items.append(contentsOf: groupReview.items)
+                items.append(contentsOf: groupReview.items.map { $0.withTarget(group.configuration.exportTarget) })
             }
             review = IssueExportReview(destination: .jira, sessionID: context.session.id, items: items)
         }
@@ -326,9 +326,8 @@ final class IssueExportController: ObservableObject {
         pendingExportReview = nil
         // First, so that a failed export of the other issues does not lose the user's match.
         for match in duplicateMatches {
-            if let issue = review.items.first(where: { $0.issue.id == match.sourceIssueID })?.issue,
-               let target = exportTarget(for: issue, destination: review.destination) {
-                try await exportService.confirmOpenExports(as: match, target: target)
+            if let target = review.items.first(where: { $0.issue.id == match.sourceIssueID })?.target {
+                try await exportService.markOpenExports(asDuplicateOf: match, target: target)
             }
         }
 
@@ -452,15 +451,6 @@ final class IssueExportController: ObservableObject {
             if let compatibilityIssue = settingsStore.jiraBaseURLCompatibilityIssue {
                 throw AppError.exportConfigurationIncompatible(compatibilityIssue)
             }
-        }
-    }
-
-    private func exportTarget(for issue: ExtractedIssue, destination: ExportDestination) -> TrackerExportTarget? {
-        switch destination {
-        case .github:
-            return gitHubExportConfiguration(for: issue)?.exportTarget
-        case .jira:
-            return jiraExportConfiguration(for: issue)?.exportTarget
         }
     }
 

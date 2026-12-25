@@ -27,19 +27,20 @@ extension JiraExportProvider {
 
         for issue in issues {
             // An earlier receipt keeps its key: the issue in the tracker carries it.
-            let fingerprint = try await receiptStore.savedReceipts(for: issue.id, target: target).first?.fingerprint
-                ?? TrackerExportFingerprint.make(
-                    destination: .jira,
-                    targetIdentity: configuration.targetIdentity,
-                    sessionID: reviewSession.id,
-                    issueID: issue.id
-                )
+            let earlier = try await receiptStore.savedReceipts(for: issue.id, target: target).map(\.fingerprint)
+            let fingerprint = earlier.first ?? TrackerExportFingerprint.make(
+                destination: .jira,
+                targetIdentity: configuration.targetIdentity,
+                sessionID: reviewSession.id,
+                issueID: issue.id
+            )
 
             if let existingResult = try await existingExportResult(
-                fingerprint: fingerprint,
+                fingerprints: earlier.isEmpty ? [fingerprint] : earlier,
                 sourceIssueID: issue.id,
                 configuration: configuration
             ) {
+                try await receiptStore.confirmOpenReceipts(as: existingResult, target: target)
                 results.append(existingResult)
                 continue
             }
@@ -51,7 +52,7 @@ extension JiraExportProvider {
                 configuration: configuration,
                 exportFingerprint: fingerprint
             )
-            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.outcome == .uncertain
+            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.mayHaveCreatedIssue == true
             try await receiptStore.markPending(
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
@@ -68,6 +69,7 @@ extension JiraExportProvider {
                 successfulCount: results.count,
                 mayAlreadyExist: mayAlreadyExist
             )
+            try await receiptStore.confirmOpenReceipts(as: result, target: target)
             results.append(result)
         }
 

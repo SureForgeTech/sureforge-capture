@@ -57,6 +57,7 @@ actor MockExportService: IssueExporting {
     private(set) var jiraReviewConfigurations: [JiraExportConfiguration] = []
     private(set) var gitHubExportConfigurations: [GitHubExportConfiguration] = []
     private(set) var jiraExportConfigurations: [JiraExportConfiguration] = []
+    private(set) var duplicateTargets: [TrackerExportTarget] = []
     private var gitHubValidationError: Error?
     private var jiraValidationError: Error?
     private var gitHubRepositoriesError: Error?
@@ -297,7 +298,9 @@ actor MockExportService: IssueExporting {
         exportReceipts
     }
 
-    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {}
+    func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {
+        duplicateTargets.append(target)
+    }
 }
 
 /// In-memory `ExportReceiptStoring` for tests that need to drive the receipt
@@ -381,5 +384,56 @@ actor StubExportReceiptStore: ExportReceiptStoring {
             return
         }
         receipts[fingerprint]?.wasRefused = true
+    }
+
+    func markDuplicate(for fingerprint: String, of match: ExportResult) async throws {
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.matchedIdentifier = match.remoteIdentifier
+        receipts[fingerprint]?.matchedURL = match.remoteURL
+    }
+}
+
+/// Answers GitHub and Jira for `makeMockURLSession()`. Only a search for the export
+/// whose fingerprint has `existingFingerprint` in it finds an issue.
+final class FakeTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private let existingFingerprint: String?
+    private var refusesCreates = false
+    private var created = 0
+
+    init(existingFingerprint: String? = nil) {
+        self.existingFingerprint = existingFingerprint
+        MockURLProtocol.requestHandler = { request in try self.answer(request) }
+    }
+
+    var createdCount: Int { lock.withLock { created } }
+
+    func setRefusesCreates(_ refuses: Bool) {
+        lock.withLock { refusesCreates = refuses }
+    }
+
+    private func answer(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        let url = request.url!
+        var status = 200
+        var body = #"{"items":[],"issues":[]}"#
+        if url.path.contains("/search/") {
+            let query = request.httpMethod == "POST"
+                ? String(decoding: try requestBodyData(from: request), as: UTF8.self)
+                : url.query ?? ""
+            if let existingFingerprint, query.contains(existingFingerprint) {
+                body = #"{"items":[{"number":77,"title":"Sent before","html_url":"https://github.com/acme/app/issues/77"}],"#
+                    + #""issues":[{"key":"FM-77","fields":{"summary":"Sent before"}}]}"#
+            }
+        } else if lock.withLock({ refusesCreates }) {
+            status = 422
+            body = #"{"message":"refused"}"#
+        } else {
+            lock.withLock { created += 1 }
+            status = 201
+            body = #"{"id":"1","number":88,"html_url":"https://github.com/acme/app/issues/88","key":"FM-88"}"#
+        }
+        return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
     }
 }

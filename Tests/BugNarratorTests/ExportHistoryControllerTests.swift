@@ -101,5 +101,5 @@ private actor FailingExportHistoryService: IssueExporting {
         throw NSError(domain: "ExportHistoryControllerTests", code: 1)
     }
 
-    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {}
+    func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {}
 }

@@ -84,6 +84,16 @@ actor ExportReceiptStore: ExportReceiptStoring {
         try await persist(receipts)
     }
 
+    func markDuplicate(for fingerprint: String, of match: ExportResult) async throws {
+        var receipts = try await loadCacheIfNeeded()
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.matchedIdentifier = match.remoteIdentifier
+        receipts[fingerprint]?.matchedURL = match.remoteURL
+        try await persist(receipts)
+    }
+
     private func loadCacheIfNeeded() async throws -> [String: ExportReceipt] {
         // Checked before the cache: when the user deletes the local data, the history in memory
         // has to go too, or the next export would write it back.

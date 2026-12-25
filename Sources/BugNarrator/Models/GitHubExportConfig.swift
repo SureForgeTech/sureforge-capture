@@ -37,6 +37,7 @@ struct GitHubExportConfiguration: Equatable {
             identity: targetIdentity,
             knownIdentities: [targetIdentity, name.lowercased()],
             name: name,
+            container: name,
             hasTrackerIDs: targetIdentity != name.lowercased()
         )
     }

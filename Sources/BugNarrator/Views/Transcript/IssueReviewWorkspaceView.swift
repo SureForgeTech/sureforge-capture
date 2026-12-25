@@ -131,7 +131,7 @@ struct IssueReviewWorkspaceView: View {
                     HStack(spacing: 10) {
                         Label(status.title, systemImage: status.systemImage)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(status.outcome == .confirmed ? Color.secondary : Color.orange)
+                            .foregroundStyle(status.nextStep == nil ? Color.secondary : Color.orange)
 
                         if let remoteURL = status.remoteURL {
                             Link("Open Tracker Issue", destination: remoteURL)

@@ -540,7 +540,7 @@ private actor UITestIssueExportService: IssueExporting {
         []
     }
 
-    func confirmOpenExports(as result: ExportResult, target: TrackerExportTarget) async throws {}
+    func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {}
 }
 
 private final class UITestClipboardService: ClipboardWriting {

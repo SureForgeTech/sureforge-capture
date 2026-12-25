@@ -63,10 +63,10 @@ struct IssueExportStatus: Identifiable, Equatable {
         id = receipt.fingerprint
         destination = receipt.destination
         outcome = receipt.outcome
-        remoteIdentifier = receipt.remoteIdentifier
+        remoteIdentifier = receipt.remoteIdentifier ?? receipt.matchedIdentifier
         targetName = receipt.targetName
         // The tracker's reply supplied the address, so only a web address becomes a link.
-        remoteURL = receipt.remoteURL.flatMap { ["https", "http"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
+        remoteURL = (receipt.remoteURL ?? receipt.matchedURL).flatMap { ["https", "http"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
     }
 
     var title: String {
@@ -75,6 +75,8 @@ struct IssueExportStatus: Identifiable, Equatable {
             return "Exported to \(destination.rawValue)" + (remoteIdentifier.map { ": \($0)" } ?? "")
         case .uncertain:
             return "Export to \(destination.rawValue) is not confirmed"
+        case .duplicate:
+            return "Marked as duplicate of \(remoteIdentifier ?? "a \(destination.rawValue) issue")"
         case .failed:
             return "\(destination.rawValue) refused this issue"
         }
@@ -82,7 +84,7 @@ struct IssueExportStatus: Identifiable, Equatable {
 
     var nextStep: String? {
         switch outcome {
-        case .confirmed:
+        case .confirmed, .duplicate:
             return nil
         case .uncertain:
             return "It may already be there. Select this issue and choose Send to \(destination.rawValue) again with \(targetName ?? "the same target"). SureForge Capture looks for it first."
@@ -97,6 +99,8 @@ struct IssueExportStatus: Identifiable, Equatable {
             return "checkmark.circle"
         case .uncertain:
             return "questionmark.circle"
+        case .duplicate:
+            return "link"
         case .failed:
             return "xmark.circle"
         }
