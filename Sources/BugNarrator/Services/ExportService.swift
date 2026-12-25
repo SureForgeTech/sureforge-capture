@@ -6,12 +6,16 @@ actor ExportService: IssueExporting {
     private let similarIssueReviewService: SimilarIssueReviewService
 
     init(
-        gitHubProvider: GitHubExportProvider = GitHubExportProvider(),
-        jiraProvider: JiraExportProvider = JiraExportProvider(),
+        receiptStorageURL: URL = ExportReceiptStore.defaultStorageURL,
+        trackerSession: URLSession? = nil,
         similarIssueReviewService: SimilarIssueReviewService = SimilarIssueReviewService()
     ) {
-        self.gitHubProvider = gitHubProvider
-        self.jiraProvider = jiraProvider
+        gitHubProvider = GitHubExportProvider(
+            session: trackerSession, receiptStore: ExportReceiptStore(storageURL: receiptStorageURL)
+        )
+        jiraProvider = JiraExportProvider(
+            session: trackerSession, receiptStore: ExportReceiptStore(storageURL: receiptStorageURL)
+        )
         self.similarIssueReviewService = similarIssueReviewService
     }
 
