@@ -52,6 +52,57 @@ final class ReviewWorkspaceTests: XCTestCase {
         XCTAssertEqual(entries.first?.screenshotID, screenshotID)
     }
 
+    func testExportStatusesShowMixedOutcomesWithLinksAndNextStepsAfterARestart() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ExportStatuses-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storageURL = directory.appendingPathComponent("export-receipts.json")
+        let store = ExportReceiptStore(storageURL: storageURL)
+        let confirmed = UUID(), uncertain = UUID(), failed = UUID()
+        try await store.markSucceeded(
+            fingerprint: "a", sourceIssueID: confirmed, destination: .github, targetIdentity: "acme/app",
+            remoteIdentifier: "#12", remoteURL: URL(string: "https://github.com/acme/app/issues/12")
+        )
+        try await store.markPending(fingerprint: "b", sourceIssueID: uncertain, destination: .jira, targetIdentity: "FM")
+        try await store.markPending(fingerprint: "c", sourceIssueID: failed, destination: .github, targetIdentity: "acme/app")
+        try await store.markRefused(for: "c")
+
+        let receipts = try await ExportReceiptStore(storageURL: storageURL).allReceipts()
+
+        let shown = ReviewWorkspace.exportStatuses(for: confirmed, in: receipts)
+        XCTAssertEqual(shown.map(\.title), ["Exported to GitHub: #12"])
+        XCTAssertEqual(shown.first?.remoteURL, URL(string: "https://github.com/acme/app/issues/12"))
+        XCTAssertNil(try XCTUnwrap(shown.first).nextStep)
+        let unclear = try XCTUnwrap(ReviewWorkspace.exportStatuses(for: uncertain, in: receipts).first)
+        XCTAssertEqual(unclear.title, "Export to Jira is not confirmed")
+        XCTAssertTrue(unclear.nextStep?.contains("choose Send to Jira again with the same target") == true)
+        let refused = try XCTUnwrap(ReviewWorkspace.exportStatuses(for: failed, in: receipts).first)
+        XCTAssertEqual(refused.title, "GitHub refused this issue")
+        XCTAssertTrue(refused.nextStep?.contains("Check the target and your access") == true)
+        XCTAssertEqual(ReviewWorkspace.exportStatuses(for: UUID(), in: receipts), [])
+    }
+
+    func testARefusalIsLeftOutOnceTheIssueReachedTheSameTracker() {
+        let issueID = UUID()
+        func receipt(_ target: String, _ destination: ExportDestination, confirmed: Bool) -> ExportReceipt {
+            ExportReceipt(
+                fingerprint: target, sourceIssueID: issueID, destination: destination, targetIdentity: target,
+                state: confirmed ? .succeeded : .pending, remoteIdentifier: confirmed ? "#1" : nil,
+                remoteURL: confirmed ? URL(string: "file:///etc/hosts") : nil,
+                updatedAt: Date(timeIntervalSince1970: 0), wasRefused: confirmed ? nil : true
+            )
+        }
+
+        let statuses = ReviewWorkspace.exportStatuses(for: issueID, in: [
+            receipt("acme/new", .github, confirmed: true),
+            receipt("acme/old", .github, confirmed: false),
+            receipt("FM", .jira, confirmed: false)
+        ])
+
+        XCTAssertEqual(statuses.map(\.id), ["acme/new", "FM"])
+        XCTAssertNil(statuses.first?.remoteURL, "Only web addresses become links.")
+    }
+
     func testTimelineEntriesKeepLegacyMarkerWithoutScreenshot() {
         let marker = SessionMarker(
             index: 1,

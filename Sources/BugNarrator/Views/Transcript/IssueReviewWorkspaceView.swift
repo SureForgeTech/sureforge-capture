@@ -9,6 +9,10 @@ struct IssueReviewWorkspaceView: View {
 
     var body: some View {
         extractedIssuesSection(session, availableWidth: availableWidth)
+            // The receipts are on disk, so results of an earlier run show too.
+            .task(id: session.id) {
+                await appState.refreshExportHistory()
+            }
     }
 
     private func extractedIssuesSection(_ session: TranscriptSession, availableWidth: CGFloat) -> some View {
@@ -103,10 +107,42 @@ struct IssueReviewWorkspaceView: View {
                     issueContent(issue: issue, session: session, availableWidth: availableWidth)
                 }
             }
+
+            issueExportStatusList(issue: issue)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func issueExportStatusList(issue: ExtractedIssue) -> some View {
+        ForEach(ReviewWorkspace.exportStatuses(for: issue.id, in: appState.exportHistory)) { status in
+            // A running export has open receipts that say nothing yet.
+            if status.outcome == .confirmed || !appState.isExporting(to: status.destination) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Label(status.title, systemImage: status.systemImage)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(status.outcome == .confirmed ? Color.secondary : Color.orange)
+
+                        if let remoteURL = status.remoteURL {
+                            Link("Open Tracker Issue", destination: remoteURL)
+                                .font(.caption)
+                                .accessibilityLabel("Open \(status.remoteIdentifier ?? "the issue") in \(status.destination.rawValue)")
+                        }
+                    }
+
+                    if let nextStep = status.nextStep {
+                        Text(nextStep)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("issue-export-status")
+            }
+        }
     }
 
     private func issueExportButton(destination: ExportDestination, session: TranscriptSession) -> some View {

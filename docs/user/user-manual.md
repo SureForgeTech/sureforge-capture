@@ -85,6 +85,12 @@ Current export options:
 - `Export to GitHub (Experimental)`
 - `Export to Jira (Experimental)`
 
+Under each extracted issue you sent to GitHub or Jira, the review shows the result, also after a relaunch:
+
+- exported, with a link to the issue in the tracker
+- not confirmed: no clear reply came, so the issue may already be there. Send it again with the same target; SureForge Capture looks for it first
+- refused: check the target and your access to it, then send it again
+
 ## Accessibility
 
 SureForge Capture supports keyboard-first use across the menu bar window, recording controls, session library, and settings.
