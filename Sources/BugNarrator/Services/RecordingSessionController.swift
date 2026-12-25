@@ -49,6 +49,12 @@ final class RecordingSessionController: ObservableObject {
         pendingRecordedAudio
     }
 
+    /// From Stop until the recording is transcribed, saved or kept. The finished audio
+    /// may be the only copy during this time.
+    var isStoppingSession: Bool {
+        transition == .stopping
+    }
+
     var hasActiveProcessActivity: Bool {
         processActivity != nil
     }

@@ -147,6 +147,8 @@ final class RetryPostTranscriptionResultHandler {
     }
 
     private func cleanupPreservedRetryAudio(for context: PendingTranscriptionRetryContext) {
+        // Without the transcript in the history, this is the only copy on disk.
+        guard transcriptionRecovery.isInHistory(context.session.id) else { return }
         transcriptionRecovery.cleanupPreservedRetryAudioIfNeeded(
             at: context.audioFileURL,
             debugMode: debugMode()

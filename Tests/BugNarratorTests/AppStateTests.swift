@@ -737,6 +737,131 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [finished.fileURL])
     }
 
+    /// Makes every save of the history fail until the folder is removed again.
+    private func blockHistory(_ harness: AppStateHarness) throws -> URL {
+        let indexURL = harness.rootDirectoryURL.appendingPathComponent("sessions.index.json")
+        try? FileManager.default.removeItem(at: indexURL)
+        try FileManager.default.createDirectory(at: indexURL, withIntermediateDirectories: true)
+        return indexURL
+    }
+
+    func testAnErrorOfAnotherSessionDuringTranscriptionKeepsTheAudio() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let finished = try harness.makeRecordedAudio(fileName: "finished")
+        await harness.transcriptionClient.enqueue(.failure(CocoaError(.fileReadUnknown)))
+        await harness.transcriptionClient.holdTranscription()
+        harness.audioRecorder.stopResults = [.success(finished)]
+        await harness.appState.startSession()
+        let stop = Task { await harness.appState.stopSession() }
+        for _ in 0..<500 {
+            if await harness.transcriptionClient.callCount > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        _ = try blockHistory(harness)
+        harness.appState.currentTranscript = TranscriptSession(
+            createdAt: Date(), transcript: "Earlier.", duration: 1, model: "whisper-1", languageHint: nil, prompt: nil
+        )
+
+        harness.appState.saveCurrentTranscriptToHistory()
+
+        XCTAssertEqual(harness.appState.status.phase, .error, "The save has to fail for this test.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finished.fileURL.path))
+        await harness.transcriptionClient.resumeTranscription()
+        await stop.value
+        XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [finished.fileURL])
+        XCTAssertTrue(harness.appState.status.detail?.contains("The recording was kept.") == true)
+    }
+
+    func testAudioOfALowQualityTranscriptThatCouldNotBeMovedSurvivesALaterError() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        let finished = try harness.makeRecordedAudio(fileName: "low-quality")
+        harness.audioRecorder.stopResults = [.success(finished)]
+        await harness.transcriptionClient.enqueue(.success(TranscriptionResult(
+            text: "Same same same same.", segments: [],
+            qualityFindings: [TranscriptQualityFinding(kind: .repeatedText, severity: .warning, message: "Repeated.")]
+        )))
+        await harness.appState.startSession()
+        let directory = try XCTUnwrap(harness.appState.activeRecordingSession?.artifactsDirectoryURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+        await harness.appState.stopSession()
+        XCTAssertEqual(harness.appState.status.phase, .success)
+
+        _ = try blockHistory(harness)
+        harness.appState.currentTranscript = TranscriptSession(
+            createdAt: Date(), transcript: "Other.", duration: 1, model: "whisper-1", languageHint: nil, prompt: nil
+        )
+        harness.appState.saveCurrentTranscriptToHistory()
+
+        XCTAssertEqual(harness.appState.status.phase, .error, "The save has to fail for this test.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: finished.fileURL.path))
+    }
+
+    func testRetryingAPendingSessionThatWasNeverSavedKeepsItsAudioUntilItIsSaved() async throws {
+        for historyWorksAgain in [true, false] {
+            let harness = AppStateHarness()
+            defer { harness.cleanup() }
+            harness.audioRecorder.stopResults = [.success(try harness.makeRecordedAudio(fileName: "never-saved"))]
+            await harness.appState.startSession()
+            harness.settingsStore.removeAPIKey()
+            let indexURL = try blockHistory(harness)
+            await harness.appState.stopSession()
+            let pending = try XCTUnwrap(harness.appState.currentTranscript)
+            let audioURL = try XCTUnwrap(pending.pendingTranscriptionAudioURL)
+            XCTAssertFalse(harness.appState.currentTranscriptIsPersisted)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: audioURL.path))
+            if historyWorksAgain { try FileManager.default.removeItem(at: indexURL) }
+            harness.settingsStore.apiKey = "restored-key"
+            await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+
+            await harness.appState.retryPendingTranscription(for: pending.id)
+
+            XCTAssertEqual(harness.appState.currentTranscript?.transcript, "Hello.")
+            XCTAssertEqual(harness.appState.status.phase, historyWorksAgain ? .success : .error)
+            XCTAssertEqual(harness.appState.currentTranscriptIsPersisted, historyWorksAgain)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: audioURL.path), !historyWorksAgain)
+            guard !historyWorksAgain else { continue }
+
+            try FileManager.default.removeItem(at: indexURL)
+            harness.appState.saveCurrentTranscriptToHistory()
+            XCTAssertEqual(harness.transcriptStore.session(with: pending.id)?.transcript, "Hello.")
+        }
+    }
+
+    func testRetryingAnUnfinishedRecordingDoesNotLeaveOrReplaceAnUnsavedCopy() async throws {
+        for isPending in [true, false] {
+            let harness = AppStateHarness()
+            defer { harness.cleanup() }
+            let sessionID = UUID()
+            let directory = try harness.artifactsService.createArtifactsDirectory(for: sessionID)
+            try writePlayableAudio(to: directory.appendingPathComponent("recording.wav"))
+            try harness.artifactsService.saveDraft(
+                RecordingSessionDraft(sessionID: sessionID, artifactsDirectoryURL: directory)
+            )
+            harness.appState.currentTranscript = TranscriptSession(
+                id: sessionID, createdAt: Date(), transcript: isPending ? "" : "Unsaved.", duration: 1,
+                model: "whisper-1", languageHint: nil, prompt: nil,
+                pendingTranscription: isPending
+                    ? PendingTranscription(audioFileName: "recording.wav", failureReason: .missingAPIKey, preservedAt: Date())
+                    : nil
+            )
+            await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Hello.", segments: [])))
+
+            await harness.appState.retryRecoveredRecordingDraft(
+                try XCTUnwrap(harness.appState.recoveredRecordingDrafts.first)
+            )
+
+            let callCount = await harness.transcriptionClient.callCount
+            XCTAssertEqual(callCount, isPending ? 1 : 0)
+            XCTAssertEqual(harness.appState.currentTranscript?.transcript, isPending ? "Hello." : "Unsaved.")
+            XCTAssertEqual(harness.appState.currentTranscriptIsPersisted, isPending)
+            XCTAssertEqual(harness.appState.status.phase, isPending ? .success : .error)
+            XCTAssertFalse(harness.appState.localServerControlsDisabled)
+        }
+    }
+
     private func writePlayableAudio(to url: URL) throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_410))

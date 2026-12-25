@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [FIX] Retrying a transcription no longer deletes the recording when the session was never saved, for example because the history could not be written. The transcript is now saved with the retry, and the recording is deleted only once the transcript is in the history.
+- [FIX] An error about another session, such as a failed Save to History, no longer deletes the recording that is being transcribed at that moment. A recording kept because its transcript looked unreliable is also safe from later errors.
+- [FIX] Retry under an unfinished recording updates the unsaved copy of the same session instead of leaving an older one in front, and is refused while a finished transcript of it is still unsaved.
+- [INTERNAL] The product spec, user manual, security notes and release checks describe unfinished recordings, and the help site uses a patched `postcss-selector-parser`. The remaining build-time alerts are recorded in the security notes.
 - [INTERNAL] The DCO `sign-off` workflow now also reports on `push` to `main` and `merge_group` events so default-branch required-check readiness sees `sign-off` on `main` (#1495).
 - [FIX] If the app stops during the very first save of a transcript, the session history opens again: its missing list is rebuilt from the session files. Before, every later save was refused, and only Delete All Local Data helped. If a file or its encryption key cannot be read at that moment, nothing is changed and it is tried again. Saving never creates a new encryption key while encrypted session files exist. If a session was saved by a newer version of the app, the message says to update. Saving no longer deletes session files, screenshots or audio that the list does not know. Older leftover files that could not be deleted at the time stay until Delete All Local Data (#1484).
 - [FIX] Deleting a session no longer reports success when its file, screenshots or audio could not be deleted, and says where they are. Delete All Local Data keeps the advice to try again when that can help, and Delete All Local Data says what to do about a folder that is a link (#1484).

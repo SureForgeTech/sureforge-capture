@@ -251,6 +251,10 @@ final class TranscriptionRecoveryController: ObservableObject {
         }
     }
 
+    func isInHistory(_ sessionID: UUID) -> Bool {
+        sessionLibrary.isInHistory(sessionID)
+    }
+
     func cleanupPreservedRetryAudioIfNeeded(at audioFileURL: URL, debugMode: Bool) {
         guard !debugMode else {
             recordingLogger.debug(

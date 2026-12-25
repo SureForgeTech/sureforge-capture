@@ -69,6 +69,7 @@ encrypted, and nothing else:
 | `sessions.index.json` (+ backup) | **yes** | full-transcript search text, titles, previews |
 | `Screenshots/*.png` | no | screen captures you took |
 | preserved recording audio | no | the raw session audio |
+| `SessionAssets/<id>/draft.json` | no | markers and screenshot names of a recording that is not finished or saved yet |
 | `operational-telemetry.jsonl` | no | event names and timestamps, no transcript content |
 | `launch-state.json` | no | launch bookkeeping |
 
