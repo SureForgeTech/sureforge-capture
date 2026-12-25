@@ -34,6 +34,8 @@ actor MockExportService: IssueExporting {
     var jiraReview: IssueExportReview?
     var exportReceipts: [ExportReceipt] = []
     var gitHubError: Error?
+    /// Fails only the export itself, after the review was prepared.
+    var gitHubExportError: Error?
     var jiraError: Error?
     var gitHubRepositories: [GitHubRepositoryOption] = []
     var jiraProjects: [JiraProjectOption] = []
@@ -72,6 +74,10 @@ actor MockExportService: IssueExporting {
 
     func setGitHubError(_ error: Error?) {
         gitHubError = error
+    }
+
+    func setGitHubExportError(_ error: Error?) {
+        gitHubExportError = error
     }
 
     func setJiraError(_ error: Error?) {
@@ -264,8 +270,8 @@ actor MockExportService: IssueExporting {
         lastGitHubIssues = issues
         gitHubExportConfigurations.append(configuration)
 
-        if let gitHubError {
-            throw gitHubError
+        if let error = gitHubExportError ?? gitHubError {
+            throw error
         }
 
         return gitHubResults

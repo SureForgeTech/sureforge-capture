@@ -195,7 +195,7 @@ final class AppStateIssueExportTests: XCTestCase {
         )
         try harness.transcriptStore.add(session)
         harness.appState.selectedTranscriptID = session.id
-        await harness.exportService.setGitHubError(AppError.exportFailure("GitHub exported 1 issue before failing."))
+        await harness.exportService.setGitHubExportError(AppError.exportFailure("GitHub exported 1 issue before failing."))
         await harness.exportService.setExportReceipts(zip(issues, [ExportReceipt.State.succeeded, .pending]).map { issue, state in
             ExportReceipt(
                 fingerprint: issue.title, sourceIssueID: issue.id, destination: .github, targetIdentity: "acme/bugnarrator",
