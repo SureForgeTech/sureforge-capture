@@ -144,41 +144,10 @@ struct ReviewWorkspaceShell<
                 .font(.footnote)
             }
 
-            if !session.requiresTranscriptionRetry, let failure = session.issueExtractionFailure {
-                issueExtractionFailureRow(failure)
-            }
+            IssueExtractionFailureNotice(session: session, appState: appState)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-    }
-
-    private func issueExtractionFailureRow(_ failure: IssueExtractionFailure) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Label(failure.statusMessage, systemImage: "exclamationmark.triangle")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("issue-extraction-failure")
-
-            Spacer()
-
-            if appState.needsAPIKeySetup {
-                Button("Open Settings") {
-                    appState.openSettings()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            } else {
-                Button(appState.isExtractingIssues(for: session) ? "Extracting Issues..." : "Retry Issue Extraction") {
-                    appState.selectedTranscriptID = session.id
-                    Task {
-                        await appState.extractIssuesForDisplayedTranscript()
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(appState.isExtractingIssues(for: session))
-            }
-        }
     }
 
     private var workspaceActions: some View {
