@@ -242,7 +242,7 @@ On macOS, a recording that was interrupted or could not be finished or saved mus
 - if the app stops during a recording, or stopping or combining the audio fails, the audio, screenshots and markers stay on this Mac and the session library lists them as an unfinished recording
 - an unfinished recording offers an explicit Retry, which transcribes the audio that can be read and says when a track is missing, and a confirmed Delete
 - recorded audio is deleted after transcription only once its transcript is in the session history, unless the user discards or deletes it
-- a missing library index is rebuilt from the session files, and nothing is changed while those files or their key cannot be read
+- a missing library index is rebuilt from the session files, and no session file is changed or deleted by the rebuild
 - Delete All Local Data must include unfinished recordings, and must name what it could not delete
 
 ### Legacy Compatibility

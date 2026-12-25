@@ -56,7 +56,7 @@ Use this checklist before cutting a public test build or release candidate.
 - If transcription cannot start because the AI provider configuration is missing, invalid, or revoked after recording finishes, confirm the finished audio stays preserved in the session artifacts and the session remains retryable after the configuration is restored.
 - Delete a session with screenshots and verify the local managed screenshot folder is removed.
 - Confirm exported bundles outside the app remain untouched after deletion.
-- In non-debug mode, verify temporary audio files are cleaned up after success, failure, and cancellation, except for preserved retryable sessions, where the finished audio is intentionally retained until transcription succeeds or the session is deleted, and unfinished recordings, whose audio stays until a `Retry` is saved (then with its session) or the recording is deleted.
+- In non-debug mode, verify temporary audio files are cleaned up after success, failure, and cancellation, except for preserved retryable sessions, where the finished audio is intentionally retained until a retry is saved or the session is deleted, and unfinished recordings, whose audio stays until a `Retry` is saved (then with its session) or the recording is deleted.
 - In debug mode, verify temporary audio files are retained intentionally.
 
 ## Product Surfaces

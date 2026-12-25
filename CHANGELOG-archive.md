@@ -2,7 +2,7 @@
 
 ## 1.2.2 - 2026-12-25
 
-- [FIX] Retrying a transcription no longer deletes the recording when the session was never saved, for example because the history could not be written. The transcript is now saved with the retry, and the recording is deleted only once the transcript is in the history.
+- [FIX] Retrying a transcription no longer deletes the recording when the session was never saved, for example because the history could not be written. The transcript is now saved with the retry, the recording is deleted only once the transcript is in the history, and the message says so when it is not saved yet.
 - [FIX] An error about another session, such as a failed Save to History, no longer deletes the recording that is being transcribed at that moment. A recording kept because its transcript looked unreliable is also safe from later errors.
 - [FIX] Retry under an unfinished recording updates the unsaved copy of the same session instead of leaving an older one in front, and is refused while a finished transcript of it is still unsaved.
 - [INTERNAL] The product spec, user manual, security notes and release checks describe unfinished recordings, and the help site uses a patched `postcss-selector-parser`. The remaining build-time alerts are recorded in the security notes.

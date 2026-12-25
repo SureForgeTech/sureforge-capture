@@ -31,6 +31,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
 
             harness.handler.handle(result, context: context)
 
+            XCTAssertEqual(harness.presentationState.status.phase, .error, "It must not say that the session was saved.")
             XCTAssertTrue(FileManager.default.fileExists(atPath: context.audioFileURL.path))
         }
     }
@@ -39,6 +40,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         let harness = try RetryPostTranscriptionResultHandlerHarness()
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 5)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 
@@ -67,6 +69,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         let harness = try RetryPostTranscriptionResultHandlerHarness(debugMode: true)
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 2)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 

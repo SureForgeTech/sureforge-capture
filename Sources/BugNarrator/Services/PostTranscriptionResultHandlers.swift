@@ -131,7 +131,12 @@ final class RetryPostTranscriptionResultHandler {
             transcriptionRecovery.finishRetry()
             statusPresenter.presentTranscriptWindow()
             recordingSessionController.endActivity()
-            statusPresenter.presentSuccess()
+            // Another session was edited, or this one was deleted, during the retry.
+            if transcriptionRecovery.isInHistory(context.session.id) {
+                statusPresenter.presentSuccess()
+            } else {
+                statusPresenter.presentTranscriptNotSaved()
+            }
 
         case .persistenceFailure(_, let error):
             transcriptionRecovery.finishRetry()

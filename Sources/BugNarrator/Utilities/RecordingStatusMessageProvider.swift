@@ -117,6 +117,10 @@ final class PostTranscriptionStatusPresenter {
         showTranscriptWindow()
     }
 
+    func presentTranscriptNotSaved() {
+        setStatus(.error("The transcript is ready, but it is not saved yet. Choose Save to History in the session library."))
+    }
+
     func presentSuccess(warning: String? = nil) {
         let message = recordingStatusMessages.transcriptionSuccessMessage()
         setStatus(.success([message, warning].compactMap { $0 }.joined(separator: " ")))
