@@ -252,6 +252,8 @@ final class AppStateRuntimeGraph {
                         ]
                     )
                 } catch {
+                    // Let go of it, or the next error or recording would delete it.
+                    recordingSessionController.keepPendingRecordedAudio()
                     logger.error(
                         "low_quality_recording_preserve_failed",
                         (error as? AppError)?.userMessage ?? error.localizedDescription,

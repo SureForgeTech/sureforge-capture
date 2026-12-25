@@ -69,6 +69,7 @@ encrypted, and nothing else:
 | `sessions.index.json` (+ backup) | **yes** | full-transcript search text, titles, previews |
 | `Screenshots/*.png` | no | screen captures you took |
 | preserved recording audio | no | the raw session audio |
+| `SessionAssets/<id>/draft.json` | no | markers, screenshot names and audio file names of a recording that is not finished, or whose audio is not yet in its session folder |
 | `operational-telemetry.jsonl` | no | event names and timestamps, no transcript content |
 | `launch-state.json` | no | launch bookkeeping |
 
@@ -122,7 +123,7 @@ BugNarrator stores these items locally on your Mac:
 - exported transcript bundles
 - temporary audio files until cleanup
 
-Temporary audio files are removed after success, failure, or cancellation unless `Debug Mode` is enabled.
+Temporary audio files are removed after a transcript is saved or a recording is discarded, unless `Debug Mode` is enabled. When a recording cannot be finished, transcribed or saved, its audio stays on this Mac, unencrypted, so that you can retry it. It is deleted when you delete the session or the unfinished recording, or, for a saved session that was waiting for transcription, once a retry succeeds. In every other case kept audio stays with its session until you delete that session.
 
 Release artifacts created locally by the packaging script are written to `dist/` by default and should not be committed to the repository.
 

@@ -237,6 +237,14 @@ If the AI provider configuration is missing, invalid, or revoked when a session 
 - the library must expose that the session needs transcription retry
 - the user must be able to restore or replace the key and retry transcription later
 
+On macOS, a recording that was interrupted or could not be finished or saved must not be lost:
+
+- if the app stops during a recording, or stopping or combining the audio fails, the audio, screenshots and markers stay on this Mac and the session library lists them as an unfinished recording
+- an unfinished recording offers an explicit Retry, which transcribes the audio that can be read and says when a track is missing, and a confirmed Delete
+- recorded audio is deleted after transcription only once its transcript is in the session history, unless the user discards or deletes it
+- a missing library index is rebuilt from the session files, and no session file is changed or deleted by the rebuild
+- Delete All Local Data must include unfinished recordings, and must name what it could not delete
+
 ### Legacy Compatibility
 
 Older sessions with legacy standalone marker data must remain readable in the current review and export flow.

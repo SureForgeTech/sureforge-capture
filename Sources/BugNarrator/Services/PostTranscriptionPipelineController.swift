@@ -95,9 +95,11 @@ final class PostTranscriptionPipelineController {
                 autoCopyTranscript: settingsStore.autoCopyTranscript
             )
         case .retry:
+            // The preserved audio is deleted after a successful retry.
             try sessionLibrary.persistUpdatedSession(
                 session,
-                autoCopyTranscript: settingsStore.autoCopyTranscript
+                autoCopyTranscript: settingsStore.autoCopyTranscript,
+                savesUnsavedSession: true
             )
         }
     }

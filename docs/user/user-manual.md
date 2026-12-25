@@ -60,6 +60,8 @@ The recording controls window stays open until you close it. Once microphone acc
 
 If the AI provider configuration is missing, invalid, or revoked when the recording finishes, SureForge Capture preserves the finished session in the library so you can restore the configuration and retry transcription later.
 
+If the app stops during a recording, or a recording cannot be finished, the session library lists it as an unfinished recording. Choose `Retry` to transcribe the audio that was kept, or `Delete` to remove it with its screenshots and markers.
+
 Finished sessions waiting for transcription retry are surfaced in the menu bar window and at the top of the session-library list after relaunch.
 
 ## Review Workflow
