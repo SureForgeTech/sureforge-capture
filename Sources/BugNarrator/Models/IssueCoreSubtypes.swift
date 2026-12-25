@@ -145,3 +145,58 @@ struct IssueScreenshotAnnotation: Identifiable, Codable, Equatable {
         y = min(max(y, 0), max(0, 1 - height))
     }
 }
+
+/// Why the last issue extraction of a session failed. Only the kind is kept: provider
+/// errors can repeat request text or account details.
+enum IssueExtractionFailureReason: String, Codable {
+    case providerSetup
+    case providerQuotaExhausted
+    case rateLimited
+    case connection
+    case other
+
+    init(_ error: Error) {
+        switch error as? AppError {
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
+            self = .providerSetup
+        case .providerQuotaExhausted:
+            self = .providerQuotaExhausted
+        case .rateLimited:
+            self = .rateLimited
+        case .networkTimeout, .networkFailure:
+            self = .connection
+        default:
+            self = .other
+        }
+    }
+
+    /// A reason written by a later version must not make the session unreadable.
+    init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+    }
+}
+
+/// Saved with a session that has a transcript but no extracted issues because extraction failed.
+struct IssueExtractionFailure: Codable, Equatable {
+    let reason: IssueExtractionFailureReason
+    let failedAt: Date
+
+    var statusMessage: String {
+        "The transcript is ready, but issue extraction failed. " + nextStep
+    }
+
+    private var nextStep: String {
+        switch reason {
+        case .providerSetup:
+            return "Check the AI provider in Settings, then retry."
+        case .providerQuotaExhausted:
+            return "The AI provider account has no credits left. Add credits, then retry."
+        case .rateLimited:
+            return "The AI provider limited the request. Wait a moment, then retry."
+        case .connection:
+            return "The AI provider could not be reached. Check the connection, then retry."
+        case .other:
+            return "You can retry it."
+        }
+    }
+}

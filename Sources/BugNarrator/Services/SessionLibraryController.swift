@@ -251,6 +251,18 @@ final class SessionLibraryController: ObservableObject {
         )
     }
 
+    /// Leaves the selection and any other open session alone: the tester may have moved on.
+    /// Issues from an earlier extraction are still valid, so they are kept without a failure.
+    func recordIssueExtractionFailure(_ failure: IssueExtractionFailure, for sessionID: UUID) throws {
+        if currentTranscript?.id == sessionID, currentTranscript?.issueExtraction == nil {
+            currentTranscript?.issueExtractionFailure = failure
+        }
+        if var storedSession = transcriptStore.session(with: sessionID), storedSession.issueExtraction == nil {
+            storedSession.issueExtractionFailure = failure
+            try transcriptStore.add(storedSession)
+        }
+    }
+
     private func preferredTranscriptSelection() -> UUID? {
         if let currentTranscript, !currentTranscriptIsPersisted {
             return currentTranscript.id

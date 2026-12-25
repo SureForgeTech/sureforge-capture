@@ -3,9 +3,15 @@ import Foundation
 
 actor MockIssueExtractionService: IssueExtracting {
     var result = IssueExtractionResult(summary: "", issues: [])
+    var error: Error?
 
     func setResult(_ result: IssueExtractionResult) {
         self.result = result
+        error = nil
+    }
+
+    func setError(_ error: Error) {
+        self.error = error
     }
 
     func extractIssues(
@@ -16,7 +22,8 @@ actor MockIssueExtractionService: IssueExtracting {
         includeScreenshots: Bool,
         capabilities: IssueExtractionCapabilities
     ) async throws -> IssueExtractionResult {
-        result
+        if let error { throw error }
+        return result
     }
 }
 

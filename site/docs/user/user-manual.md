@@ -69,6 +69,8 @@ If the app stops during a recording, or a recording cannot be finished, the sess
 
 Finished sessions waiting for transcription retry are surfaced in the menu bar window and at the top of the session-library list after relaunch.
 
+If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. Choose `Retry Issue Extraction` to try again.
+
 ## Review Workflow
 
 After transcription finishes, SureForge Capture opens the session library so you can review:
