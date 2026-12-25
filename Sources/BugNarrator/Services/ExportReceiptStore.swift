@@ -72,9 +72,12 @@ actor ExportReceiptStore: ExportReceiptStoring {
         try await persist(receipts)
     }
 
-    func clearReceipt(for fingerprint: String) async throws {
+    func markRefused(for fingerprint: String) async throws {
         var receipts = try await loadCacheIfNeeded()
-        receipts.removeValue(forKey: fingerprint)
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.wasRefused = true
         try await persist(receipts)
     }
 

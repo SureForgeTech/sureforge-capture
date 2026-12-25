@@ -1190,9 +1190,10 @@ final class JiraExportProviderTests: XCTestCase {
         let issue = makeRetryFixtureIssue()
         let session = makeRetryFixtureSession(issue: issue)
         let configuration = makeRetryFixtureConfiguration()
+        let receiptStore = StubExportReceiptStore()
         let provider = JiraExportProvider(
             session: makeMockURLSession(),
-            receiptStore: StubExportReceiptStore(),
+            receiptStore: receiptStore,
             retryConfiguration: .immediate
         )
 
@@ -1218,6 +1219,8 @@ final class JiraExportProviderTests: XCTestCase {
             }
             XCTAssertTrue(message.contains("Issue type is invalid"))
             XCTAssertEqual(createCount, 1, "a permanent (non-transient) failure must not be retried")
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [.failed])
         }
     }
 

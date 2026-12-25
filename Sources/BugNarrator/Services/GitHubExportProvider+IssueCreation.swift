@@ -41,6 +41,7 @@ extension GitHubExportProvider {
                 continue
             }
 
+            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.outcome == .uncertain
             try await receiptStore.markPending(
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
@@ -60,7 +61,8 @@ extension GitHubExportProvider {
                 fingerprint: fingerprint,
                 request: request,
                 configuration: configuration,
-                successfulCount: results.count
+                successfulCount: results.count,
+                mayAlreadyExist: mayAlreadyExist
             )
             results.append(result)
         }
@@ -107,8 +109,8 @@ extension GitHubExportProvider {
     /// Creates one issue with bounded retry. Transient failures (network / 5xx /
     /// 429) are retried with backoff, but ONLY after a marker reconciliation
     /// confirms the issue was not already created — so a created-but-unacked issue
-    /// is never duplicated. The pending receipt is kept across transient retries;
-    /// it is cleared only on a confirmed permanent failure.
+    /// is never duplicated. The pending receipt is never removed; a confirmed
+    /// permanent failure is noted on it.
     private static let retryContext = TrackerExportRetryContext(
         displayName: "GitHub",
         destination: .github,
@@ -122,13 +124,15 @@ extension GitHubExportProvider {
         fingerprint: String,
         request: URLRequest,
         configuration: GitHubExportConfiguration,
-        successfulCount: Int
+        successfulCount: Int,
+        mayAlreadyExist: Bool
     ) async throws -> ExportResult {
         try await TrackerExportSupport.runCreateWithRetry(
             issueID: issue.id,
             fingerprint: fingerprint,
             targetIdentity: configuration.targetIdentity,
             successfulCount: successfulCount,
+            mayAlreadyExist: mayAlreadyExist,
             configuration: retryConfiguration,
             receiptStore: receiptStore,
             logger: logger,
@@ -175,8 +179,8 @@ extension GitHubExportProvider {
                 // issue: GitHub accepted the create, but we could not parse the
                 // identifier. Treat it as ambiguous/transient — NOT permanent — so
                 // the pending receipt is preserved and reconciliation-by-marker
-                // resolves it, instead of clearing the receipt and risking a
-                // duplicate on a later export.
+                // resolves it, instead of noting a refusal for an issue
+                // that exists.
                 return .transient(.exportFailure("GitHub returned an unreadable response."), retryAfterSeconds: nil)
             }
         } catch {
