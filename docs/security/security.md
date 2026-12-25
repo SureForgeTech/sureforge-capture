@@ -77,6 +77,12 @@ Tracked active risks include:
     2.0.2 is the newest version on the registry, so no upgrade exists. `npm audit` reports it as
     17 "high" findings because it counts once per `@docusaurus/*` package that transitively
     depends on it — it is one advisory. **Revisit when any `image-size` release above 2.0.2 appears.**
+  - **`domutils` ≤ 4.0.2 and `parse5` 7.x** (Dependabot alerts 102 and 104 to 109, read 2026-12-25):
+    denial of service, by CPU use or a call-stack overflow, on hostile HTML. The fixes exist only in
+    `domutils` 4.1.0 and `parse5` 8.1.1, which are new major versions; Docusaurus 3.10.2 pulls in
+    packages (`cheerio`, `css-select`, `hast-util-raw`, `renderkid`) that ask for the older ones.
+    Exposure: build-time only, on pages this repository controls. Neither package is in the macOS
+    app, the Windows app or the local server. **Revisit when Docusaurus moves to the fixed versions.**
 
 The 1.1.0 release pins patched transitive versions of `qs` 6.16.0 and `joi` 17.13.8.
 That clears the four corresponding Dependabot alerts without applying npm's unsafe
