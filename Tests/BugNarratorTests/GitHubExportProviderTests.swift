@@ -957,7 +957,7 @@ final class GitHubExportProviderTests: XCTestCase {
     }
 
     /// Answers each create with the next status, and each search with `foundIssues`.
-    private func answerCreates(with statuses: [Int], foundIssues: String = "") -> () -> Int {
+    private func answerCreates(with statuses: [Int], message: String = "refused", foundIssues: String = "") -> () -> Int {
         var createCount = 0
         MockURLProtocol.requestHandler = { request in
             let isCreate = request.httpMethod == "POST"
@@ -965,7 +965,7 @@ final class GitHubExportProviderTests: XCTestCase {
             let status = isCreate ? (createCount <= statuses.count ? statuses[createCount - 1] : 500) : 200
             let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil)!
             let body = isCreate
-                ? #"{"message":"refused","number":88,"html_url":"https://github.com/acme/bugnarrator/issues/88"}"#
+                ? #"{"message":"\#(message)","number":88,"html_url":"https://github.com/acme/bugnarrator/issues/88"}"#
                 : #"{"items":[\#(foundIssues)]}"#
             return (response, Data(body.utf8))
         }
@@ -1031,6 +1031,32 @@ final class GitHubExportProviderTests: XCTestCase {
         XCTAssertEqual(creates(), 2)
         let afterRetry = await receiptStore.receipts.values.map(\.outcome)
         XCTAssertEqual(afterRetry, [.confirmed])
+    }
+
+    func testARateLimitOrATimeoutIsNotKeptAsARefusal() async throws {
+        let cases: [(status: Int, message: String, creates: Int, outcome: ExportReceipt.Outcome)] = [
+            // No automatic retry: GitHub named no wait, and it asks for at least a minute.
+            (403, "API rate limit exceeded for user ID 1.", 1, .uncertain),
+            (408, "Request timeout", 3, .uncertain),
+            (403, "Resource not accessible by personal access token", 1, .failed)
+        ]
+        for expected in cases {
+            let issue = makeRetryFixtureIssue()
+            let receiptStore = StubExportReceiptStore()
+            let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+            let creates = answerCreates(with: [expected.status, expected.status, expected.status], message: expected.message)
+
+            do {
+                _ = try await provider.export(
+                    issues: [issue], session: makeRetryFixtureSession(issue: issue), configuration: makeRetryFixtureConfiguration()
+                )
+                XCTFail("The export has to fail.")
+            } catch is AppError {}
+
+            XCTAssertEqual(creates(), expected.creates, expected.message)
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [expected.outcome], expected.message)
+        }
     }
 
     func testARefusalAfterAnUnclearAttemptStaysUncertain() async throws {

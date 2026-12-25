@@ -1,17 +1,22 @@
 import Foundation
 
 actor ExportService: IssueExporting {
+    private let receiptStore: any ExportReceiptStoring
     private let gitHubProvider: GitHubExportProvider
     private let jiraProvider: JiraExportProvider
     private let similarIssueReviewService: SimilarIssueReviewService
 
     init(
-        gitHubProvider: GitHubExportProvider = GitHubExportProvider(),
-        jiraProvider: JiraExportProvider = JiraExportProvider(),
+        receiptStorageURL: URL = ExportReceiptStore.defaultStorageURL,
+        trackerSession: URLSession? = nil,
         similarIssueReviewService: SimilarIssueReviewService = SimilarIssueReviewService()
     ) {
-        self.gitHubProvider = gitHubProvider
-        self.jiraProvider = jiraProvider
+        // One store for both trackers. A store saves the whole file from what it has in memory,
+        // so a second one would drop the receipts that the first one added.
+        let receiptStore = ExportReceiptStore(storageURL: receiptStorageURL)
+        self.receiptStore = receiptStore
+        gitHubProvider = GitHubExportProvider(session: trackerSession, receiptStore: receiptStore)
+        jiraProvider = JiraExportProvider(session: trackerSession, receiptStore: receiptStore)
         self.similarIssueReviewService = similarIssueReviewService
     }
 
@@ -104,6 +109,6 @@ actor ExportService: IssueExporting {
     }
 
     func exportHistory() async throws -> [ExportReceipt] {
-        try await ExportReceiptStore().allReceipts()
+        try await receiptStore.allReceipts()
     }
 }

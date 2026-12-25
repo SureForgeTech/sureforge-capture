@@ -76,9 +76,10 @@ enum TrackerExportSupport {
         return " Wait a moment and try again."
     }
 
-    /// Whether an HTTP status warrants a retry (secondary rate limit / server error).
+    /// Whether an HTTP status warrants a retry (request timeout / secondary rate limit /
+    /// server error). None of them is an answer about the issue itself.
     static func isTransientStatus(_ status: Int) -> Bool {
-        status == 429 || (500...599).contains(status)
+        status == 408 || status == 429 || (500...599).contains(status)
     }
 
     /// Backoff before the next retry: honor `Retry-After` if present, else

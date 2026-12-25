@@ -114,4 +114,103 @@ final class ExportReceiptStoreTests: XCTestCase {
 
         XCTAssertEqual(receipts.map(\.outcome), [.uncertain])
     }
+
+    func testDeletingTheFileAlsoForgetsTheHistoryInMemory() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let storageURL = dir.appendingPathComponent("export-receipts.json")
+        let store = ExportReceiptStore(storageURL: storageURL)
+        try await store.markPending(fingerprint: "old", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+
+        // What Delete Local Data does while the app keeps running.
+        try FileManager.default.removeItem(at: storageURL)
+
+        let afterDeletion = try await store.allReceipts()
+        XCTAssertEqual(afterDeletion, [])
+        try await store.markPending(fingerprint: "new", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+        let saved = try await ExportReceiptStore(storageURL: storageURL).allReceipts()
+        XCTAssertEqual(saved.map(\.fingerprint), ["new"])
+    }
+
+    func testExportsToBothTrackersKeepEachOthersReceiptsAcrossARestart() async throws {
+        let dir = makeTempDir()
+        let trackerSession = makeMockURLSession()
+        defer {
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let trackers = answerWithNewTrackerIssues()
+        let storageURL = dir.appendingPathComponent("export-receipts.json")
+        let issues = [makeExportIssue("First"), makeExportIssue("Second")]
+        let session = makeExportSession(issues: issues)
+        let service = ExportService(receiptStorageURL: storageURL, trackerSession: trackerSession)
+
+        _ = try await service.exportToGitHub(issues: [issues[0]], session: session, configuration: gitHubConfiguration)
+        let sentToJira = try await service.exportToJira(issues: [issues[0]], session: session, configuration: jiraConfiguration)
+        _ = try await service.exportToGitHub(issues: [issues[1]], session: session, configuration: gitHubConfiguration)
+
+        let saved = try await ExportReceiptStore(storageURL: storageURL).allReceipts()
+        XCTAssertEqual(saved.filter { $0.destination == .github }.count, 2)
+        XCTAssertEqual(saved.filter { $0.destination == .jira }.map(\.sourceIssueID), [issues[0].id])
+
+        let reopened = ExportService(receiptStorageURL: storageURL, trackerSession: trackerSession)
+        let sentAgain = try await reopened.exportToJira(issues: [issues[0]], session: session, configuration: jiraConfiguration)
+
+        XCTAssertEqual(sentAgain.map(\.remoteIdentifier), sentToJira.map(\.remoteIdentifier))
+        XCTAssertEqual(trackers.createCount(.jira), 1, "Sending the issue again must not create a second one.")
+    }
+
+    private let gitHubConfiguration = GitHubExportConfiguration(
+        token: "fixture-github-token", owner: "acme", repository: "app", labels: []
+    )
+    private let jiraConfiguration = JiraExportConfiguration(
+        baseURL: URL(string: "https://acme.atlassian.net")!, email: "you@example.com", apiToken: "fixture-jira-token",
+        projectKey: "FM", issueType: "Task"
+    )
+
+    private func makeExportIssue(_ title: String) -> ExtractedIssue {
+        ExtractedIssue(title: title, category: .bug, summary: "Summary", evidenceExcerpt: "Evidence", timestamp: nil)
+    }
+
+    private func makeExportSession(issues: [ExtractedIssue]) -> TranscriptSession {
+        TranscriptSession(
+            createdAt: Date(), transcript: "Transcript", duration: 6, model: "whisper-1", languageHint: nil, prompt: nil,
+            issueExtraction: IssueExtractionResult(summary: "Summary", issues: issues)
+        )
+    }
+
+    /// Accepts every create with a new number, and finds nothing in a search.
+    private func answerWithNewTrackerIssues() -> TrackerCreates {
+        let creates = TrackerCreates()
+        MockURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            let destination: ExportDestination = url.host == "api.github.com" ? .github : .jira
+            let body: String
+            if url.path.contains("/search/") {
+                body = #"{"items":[],"issues":[]}"#
+            } else {
+                let number = creates.add(destination)
+                body = #"{"id":"1","number":\#(number),"html_url":"https://github.com/acme/app/issues/\#(number)","key":"FM-\#(number)"}"#
+            }
+            return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        return creates
+    }
+}
+
+private final class TrackerCreates: @unchecked Sendable {
+    private let lock = NSLock()
+    private var counts: [ExportDestination: Int] = [:]
+
+    func add(_ destination: ExportDestination) -> Int {
+        lock.withLock {
+            counts[destination, default: 0] += 1
+            return counts[destination, default: 0]
+        }
+    }
+
+    func createCount(_ destination: ExportDestination) -> Int {
+        lock.withLock { counts[destination, default: 0] }
+    }
 }
