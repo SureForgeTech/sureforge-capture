@@ -1786,6 +1786,83 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.appState.status.phase, .success)
     }
 
+    /// What the session shows after the app is closed and opened again.
+    private func reopenedSession(_ harness: AppStateHarness, id: UUID) throws -> TranscriptSession {
+        let store = TranscriptStore(storageURL: harness.rootDirectoryURL.appendingPathComponent("sessions.json"))
+        return try XCTUnwrap(store.session(with: id))
+    }
+
+    func testAFailedIssueExtractionStaysWithTheSessionUntilARetrySucceeds() async throws {
+        let harness = AppStateHarness(autoExtractIssues: true)
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        harness.audioRecorder.stopResults = [.success(try harness.makeRecordedAudio(fileName: "failed-extraction"))]
+        await harness.transcriptionClient.enqueue(
+            .success(TranscriptionResult(text: "The submit button clips.", segments: []))
+        )
+        await harness.issueExtractionService.setError(AppError.openAIRequestRejected("private-detail"))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        let sessionID = try XCTUnwrap(harness.appState.currentTranscript?.id)
+        let failed = try reopenedSession(harness, id: sessionID)
+        XCTAssertEqual(failed.transcript, "The submit button clips.")
+        XCTAssertFalse(failed.requiresTranscriptionRetry)
+        XCTAssertEqual(
+            failed.issueExtractionFailure?.statusMessage,
+            "The transcript is ready, but issue extraction failed. You can retry it."
+        )
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(failed), as: UTF8.self).contains("private-detail"))
+        XCTAssertEqual(harness.appState.displayedTranscript?.issueExtractionFailure, failed.issueExtractionFailure)
+        XCTAssertFalse(harness.appState.isUnsaved(sessionID))
+
+        await harness.issueExtractionService.setError(AppError.rateLimited(retryAfter: nil))
+        await harness.appState.extractIssuesForDisplayedTranscript()
+        XCTAssertEqual(try reopenedSession(harness, id: sessionID).issueExtractionFailure?.reason, .rateLimited)
+
+        await harness.issueExtractionService.setResult(IssueExtractionResult(summary: "One issue.", issues: []))
+        await harness.appState.extractIssuesForDisplayedTranscript()
+
+        let retried = try reopenedSession(harness, id: sessionID)
+        XCTAssertNil(retried.issueExtractionFailure)
+        XCTAssertEqual(retried.issueExtraction?.summary, "One issue.")
+        XCTAssertNil(harness.appState.displayedTranscript?.issueExtractionFailure)
+
+        await harness.issueExtractionService.setError(AppError.networkFailure)
+        await harness.appState.extractIssuesForDisplayedTranscript()
+        let kept = try reopenedSession(harness, id: sessionID)
+        XCTAssertEqual(kept.issueExtraction?.summary, "One issue.", "Earlier issues are still valid.")
+        XCTAssertNil(kept.issueExtractionFailure)
+    }
+
+    func testAFailedTranscriptionStillShowsItsKeptAudioAfterReopeningUntilARetrySucceeds() async throws {
+        let harness = AppStateHarness(autoExtractIssues: true)
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        harness.audioRecorder.stopResults = [.success(try harness.makeRecordedAudio(fileName: "failed-transcription"))]
+        await harness.transcriptionClient.enqueue(.failure(AppError.networkFailure))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        let sessionID = try XCTUnwrap(harness.transcriptStore.sessions.first?.id)
+        let failed = try reopenedSession(harness, id: sessionID)
+        XCTAssertTrue(failed.requiresTranscriptionRetry)
+        XCTAssertTrue(failed.transcriptionRetryMessage(for: .openAI)?.hasPrefix("Recording saved locally.") == true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(failed.pendingTranscriptionAudioURL).path))
+        XCTAssertNil(failed.issueExtractionFailure)
+
+        await harness.transcriptionClient.enqueue(.success(TranscriptionResult(text: "Recovered.", segments: [])))
+        await harness.issueExtractionService.setError(AppError.networkTimeout)
+        await harness.appState.retryPendingTranscription(for: sessionID)
+
+        let retried = try reopenedSession(harness, id: sessionID)
+        XCTAssertFalse(retried.requiresTranscriptionRetry)
+        XCTAssertEqual(retried.transcript, "Recovered.")
+        XCTAssertEqual(retried.issueExtractionFailure?.reason, .connection)
+    }
+
     func testExtractIssuesWithoutAPIKeyFailsAndOpensSettings() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }

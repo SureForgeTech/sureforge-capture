@@ -53,6 +53,46 @@ struct PendingTranscriptionBanner: View {
         return "These sessions were recorded successfully and kept in the library because transcription could not finish. Open the latest one to retry after fixing the \(provider.displayName) setup."
     }
 }
+
+/// Shown at the top of a session whose transcript is ready while its issue extraction failed (#1481).
+struct IssueExtractionFailureNotice: View {
+    let session: TranscriptSession
+    @ObservedObject var appState: AppState
+
+    var body: some View {
+        if !session.requiresTranscriptionRetry, let failure = session.issueExtractionFailure {
+            HStack(alignment: .center, spacing: 10) {
+                Label(failure.statusMessage, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("issue-extraction-failure")
+
+                Spacer()
+
+                if appState.needsAPIKeySetup {
+                    Button("Open Settings") {
+                        appState.openSettings()
+                    }
+                } else {
+                    Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
+                        appState.selectedTranscriptID = session.id
+                        Task {
+                            await appState.extractIssuesForDisplayedTranscript()
+                        }
+                    }
+                    .disabled(isExtracting)
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private var isExtracting: Bool {
+        appState.isExtractingIssues(for: session)
+    }
+}
+
 struct TranscriptQualityFindingsView: View {
     let findings: [TranscriptQualityFinding]
 

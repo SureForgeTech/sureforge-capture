@@ -143,6 +143,8 @@ struct ReviewWorkspaceShell<
                 }
                 .font(.footnote)
             }
+
+            IssueExtractionFailureNotice(session: session, appState: appState)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
