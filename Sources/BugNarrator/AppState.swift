@@ -950,7 +950,8 @@ final class AppState: ObservableObject {
         request: TranscriptionRequest
     ) {
         if let failureReason = transcriptionRecovery.preservableStopFailureReason(for: error),
-           let recordedAudio = recordingSessionController.pendingRecordedAudioSnapshot {
+           let recordedAudio = recordingSessionController.pendingRecordedAudioSnapshot,
+           !isAudioOnlyInSourceFiles(recordedAudio) {
             preserveRetryableSession(
                 from: recordingSession,
                 recordedAudio: recordedAudio,
@@ -969,13 +970,20 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// True when the combined file holds nothing but a file it was made from does.
+    /// Keeping only the combined file would then lose the recording.
+    private func isAudioOnlyInSourceFiles(_ recordedAudio: RecordedAudio) -> Bool {
+        !InterruptedRecordingAudio.mayHoldAudio(at: recordedAudio.fileURL)
+            && recordedAudio.replacedFileURLs.contains(where: InterruptedRecordingAudio.mayHoldAudio)
+    }
+
     /// Ends a session whose stop failed without deleting anything that was
     /// captured: the audio, screenshots and draft stay for a Retry from the session
     /// library. Only a session that captured nothing is removed. Returns what to
     /// tell the user was kept.
     private func keepUnfinishedRecording(_ stoppedSession: RecordingSessionDraft) -> String? {
         let session = recordingSessionController.activeRecordingSession ?? stoppedSession
-        let audioFileURLs = recordingSessionController.pendingRecordedAudioSnapshot.map { [$0.fileURL] }
+        let audioFileURLs = recordingSessionController.pendingRecordedAudioSnapshot.map { [$0.fileURL] + $0.replacedFileURLs }
             ?? artifactsService.interruptedAudioURLs(for: session)
         let hasAudio = audioFileURLs.contains(where: InterruptedRecordingAudio.mayHoldAudio)
         let hasEvidence = !session.screenshots.isEmpty || !session.markers.isEmpty
