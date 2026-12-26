@@ -64,6 +64,10 @@ final class SessionLibraryController: ObservableObject {
         return transcriptStore.session(with: sessionID)
     }
 
+    func isInHistory(_ sessionID: UUID) -> Bool {
+        transcriptStore.libraryEntries.contains { $0.id == sessionID }
+    }
+
     func editableSession(with sessionID: UUID) -> TranscriptSession? {
         sessionSnapshot(with: sessionID)
     }
@@ -216,17 +220,22 @@ final class SessionLibraryController: ObservableObject {
         stageCurrentTranscript(session)
     }
 
+    /// `savesUnsavedSession` also saves a session that is only in memory, so the caller
+    /// may delete its audio afterwards. A session that was deleted meanwhile is in
+    /// neither place and is not saved again.
     func persistUpdatedSession(
         _ session: TranscriptSession,
         updatedAt: Date = Date(),
-        autoCopyTranscript: Bool = false
+        autoCopyTranscript: Bool = false,
+        savesUnsavedSession: Bool = false
     ) throws {
         var session = session
         session.updatedAt = updatedAt
 
+        let isInMemory = currentTranscript?.id == session.id
         currentTranscript = session
 
-        if transcriptStore.session(with: session.id) != nil {
+        if transcriptStore.session(with: session.id) != nil || (savesUnsavedSession && isInMemory) {
             try transcriptStore.add(session)
         }
 

@@ -131,7 +131,12 @@ final class RetryPostTranscriptionResultHandler {
             transcriptionRecovery.finishRetry()
             statusPresenter.presentTranscriptWindow()
             recordingSessionController.endActivity()
-            statusPresenter.presentSuccess()
+            // Another session was edited, or this one was deleted, during the retry.
+            if transcriptionRecovery.isInHistory(context.session.id) {
+                statusPresenter.presentSuccess()
+            } else {
+                statusPresenter.presentTranscriptNotSaved()
+            }
 
         case .persistenceFailure(_, let error):
             transcriptionRecovery.finishRetry()
@@ -143,10 +148,15 @@ final class RetryPostTranscriptionResultHandler {
             transcriptionRecovery.finishRetry()
             recordingSessionController.endActivity()
             postTranscriptionFailurePresenter.present(error, operation: .retryTranscription)
+            if !transcriptionRecovery.isInHistory(context.session.id) {
+                statusPresenter.presentTranscriptNotSaved()
+            }
         }
     }
 
     private func cleanupPreservedRetryAudio(for context: PendingTranscriptionRetryContext) {
+        // Without the transcript in the history, this is the only copy on disk.
+        guard transcriptionRecovery.isInHistory(context.session.id) else { return }
         transcriptionRecovery.cleanupPreservedRetryAudioIfNeeded(
             at: context.audioFileURL,
             debugMode: debugMode()

@@ -99,6 +99,10 @@ final class SessionLibraryStatusPresenter {
         errorPresenter.setStatus(.error("This recording has a transcript that is not saved yet, and it uses the same screenshots. Save or delete that transcript first."))
     }
 
+    func presentUnfinishedRecordingAlreadyTranscribed() {
+        errorPresenter.setStatus(.error("This recording has a transcript that is not saved yet. Choose Save to History first. Deleting that transcript also deletes the recording."))
+    }
+
     func presentUnfinishedRecordingDeletionFailure(_ error: Error) {
         errorPresenter.setStatus(.error("The unfinished recording could not be deleted completely. \(error.localizedDescription)"))
     }

@@ -643,8 +643,13 @@ final class AppState: ObservableObject {
         // A retry drives the status to .transcribing; it must not overwrite a live
         // recording or join another transcription, which would block Stop/Cancel.
         // The status alone is not enough: copying a transcript replaces it.
-        guard !localServerControlsDisabled,
-              transcriptionRecovery.beginRetry(for: recovered.draft.sessionID) else { return }
+        guard !localServerControlsDisabled else { return }
+        // A finished transcript that is only in memory would be replaced.
+        if isUnsaved(recovered.draft.sessionID), currentTranscript?.requiresTranscriptionRetry == false {
+            sessionLibraryStatusPresenter.presentUnfinishedRecordingAlreadyTranscribed()
+            return
+        }
+        guard transcriptionRecovery.beginRetry(for: recovered.draft.sessionID) else { return }
         let recovery = RecoveredRecordingDraftRecovery(artifactsService: artifactsService)
         retryTranscriptionStatusPresenter.presentRetryStarted(
             progressMessage: recordingStatusMessages.transcriptionRetryProgressMessage()
@@ -670,6 +675,11 @@ final class AppState: ObservableObject {
                 result: result
             )
             try transcriptStore.add(session)
+            // The library shows an unsaved copy first, and saving that copy later would
+            // replace this transcript.
+            if currentTranscript?.id == session.id {
+                sessionLibrary.setCurrentTranscript(session)
+            }
             sessionLibrary.selectedTranscriptID = session.id
         }
         transcriptionRecovery.finishRetry()
@@ -907,7 +917,11 @@ final class AppState: ObservableObject {
     private func prepareErrorPresentationSideEffects() {
         recordingSessionController.stopTimer(resetElapsed: status.phase == .recording)
         recordingSessionController.endActivity()
-        cleanupPendingRecordedAudioIfNeeded()
+        // The error can come from another session, for example a failed save, while this
+        // recording is still being transcribed. Its audio belongs to the stop.
+        if !recordingSessionController.isStoppingSession {
+            cleanupPendingRecordedAudioIfNeeded()
+        }
         issueExtractionController.clearProgress()
         issueExportController.clearProgress()
     }
@@ -936,7 +950,8 @@ final class AppState: ObservableObject {
         request: TranscriptionRequest
     ) {
         if let failureReason = transcriptionRecovery.preservableStopFailureReason(for: error),
-           let recordedAudio = recordingSessionController.pendingRecordedAudioSnapshot {
+           let recordedAudio = recordingSessionController.pendingRecordedAudioSnapshot,
+           !isAudioOnlyInSourceFiles(recordedAudio) {
             preserveRetryableSession(
                 from: recordingSession,
                 recordedAudio: recordedAudio,
@@ -955,13 +970,20 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// True when the combined file holds nothing but a file it was made from does.
+    /// Keeping only the combined file would then lose the recording.
+    private func isAudioOnlyInSourceFiles(_ recordedAudio: RecordedAudio) -> Bool {
+        !InterruptedRecordingAudio.mayHoldAudio(at: recordedAudio.fileURL)
+            && recordedAudio.replacedFileURLs.contains(where: InterruptedRecordingAudio.mayHoldAudio)
+    }
+
     /// Ends a session whose stop failed without deleting anything that was
     /// captured: the audio, screenshots and draft stay for a Retry from the session
     /// library. Only a session that captured nothing is removed. Returns what to
     /// tell the user was kept.
     private func keepUnfinishedRecording(_ stoppedSession: RecordingSessionDraft) -> String? {
         let session = recordingSessionController.activeRecordingSession ?? stoppedSession
-        let audioFileURLs = recordingSessionController.pendingRecordedAudioSnapshot.map { [$0.fileURL] }
+        let audioFileURLs = recordingSessionController.pendingRecordedAudioSnapshot.map { [$0.fileURL] + $0.replacedFileURLs }
             ?? artifactsService.interruptedAudioURLs(for: session)
         let hasAudio = audioFileURLs.contains(where: InterruptedRecordingAudio.mayHoldAudio)
         let hasEvidence = !session.screenshots.isEmpty || !session.markers.isEmpty
@@ -969,8 +991,12 @@ final class AppState: ObservableObject {
         if hasAudio {
             // Lets go of the finished file without deleting it.
             recordingSessionController.keepPendingRecordedAudio()
-        } else if !hasEvidence, !settingsStore.debugMode {
-            artifactsService.removeArtifactsDirectory(at: session.artifactsDirectoryURL)
+        } else {
+            // Only a file that certainly holds no audio.
+            cleanupPendingRecordedAudioIfNeeded()
+            if !hasEvidence, !settingsStore.debugMode {
+                artifactsService.removeArtifactsDirectory(at: session.artifactsDirectoryURL)
+            }
         }
         recordingSessionController.clearActiveRecordingSession()
         prepareErrorPresentationSideEffects()

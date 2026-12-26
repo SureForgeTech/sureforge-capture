@@ -38,7 +38,7 @@
       "brace-expansion": "1.1.21"
     },
     "postcss": "8.5.26",
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.1.8",
     "qs": "6.16.1",
     "sockjs": {
       "uuid": "14.0.0"
