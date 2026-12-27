@@ -691,10 +691,10 @@ final class ProviderFailureGuidanceTests: XCTestCase {
             text: "The failure happened."
         )
 
-        XCTAssertEqual(guidance?.title, ProviderFailureGuidance.settingsUpdatedTitle)
-        XCTAssertEqual(guidance?.headline, "Provider settings updated.")
+        XCTAssertEqual(guidance.title, ProviderFailureGuidance.settingsUpdatedTitle)
+        XCTAssertEqual(guidance.headline, "Provider settings updated.")
         XCTAssertTrue(
-            guidance?.text.contains("configured now") ?? false,
+            guidance.text.contains("configured now"),
             "The person fixed the credential, so the app says so."
         )
     }
