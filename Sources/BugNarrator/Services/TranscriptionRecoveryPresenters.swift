@@ -140,7 +140,8 @@ final class RetryableSessionPreservationPresenter {
         errorPresenter.logAppError(appError, context: "preserve_retryable_session", operation: .transcription)
         errorPresenter.setStatus(
             .error(
-                retryableSession.transcriptionRetryMessage(for: currentProvider)
+                retryableSession.pendingTranscription?.failureReason
+                    .liveStatusMessage(for: appError, provider: currentProvider)
                     ?? appError.userMessage(for: currentProvider)
             ),
             error: appError

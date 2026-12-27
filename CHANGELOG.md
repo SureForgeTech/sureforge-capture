@@ -3,6 +3,7 @@
 ## Unreleased
 - [FIX] One table decides what every provider failure says: a refused request keeps the provider's reason on the menu bar, the recording panel, the notice, the session list and the session library, never says that the provider is configured now, and opens Settings on the AI Engines pane (#1504).
 - [FIX] A rejected key that is still saved is no longer called "configured now": the app says so only after the provider, its key or its address changed (#1504).
+- [FIX] When the provider refuses a transcription, its reason stays visible after the recording is saved and after a retry, instead of "is ready; retry" (#1504).
 - [FIX] The welcome tour cannot change the provider while a recording, a transcription or an issue extraction is in progress, so a recording cannot be sent to another service than the one it was started with (#1504).
 
 

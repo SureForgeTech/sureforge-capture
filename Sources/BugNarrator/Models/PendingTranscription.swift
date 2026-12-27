@@ -100,6 +100,29 @@ enum PendingTranscriptionFailureReason: String, Codable, Equatable {
         retryMessage(for: .openAI)
     }
 
+    /// The error to show while the failure is live.
+    ///
+    /// Only the kind of failure is saved, but a refusal carries the provider's
+    /// own reason, and every surface shows it while the app still has it
+    /// (#1504).
+    func liveAppError(for error: Error?) -> AppError {
+        if self == .providerSetup, let refusal = error as? AppError, case .providerRefusedRequest = refusal {
+            return refusal
+        }
+
+        return appError
+    }
+
+    /// The message to show while the failure is live: a refusal says what the
+    /// provider answered, and that the recording is kept (#1504).
+    func liveStatusMessage(for error: AppError, provider: AIProvider) -> String {
+        if case .providerRefusedRequest = error {
+            return "Recording saved locally. \(error.userMessage(for: provider))"
+        }
+
+        return retryMessage(for: provider)
+    }
+
     var appError: AppError {
         switch self {
         case .missingAPIKey:

@@ -1341,6 +1341,46 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason, .providerSetup)
     }
 
+    /// The provider's reason must survive the saving of the recording, on the
+    /// first failure and on a retry; only the kind of failure is saved (#1504).
+    func testARefusedTranscriptionKeepsTheReasonOnTheLiveSurfacesAndOpensSettings() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+
+        var settingsWindowCount = 0
+        harness.appState.showSettingsWindow = {
+            settingsWindowCount += 1
+        }
+        let refusal = AppError.providerRefusedRequest("Unsupported country, region, or territory.")
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "refused-on-stop")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
+        harness.settingsStore.aiProvider = .openAI
+        await harness.transcriptionClient.enqueue(.failure(refusal))
+        await harness.transcriptionClient.enqueue(.failure(refusal))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        func assertTheRefusalIsShown(_ moment: String) {
+            XCTAssertEqual(harness.appState.currentError, refusal, moment)
+            let message = harness.appState.userFacingStatusMessage ?? ""
+            XCTAssertTrue(message.contains("Unsupported country, region, or territory."), "\(moment): \(message)")
+            XCTAssertTrue(message.contains("Recording saved locally."), "\(moment): \(message)")
+            XCTAssertFalse(message.contains("is ready"), "\(moment): \(message)")
+            XCTAssertEqual(harness.appState.providerFailureSettingsPane, .aiEngines, moment)
+        }
+
+        assertTheRefusalIsShown("After the stop")
+        XCTAssertEqual(settingsWindowCount, 1)
+        let session = try XCTUnwrap(harness.transcriptStore.sessions.first)
+        XCTAssertEqual(session.pendingTranscription?.failureReason, .providerSetup)
+
+        await harness.appState.retryPendingTranscription(for: session.id)
+
+        assertTheRefusalIsShown("After the retry")
+        XCTAssertEqual(settingsWindowCount, 2)
+    }
+
     func testStopSessionWithParakeetUsesLocalProviderRequest() async throws {
         let harness = AppStateHarness(apiKey: "fixture-openai-key")
         defer { harness.cleanup() }

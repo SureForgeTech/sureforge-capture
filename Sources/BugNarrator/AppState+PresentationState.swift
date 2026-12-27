@@ -17,6 +17,11 @@ extension AppState {
         if status.phase == .error || status.phase == .idle,
            let pendingSession = transcriptStore.latestPendingTranscriptionSession {
             let provider = settingsStore.aiProvider
+            if case .providerRefusedRequest = currentError {
+                // The recording failed because the provider refused it, so the
+                // app must not call the provider ready (#1504).
+                return status.detail
+            }
             if needsAPIKeySetup || rejectedCredentialStillStands {
                 return settingsStore.aiProviderCompatibilityIssue
                     ?? currentError?.userMessage(for: provider)

@@ -985,7 +985,8 @@ final class AppState: ObservableObject {
                 from: recordingSession,
                 recordedAudio: recordedAudio,
                 request: request,
-                failureReason: failureReason
+                failureReason: failureReason,
+                error: error
             )
             return
         }
@@ -1059,13 +1060,16 @@ final class AppState: ObservableObject {
         from recordingSession: RecordingSessionDraft,
         recordedAudio: RecordedAudio,
         request: TranscriptionRequest,
-        failureReason: PendingTranscriptionFailureReason
+        failureReason: PendingTranscriptionFailureReason,
+        error: Error? = nil
     ) {
+        let liveError = failureReason.liveAppError(for: error)
         switch transcriptionRecovery.preserveRetryableSession(
             from: recordingSession,
             recordedAudio: recordedAudio,
             request: request,
-            failureReason: failureReason
+            failureReason: failureReason,
+            error: error
         ) {
         case .preserved(let retryableSession, let appError):
             recordingSessionController.clearActiveRecordingSession()
@@ -1080,7 +1084,7 @@ final class AppState: ObservableObject {
             retryableSessionPreservationPresenter.presentPersistenceFailure(
                 error,
                 retryableSession: retryableSession,
-                recoveryAppError: failureReason.appError
+                recoveryAppError: liveError
             )
 
         case .preservationFailure(let error):

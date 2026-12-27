@@ -198,16 +198,14 @@ final class TranscriptionRecoveryController: ObservableObject {
 
         finishRetry()
 
+        let liveError = failureReason.liveAppError(for: error)
         let attemptMessage = pendingTranscription.attemptCount >= 2
             ? " This session has been retried \(pendingTranscription.attemptCount + 1) times."
             : ""
         return PendingTranscriptionRetryFailure(
             session: session,
-            appError: failureReason.appError,
-            statusMessage: (
-                session.transcriptionRetryMessage(for: provider)
-                    ?? failureReason.appError.userMessage(for: provider)
-            ) + attemptMessage
+            appError: liveError,
+            statusMessage: failureReason.liveStatusMessage(for: liveError, provider: provider) + attemptMessage
         )
     }
 
@@ -215,7 +213,8 @@ final class TranscriptionRecoveryController: ObservableObject {
         from recordingSession: RecordingSessionDraft,
         recordedAudio: RecordedAudio,
         request: TranscriptionRequest,
-        failureReason: PendingTranscriptionFailureReason
+        failureReason: PendingTranscriptionFailureReason,
+        error: Error? = nil
     ) -> RetryableSessionPreservationResult {
         do {
             let preservedAudioURL = try preserveRecordedAudioForRetry(
@@ -232,9 +231,9 @@ final class TranscriptionRecoveryController: ObservableObject {
 
             do {
                 try sessionLibrary.persistRetryableSession(retryableSession)
-            } catch {
+            } catch let persistenceError {
                 sessionLibrary.stageCurrentTranscript(retryableSession)
-                return .persistenceFailure(session: retryableSession, error: error)
+                return .persistenceFailure(session: retryableSession, error: persistenceError)
             }
 
             transcriptionLogger.warning(
@@ -245,7 +244,7 @@ final class TranscriptionRecoveryController: ObservableObject {
                     "failure_reason": failureReason.rawValue
                 ]
             )
-            return .preserved(session: retryableSession, appError: failureReason.appError)
+            return .preserved(session: retryableSession, appError: failureReason.liveAppError(for: error))
         } catch {
             return .preservationFailure(error)
         }
