@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Plain values, so the request travels without dragging a view type into
 /// the app state.
-enum SettingsPaneRequest: String, Equatable, Hashable {
+enum SettingsPaneRequest: String, Hashable {
     /// The AI Engines pane, where the provider credential and the local
     /// transcription download are.
     case aiEngines

@@ -165,7 +165,7 @@ enum OnboardingFlow {
     /// one is in use; a person without one must be offered a choice. The two
     /// are different states, so the state is decided here and the view only
     /// renders it.
-    enum ProviderStepState: Equatable, Sendable {
+    enum ProviderStepState: Equatable {
         /// A working provider is already configured.
         case inUse(providerName: String)
         /// Nothing usable is configured yet, so the choice is offered.
@@ -193,7 +193,7 @@ enum OnboardingFlow {
 /// existing setter and open the AI Engines pane, where the download (Local
 /// Parakeet) or the key field (OpenAI) is. Nothing is downloaded and nothing
 /// is sent by choosing one — that needs a further click in the pane.
-enum OnboardingProviderChoice: String, CaseIterable, Identifiable, Equatable, Sendable {
+enum OnboardingProviderChoice: String, CaseIterable, Identifiable {
     /// Free transcription on this Mac: no key, nothing uploaded, a model download.
     case localParakeet
     /// The user's own OpenAI key: the audio goes to OpenAI, and OpenAI bills them.

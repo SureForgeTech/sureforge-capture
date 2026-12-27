@@ -17,13 +17,10 @@ struct PendingTranscriptionBanner: View {
     /// Settings just because they have no key.
     static func needsProviderSetup(for reasons: [PendingTranscriptionFailureReason]) -> Bool {
         reasons.contains { reason in
-            switch reason {
-            case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerSetup:
-                return true
-            case .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted,
-                 .providerRejected, .transcriptionFailure, .emptyTranscript, .crashRecovery:
-                return false
-            }
+            reason == .missingAPIKey
+                || reason == .invalidAPIKey
+                || reason == .revokedAPIKey
+                || reason == .providerSetup
         }
     }
 
@@ -80,7 +77,7 @@ struct PendingTranscriptionBanner: View {
 
 /// The buttons the issue-extraction failure notice offers, in the order it
 /// shows them (#1504).
-enum IssueExtractionFailureAction: String, CaseIterable, Equatable, Hashable {
+enum IssueExtractionFailureAction: String, Hashable {
     /// Opens the AI Engines pane, where the provider credential is.
     case openSettings
     /// Runs issue extraction for this session again.
