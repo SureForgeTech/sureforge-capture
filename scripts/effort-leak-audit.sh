@@ -141,13 +141,17 @@ if [[ -n "${GITHUB_ACTIONS:-}" && -n "${GH_TOKEN:-}" ]]; then
   if [[ -n "$diag_run" ]]; then
     diag_job="$(gh run view "$diag_run" --repo "$REPO" --json jobs --jq '[.jobs[] | select(.name == "macos-build-and-test")][0].databaseId // empty' 2>/dev/null || true)"
   fi
+  echo "::notice::1504-diag repo=$REPO run=$diag_run job=$diag_job"
   if [[ -n "$diag_job" ]]; then
     diag_log="$(mktemp)"
-    if gh api "repos/$REPO/actions/jobs/$diag_job/logs" >"$diag_log" 2>/dev/null; then
-      grep -E 'warning:' "$diag_log" | grep -E '/(Sources|Tests)/' | grep -v 'appintentsmetadataprocessor' | sort -u | while IFS= read -r diag_warning; do
-        echo "::error::${diag_warning//%/%25}"
-      done || true
-    fi
+    diag_status="$(curl -sSL --max-time 120 -o "$diag_log" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/actions/jobs/$diag_job/logs" 2>/dev/null || true)"
+    echo "::notice::1504-diag log_status=$diag_status bytes=$(wc -c <"$diag_log")"
+    diag_warnings="$(grep -E 'warning:' "$diag_log" 2>/dev/null | grep -E '/(Sources|Tests)/' | grep -v 'appintentsmetadataprocessor' | sort -u || true)"
+    echo "::notice::1504-diag warning_lines=$(printf '%s' "$diag_warnings" | grep -c . || true)"
+    while IFS= read -r diag_warning; do
+      [[ -z "$diag_warning" ]] && continue
+      echo "::error::${diag_warning//%/%25}"
+    done <<<"$diag_warnings"
   fi
 fi
 
