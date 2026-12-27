@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [SECURITY] The docs site dependency lockfile now resolves `domutils` 4.1.0 through a local compatibility wrapper that restores the legacy `isTag` helper for older Cheerio/RenderKid consumers, and `parse5` 8.1.1, to clear the open Dependabot alerts (#1508).
 - [FEATURE] Each extracted issue shows whether its export to GitHub or Jira is confirmed, not confirmed or refused, or that you marked it as a duplicate afterwards, with a link to the tracker issue or what to do next, also after the app is reopened (#1482).
 - [FIX] An issue that was already sent is also recognized when the repository's or project's ID became known only later, so sending it again does not create a second one. When earlier exports of an issue are still open, each of them is looked for in the tracker first (#1482).
 - [FIX] Exporting to GitHub and to Jira in the same run no longer drops the saved results of the other one. A dropped result lost its link, and sending that issue again after a restart could create a second copy in the tracker. Deleting the local data now also clears the export history of the running app (#1482).
