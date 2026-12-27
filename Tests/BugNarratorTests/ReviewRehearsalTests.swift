@@ -29,13 +29,13 @@ final class ReviewRehearsalTests: XCTestCase {
 
         let recording = try XCTUnwrap(harness.appState.activeRecordingSession)
         XCTAssertEqual(recording.screenshots.count, 2, "Both captures must belong to the recording.")
-        let exportScreenshot = try XCTUnwrap(recording.screenshots.first)
-        let emptyStateScreenshot = try XCTUnwrap(recording.screenshots.last)
+        let firstScreenshot = try XCTUnwrap(recording.screenshots.first)
+        let secondScreenshot = try XCTUnwrap(recording.screenshots.last)
 
         var extraction = try XCTUnwrap(script.issueExtraction)
         XCTAssertEqual(extraction.issues.count, 3, "The rehearsal links the first and last of the sample's three issues.")
-        extraction.issues[0].relatedScreenshotIDs = [exportScreenshot.id]
-        extraction.issues[2].relatedScreenshotIDs = [emptyStateScreenshot.id]
+        extraction.issues[0].relatedScreenshotIDs = [firstScreenshot.id]
+        extraction.issues[2].relatedScreenshotIDs = [secondScreenshot.id]
         await harness.issueExtractionService.setResult(extraction)
         await harness.transcriptionClient.enqueue(
             .success(TranscriptionResult(text: script.transcript, segments: []))
@@ -54,7 +54,7 @@ final class ReviewRehearsalTests: XCTestCase {
         XCTAssertEqual(reviewed.markers.map(\.title), ["Screenshot 1", "Screenshot 2"])
         XCTAssertEqual(
             reviewed.markers.map(\.screenshotID),
-            [exportScreenshot.id, emptyStateScreenshot.id],
+            [firstScreenshot.id, secondScreenshot.id],
             "Each marker must point at its screenshot."
         )
         XCTAssertEqual(reviewed.issueCount, 3)
@@ -100,8 +100,8 @@ final class ReviewRehearsalTests: XCTestCase {
         let expectedFiles = [
             "transcript.md",
             "summary.md",
-            "screenshots/\(exportScreenshot.fileName)",
-            "screenshots/\(emptyStateScreenshot.fileName)",
+            "screenshots/\(firstScreenshot.fileName)",
+            "screenshots/\(secondScreenshot.fileName)",
             "manifest.json"
         ]
         let manifestData = try Data(contentsOf: bundleURL.appendingPathComponent("manifest.json"))
@@ -115,15 +115,29 @@ final class ReviewRehearsalTests: XCTestCase {
             "The bundle must hold the files its manifest names, and no others."
         )
 
+        // The file names alone are not enough: the exported bytes must be the
+        // captured ones, so a bundle that lost or rewrote a screenshot fails here.
+        for screenshot in reopened.screenshots {
+            let exportedBytes = try Data(
+                contentsOf: bundleURL.appendingPathComponent("screenshots/\(screenshot.fileName)")
+            )
+            let capturedBytes = try Data(contentsOf: screenshot.fileURL)
+            XCTAssertEqual(
+                exportedBytes,
+                capturedBytes,
+                "The bundle must carry the captured bytes of \(screenshot.fileName)."
+            )
+        }
+
         let transcript = try String(contentsOf: bundleURL.appendingPathComponent("transcript.md"), encoding: .utf8)
         XCTAssertTrue(transcript.contains(script.transcript))
-        XCTAssertTrue(transcript.contains("- **\(exportScreenshot.fileName)** at `00:31` linked to **Screenshot 1**"))
-        XCTAssertTrue(transcript.contains("- **\(emptyStateScreenshot.fileName)** at `01:19` linked to **Screenshot 2**"))
+        XCTAssertTrue(transcript.contains("- **\(firstScreenshot.fileName)** at `00:31` linked to **Screenshot 1**"))
+        XCTAssertTrue(transcript.contains("- **\(secondScreenshot.fileName)** at `01:19` linked to **Screenshot 2**"))
 
         let summary = try String(contentsOf: bundleURL.appendingPathComponent("summary.md"), encoding: .utf8)
         XCTAssertTrue(summary.contains("- **\(refinedIssue.title)**"), "The bundle must carry the tester's edit.")
         XCTAssertFalse(summary.contains(originalIssue.title), "The draft title must be gone after the edit.")
-        XCTAssertTrue(summary.contains("  Screenshots: \(exportScreenshot.fileName)"))
+        XCTAssertTrue(summary.contains("  Screenshots: \(firstScreenshot.fileName)"))
         XCTAssertTrue(
             summary.contains(leftOutIssue.title),
             "The selection applies to GitHub and Jira only; the bundle keeps every issue."
