@@ -23,7 +23,7 @@ extension AppState {
     /// The pane is only requested. Nothing is downloaded, no key is read, and
     /// no request is sent from here: the download control and the key field
     /// are in the pane this opens.
-    func openSettings(onSection section: SettingsView.SettingsSection) {
+    func openSettings(onSection section: SettingsPaneRequest) {
         requestedSettingsSection = section
         openSettings()
     }

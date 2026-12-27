@@ -1,6 +1,16 @@
 import Combine
 import Foundation
 
+/// A Settings pane another window asked for (#1504).
+///
+/// Plain values, so the request travels without dragging a view type into
+/// the app state.
+enum SettingsPaneRequest: String, Equatable, Hashable {
+    /// The AI Engines pane, where the provider credential and the local
+    /// transcription download are.
+    case aiEngines
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var showDiscardConfirmation = false
@@ -13,7 +23,7 @@ final class AppState: ObservableObject {
     /// an install is configured, so the request is explicit. It is cleared as
     /// soon as the Settings window has applied it, so a later open of
     /// Settings keeps its usual landing pane.
-    @Published var requestedSettingsSection: SettingsView.SettingsSection?
+    @Published var requestedSettingsSection: SettingsPaneRequest?
     @Published var isPresentingSystemAudioExplainer = false
     private var systemAudioExplainerAcknowledged = false
     private var isStartingRecording = false
