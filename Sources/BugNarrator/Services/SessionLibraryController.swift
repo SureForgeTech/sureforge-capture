@@ -254,7 +254,12 @@ final class SessionLibraryController: ObservableObject {
     /// Leaves the selection and any other open session alone: the tester may have moved on.
     /// Issues from an earlier extraction are still valid, so they are kept without a failure.
     func recordIssueExtractionFailure(_ failure: IssueExtractionFailure, for sessionID: UUID) throws {
-        if currentTranscript?.id == sessionID, currentTranscript?.issueExtraction == nil {
+        if currentTranscript?.id == sessionID {
+            // With issues here, only saving them failed. The stored copy below does not have
+            // them, so writing it could remove them from the session file.
+            guard currentTranscript?.issueExtraction == nil else {
+                return
+            }
             currentTranscript?.issueExtractionFailure = failure
         }
         if var storedSession = transcriptStore.session(with: sessionID), storedSession.issueExtraction == nil {

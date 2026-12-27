@@ -824,8 +824,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func extractIssuesForDisplayedTranscript() async {
-        guard let transcriptSession = displayedTranscript else {
+    /// `sessionID` is the session whose button was pressed. Nothing is sent when another
+    /// session was opened before this runs.
+    func extractIssuesForDisplayedTranscript(expecting sessionID: UUID? = nil) async {
+        guard let transcriptSession = displayedTranscript,
+              sessionID == nil || transcriptSession.id == sessionID else {
             return
         }
 

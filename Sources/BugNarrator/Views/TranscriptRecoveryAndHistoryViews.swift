@@ -90,7 +90,7 @@ struct IssueExtractionFailureNotice: View {
     @ObservedObject var appState: AppState
 
     /// The buttons the notice offers, decided from the saved failure reason
-    /// (#1504).
+    /// and from whether a credential is available right now (#1504).
     ///
     /// The reason says what the failure *was*. A provider that refused the
     /// credential — an invalid, revoked, or not-permitted key — or no
@@ -98,14 +98,26 @@ struct IssueExtractionFailureNotice: View {
     /// those failures lead to the AI Engines pane first and keep the retry as
     /// the second button. Every other failure keeps the retry alone.
     ///
-    /// The decision deliberately does not look at whether a key happens to be
-    /// in the keychain now: a revoked key is still saved, so the old rule hid
-    /// the Settings button exactly when it was needed, and a session that
-    /// failed for another reason was sent to Settings merely because the user
-    /// had no key.
-    nonisolated static func actions(for reason: IssueExtractionFailureReason) -> [IssueExtractionFailureAction] {
+    /// The key that is saved right now decides one thing only: whether a
+    /// retry can work at all. A revoked key is still saved, so the old rule
+    /// (which asked only whether a key was present) hid the Settings button
+    /// exactly when it was needed. But a session that failed for another
+    /// reason, with no credential saved right now, must still lead somewhere:
+    /// a retry without a credential cannot succeed, so it must not be the
+    /// only button the person is left with — the Settings button comes
+    /// instead.
+    nonisolated static func actions(
+        for reason: IssueExtractionFailureReason,
+        keyMissingNow: Bool
+    ) -> [IssueExtractionFailureAction] {
         if reason == .providerSetup {
             return [.openSettings, .retryIssueExtraction]
+        }
+
+        if keyMissingNow {
+            // Nothing can be extracted without a credential, so the retry
+            // cannot work. The person still has to find a way to Settings.
+            return [.openSettings]
         }
 
         return [.retryIssueExtraction]
@@ -121,7 +133,10 @@ struct IssueExtractionFailureNotice: View {
 
                 Spacer()
 
-                let actions = Self.actions(for: failure.reason)
+                let actions = Self.actions(
+                    for: failure.reason,
+                    keyMissingNow: appState.needsAPIKeySetup
+                )
 
                 if actions.contains(.openSettings) {
                     Button("Open Settings") {
@@ -134,7 +149,7 @@ struct IssueExtractionFailureNotice: View {
                     Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
                         appState.selectedTranscriptID = session.id
                         Task {
-                            await appState.extractIssuesForDisplayedTranscript()
+                            await appState.extractIssuesForDisplayedTranscript(expecting: session.id)
                         }
                     }
                     .disabled(isExtracting)
