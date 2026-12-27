@@ -130,6 +130,27 @@ jq -r -e -n \
     if type == "string" then . else empty end
   ' | tee "$audit_output"
 
+# TEMPORARY (#1504): copy the first-party Swift warnings that the macOS
+# warning gate found into annotations. The gate writes them to the job log
+# only, and that log cannot be read from outside the runner, so they are
+# published here instead. This block is removed in the fix commit.
+if [[ -n "${GITHUB_ACTIONS:-}" && -n "${GH_TOKEN:-}" ]]; then
+  diag_runs="$(gh run list --repo "$REPO" --workflow CI --branch "${GITHUB_HEAD_REF:-main}" --limit 10 --json databaseId,headSha 2>/dev/null || true)"
+  diag_run="$(printf '%s' "$diag_runs" | jq -r --arg sha "${GITHUB_SHA:-none}" '[.[] | select(.headSha != $sha)][0].databaseId // empty' 2>/dev/null || true)"
+  diag_job=""
+  if [[ -n "$diag_run" ]]; then
+    diag_job="$(gh run view "$diag_run" --repo "$REPO" --json jobs --jq '[.jobs[] | select(.name == "macos-build-and-test")][0].databaseId // empty' 2>/dev/null || true)"
+  fi
+  if [[ -n "$diag_job" ]]; then
+    diag_log="$(mktemp)"
+    if gh api "repos/$REPO/actions/jobs/$diag_job/logs" >"$diag_log" 2>/dev/null; then
+      grep -E 'warning:' "$diag_log" | grep -E '/(Sources|Tests)/' | grep -v 'appintentsmetadataprocessor' | sort -u | while IFS= read -r diag_warning; do
+        echo "::error::${diag_warning//%/%25}"
+      done || true
+    fi
+  fi
+fi
+
 # Enforcement is scoped to the PR under test; reporting is not (#941).
 #
 # The audit deliberately looks at every open PR, because effort leak is a
