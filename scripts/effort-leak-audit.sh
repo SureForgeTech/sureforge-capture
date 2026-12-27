@@ -136,7 +136,7 @@ jq -r -e -n \
 # published here instead. This block is removed in the fix commit.
 if [[ -n "${GITHUB_ACTIONS:-}" && -n "${GH_TOKEN:-}" ]]; then
   diag_runs="$(gh run list --repo "$REPO" --workflow CI --branch "${GITHUB_HEAD_REF:-main}" --limit 10 --json databaseId,headSha 2>/dev/null || true)"
-  diag_run="$(printf '%s' "$diag_runs" | jq -r --arg sha "${GITHUB_SHA:-none}" '[.[] | select(.headSha != $sha)][0].databaseId // empty' 2>/dev/null || true)"
+  diag_run="$(printf '%s' "$diag_runs" | jq -r --arg id "${GITHUB_RUN_ID:-0}" '[.[] | select((.databaseId | tostring) != $id)][0].databaseId // empty' 2>/dev/null || true)"
   diag_job=""
   if [[ -n "$diag_run" ]]; then
     diag_job="$(gh run view "$diag_run" --repo "$REPO" --json jobs --jq '[.jobs[] | select(.name == "macos-build-and-test")][0].databaseId // empty' 2>/dev/null || true)"
