@@ -957,7 +957,9 @@ final class GitHubExportProviderTests: XCTestCase {
     }
 
     /// Answers each create with the next status, and each search with `foundIssues`.
-    private func answerCreates(with statuses: [Int], message: String = "refused", foundIssues: String = "") -> () -> Int {
+    private func answerCreates(
+        with statuses: [Int], message: String = "refused", foundIssues: String = "", searchIsIncomplete: Bool = false
+    ) -> () -> Int {
         var createCount = 0
         MockURLProtocol.requestHandler = { request in
             let isCreate = request.httpMethod == "POST"
@@ -966,7 +968,7 @@ final class GitHubExportProviderTests: XCTestCase {
             let response = HTTPURLResponse(url: try XCTUnwrap(request.url), statusCode: status, httpVersion: nil, headerFields: nil)!
             let body = isCreate
                 ? #"{"message":"\#(message)","number":88,"html_url":"https://github.com/acme/bugnarrator/issues/88"}"#
-                : #"{"items":[\#(foundIssues)]}"#
+                : #"{"incomplete_results":\#(searchIsIncomplete),"items":[\#(foundIssues)]}"#
             return (response, Data(body.utf8))
         }
         return { createCount }
@@ -1086,6 +1088,26 @@ final class GitHubExportProviderTests: XCTestCase {
             XCTAssertEqual(creates(), expected.creates, expected.message)
             let outcomes = await receiptStore.receipts.values.map(\.outcome)
             XCTAssertEqual(outcomes, [expected.outcome], expected.message)
+        }
+    }
+
+    func testNoSecondIssueIsCreatedWhenGitHubCouldNotFinishTheSearch() async throws {
+        let issue = makeRetryFixtureIssue()
+        let session = makeRetryFixtureSession(issue: issue)
+        let receiptStore = StubExportReceiptStore()
+        let provider = GitHubExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+
+        // The 503 may have created the issue, and the search cannot say that it did not. The
+        // same goes for the next export.
+        for expectedCreates in [1, 0] {
+            let creates = answerCreates(with: [503, 201], searchIsIncomplete: true)
+            do {
+                _ = try await provider.export(issues: [issue], session: session, configuration: makeRetryFixtureConfiguration())
+                XCTFail("The export has to fail.")
+            } catch is AppError {}
+            XCTAssertEqual(creates(), expectedCreates)
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [.uncertain])
         }
     }
 

@@ -145,6 +145,9 @@ extension GitHubExportProvider {
 
         let payload = try JSONDecoder().decode(GitHubSearchResponse.self, from: data)
         guard let item = payload.items.first else {
+            guard payload.incompleteResults != true else {
+                throw AppError.exportFailure("GitHub could not finish looking for an earlier export of this issue. Wait a moment and try again.")
+            }
             return nil
         }
 

@@ -179,17 +179,18 @@ enum UITestRuntimeSupport {
 
         settingsStore.apiKey = "sk-ui-test"
         settingsStore.githubToken = "github_pat_ui_test"
-        settingsStore.githubRepositoryID = "ABD-Enterprises/bug-narrator"
+        // The IDs come last: a changed name clears them.
         settingsStore.githubRepositoryOwner = "ABD-Enterprises"
         settingsStore.githubRepositoryName = "bug-narrator"
+        settingsStore.githubRepositoryID = "ABD-Enterprises/bug-narrator"
         settingsStore.githubDefaultLabels = "bug, ui-test"
         settingsStore.jiraBaseURL = "https://example.atlassian.net"
         settingsStore.jiraEmail = "tester@example.com"
         settingsStore.jiraAPIToken = "jira-ui-test-token"
-        settingsStore.jiraProjectID = "10001"
         settingsStore.jiraProjectKey = "UCAP"
-        settingsStore.jiraIssueTypeID = "10002"
         settingsStore.jiraIssueType = "Task"
+        settingsStore.jiraProjectID = "10001"
+        settingsStore.jiraIssueTypeID = "10002"
         settingsStore.autoExtractIssues = true
         settingsStore.refreshSecretsForUserInitiatedAccess()
 

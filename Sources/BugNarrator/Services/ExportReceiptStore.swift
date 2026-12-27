@@ -72,6 +72,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
             updatedAt: Date(),
             targetName: receipts[fingerprint]?.targetName
         )
+        // The issue exists now, so it is remembered in this run even when the save fails.
+        cache = receipts
         try await persist(receipts)
     }
 
@@ -162,8 +164,6 @@ actor ExportReceiptStore: ExportReceiptStoring {
     }
 
     private func persist(_ receipts: [String: ExportReceipt]) async throws {
-        cache = receipts
-
         let directoryURL = storageURL.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: directoryURL.path) {
             try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -171,6 +171,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
 
         let data = try encoder.encode(receipts)
         try data.write(to: storageURL, options: .atomic)
+        // Last, so that the history in memory never names an attempt that is not in the file.
+        cache = receipts
     }
 }
 

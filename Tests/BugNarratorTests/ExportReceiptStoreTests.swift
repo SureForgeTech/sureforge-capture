@@ -276,6 +276,39 @@ final class ExportReceiptStoreTests: XCTestCase {
         }
     }
 
+    func testAnAttemptThatCouldNotBeSavedIsNotInTheHistoryButASuccessIs() async throws {
+        let dir = makeTempDir()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let store = ExportReceiptStore(storageURL: dir.appendingPathComponent("export-receipts.json"))
+        try await store.markPending(fingerprint: "bnexp-1", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+
+        do {
+            try await store.markPending(fingerprint: "bnexp-2", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app")
+            XCTFail("The save has to fail for this test.")
+        } catch {}
+        do {
+            try await store.markRefused(for: "bnexp-1")
+            XCTFail("The save has to fail for this test.")
+        } catch {}
+        let unsaved = try await store.allReceipts()
+        XCTAssertEqual(unsaved.map(\.fingerprint), ["bnexp-1"])
+        XCTAssertEqual(unsaved.map(\.outcome), [.uncertain])
+
+        do {
+            try await store.markSucceeded(
+                fingerprint: "bnexp-1", sourceIssueID: UUID(), destination: .github, targetIdentity: "acme/app",
+                remoteIdentifier: "#1", remoteURL: nil
+            )
+            XCTFail("The save has to fail for this test.")
+        } catch {}
+        let created = try await store.receipt(for: "bnexp-1")
+        XCTAssertEqual(created?.outcome, .confirmed, "Forgetting it would create the issue a second time.")
+    }
+
     private let gitHubConfiguration = GitHubExportConfiguration(
         token: "fixture-github-token", owner: "acme", repository: "app", labels: []
     )
