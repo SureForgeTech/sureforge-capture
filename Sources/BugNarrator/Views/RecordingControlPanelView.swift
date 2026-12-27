@@ -388,10 +388,10 @@ struct RecordingControlPanelView: View {
             return true
         case let error? where error.suggestsSystemAudioSettings || error.suggestsSystemAudioPrivacySettings:
             return true
-        case .some:
-            return appState.currentProviderFailureGuidance?.mainAction != nil
         case nil:
             return false
+        default:
+            return appState.currentProviderFailureGuidance?.mainAction != nil
         }
     }
 
@@ -440,14 +440,14 @@ struct RecordingControlPanelView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            case .some where appState.providerFailureSettingsPane != nil:
-                Button("Open Settings") {
-                    appState.openSettings(onSection: appState.providerFailureSettingsPane ?? .aiEngines)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             default:
-                EmptyView()
+                if appState.providerFailureSettingsPane != nil {
+                    Button("Open Settings") {
+                        appState.openSettings(onSection: appState.providerFailureSettingsPane ?? .aiEngines)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
         }
     }

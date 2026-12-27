@@ -40,7 +40,7 @@ struct MenuBarStatusPresentation: Equatable {
 
         // The provider failures come from the one table, so this surface and
         // the recording panel cannot disagree about them (#1504).
-        guard let failure = currentError.flatMap({ ProviderFailureGuidance.failure(for: $0) }) else {
+        guard let failure = currentError.flatMap({ ProviderFailureGuidance.failure(forError: $0) }) else {
             return .none
         }
 

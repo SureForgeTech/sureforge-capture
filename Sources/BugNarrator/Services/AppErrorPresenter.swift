@@ -69,7 +69,7 @@ final class AppErrorPresenter {
         )
         return AppErrorPresentationResult(
             appError: appError,
-            shouldOpenSettingsWindow: ProviderFailureGuidance.failure(for: appError)?.needsProviderSetup == true
+            shouldOpenSettingsWindow: ProviderFailureGuidance.failure(forError: appError)?.needsProviderSetup == true
         )
     }
 
@@ -169,7 +169,7 @@ final class AppErrorPresenter {
             break
         }
 
-        return ProviderFailureGuidance.failure(for: error)?.needsProviderSetup == true
+        return ProviderFailureGuidance.failure(forError: error)?.needsProviderSetup == true
     }
 
     /// The pane Settings must open on for this failure, when it must open at
@@ -179,7 +179,7 @@ final class AppErrorPresenter {
     /// credential and the endpoint are. The landing pane holds none of them,
     /// so a refusal must never land there.
     private func settingsPane(for error: AppError) -> SettingsPaneRequest? {
-        ProviderFailureGuidance.settingsPane(for: ProviderFailureGuidance.failure(for: error))
+        ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.failure(forError: error))
     }
 
     private func telemetryErrorType(for error: AppError) -> String {

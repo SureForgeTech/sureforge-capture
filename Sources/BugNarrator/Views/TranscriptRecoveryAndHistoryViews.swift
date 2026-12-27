@@ -44,7 +44,7 @@ struct PendingTranscriptionBanner: View {
             return .missingCredential
         }
 
-        let failures = reasons.compactMap { ProviderFailureGuidance.failure(for: $0) }
+        let failures = reasons.compactMap { ProviderFailureGuidance.failure(forPendingReason: $0) }
         return ProviderFailureGuidance.mostImportant(among: failures) ?? .transient
     }
 
@@ -138,7 +138,7 @@ struct IssueExtractionFailureNotice: View {
             settingsChangedSinceFailure: false
         )
 
-        guard let guidance = ProviderFailureGuidance.guidance(for: reason, facts: facts) else {
+        guard let guidance = ProviderFailureGuidance.guidance(forIssueReason: reason, facts: facts) else {
             // Nothing can be extracted without a credential, so the retry
             // cannot work. The person still has to find a way to Settings.
             return keyMissingNow ? [.openSettings] : [.retryIssueExtraction]

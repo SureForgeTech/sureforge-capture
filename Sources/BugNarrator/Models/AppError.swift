@@ -386,7 +386,7 @@ enum ProviderFailureGuidance {
 
     /// The failure an error describes, or `nil` when it is not a provider
     /// failure.
-    static func failure(for error: AppError) -> Failure? {
+    static func failure(forError error: AppError) -> Failure? {
         switch error {
         case .missingAPIKey:
             return .missingCredential
@@ -404,7 +404,7 @@ enum ProviderFailureGuidance {
     }
 
     /// The failure a saved pending-recording reason describes.
-    static func failure(for reason: PendingTranscriptionFailureReason) -> Failure? {
+    static func failure(forPendingReason reason: PendingTranscriptionFailureReason) -> Failure? {
         switch reason {
         case .missingAPIKey:
             return .missingCredential
@@ -424,7 +424,7 @@ enum ProviderFailureGuidance {
     }
 
     /// The failure a saved issue-extraction reason describes.
-    static func failure(for reason: IssueExtractionFailureReason) -> Failure? {
+    static func failure(forIssueReason reason: IssueExtractionFailureReason) -> Failure? {
         switch reason {
         case .providerSetup:
             // The provider refused the request, or its setup is wrong in
@@ -478,7 +478,7 @@ enum ProviderFailureGuidance {
     /// The AI Engines pane holds the credential, the model and the endpoint,
     /// so it is the only pane a provider failure can lead to. A refused
     /// request must never land on the landing pane, which holds none of them.
-    static func settingsPane(for failure: Failure?) -> SettingsPaneRequest? {
+    static func settingsPane(forFailure failure: Failure?) -> SettingsPaneRequest? {
         guard let failure, failure.needsProviderSetup else {
             return nil
         }
@@ -487,39 +487,39 @@ enum ProviderFailureGuidance {
     }
 
     /// The guidance for a failure that is happening now.
-    static func guidance(for error: AppError, facts: Facts) -> Guidance? {
-        guard let failure = failure(for: error) else {
+    static func guidance(forError error: AppError, facts: Facts) -> Guidance? {
+        guard let providerFailure = failure(forError: error) else {
             return nil
         }
 
         return guidance(
-            for: failure,
+            for: providerFailure,
             facts: facts,
             text: error.userMessage(for: facts.provider)
         )
     }
 
     /// The guidance for a failure that was saved with a pending recording.
-    static func guidance(for reason: PendingTranscriptionFailureReason, facts: Facts) -> Guidance? {
-        guard let failure = failure(for: reason) else {
+    static func guidance(forPendingReason reason: PendingTranscriptionFailureReason, facts: Facts) -> Guidance? {
+        guard let providerFailure = failure(forPendingReason: reason) else {
             return nil
         }
 
         return guidance(
-            for: failure,
+            for: providerFailure,
             facts: facts,
             text: reason.retryMessage(for: facts.provider)
         )
     }
 
     /// The guidance for a failure that was saved with a session.
-    static func guidance(for reason: IssueExtractionFailureReason, facts: Facts) -> Guidance? {
-        guard let failure = failure(for: reason) else {
+    static func guidance(forIssueReason reason: IssueExtractionFailureReason, facts: Facts) -> Guidance? {
+        guard let providerFailure = failure(forIssueReason: reason) else {
             return nil
         }
 
         return guidance(
-            for: failure,
+            for: providerFailure,
             facts: facts,
             text: reason.statusMessage
         )

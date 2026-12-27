@@ -71,7 +71,7 @@ extension AppState {
             return nil
         }
 
-        return ProviderFailureGuidance.guidance(for: error, facts: providerFailureFacts)
+        return ProviderFailureGuidance.guidance(forError: error, facts: providerFailureFacts)
     }
 
     /// The Settings pane a provider failure sends the person to, when it
@@ -90,7 +90,7 @@ extension AppState {
 
     /// The facts every provider-failure surface reads.
     var providerFailureFacts: ProviderFailureGuidance.Facts {
-        failureFacts(for: currentError.flatMap { ProviderFailureGuidance.failure(for: $0) })
+        failureFacts(for: currentError.flatMap { ProviderFailureGuidance.failure(forError: $0) })
     }
 
     /// The facts for a failure that was saved with a session or a recording.

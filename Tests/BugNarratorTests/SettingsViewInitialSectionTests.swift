@@ -616,7 +616,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     /// and during issue extraction (#1504).
     func testTheLiveRefusalKeepsTheProvidersReason() {
         let guidance = ProviderFailureGuidance.guidance(
-            for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+            forError: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
             facts: ProviderFailureGuidance.Facts(
                 provider: .openAI,
                 credentialSavedNow: true,
@@ -638,7 +638,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     func testACompatibleProviderIsNeverCalledOpenAI() {
         for provider in [AIProvider.openAICompatible, .localCompatible, .parakeetLocal] {
             let guidance = ProviderFailureGuidance.guidance(
-                for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+                forError: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
                 facts: ProviderFailureGuidance.Facts(
                     provider: provider,
                     credentialSavedNow: true,
@@ -659,20 +659,20 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     /// P2: a refusal opens Settings on the AI Engines pane (#1504).
     func testARefusalOpensSettingsOnTheAIEnginesPane() {
         XCTAssertEqual(
-            ProviderFailureGuidance.settingsPane(for: .refusal(providerReason: "Unsupported country")),
+            ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.refusal(providerReason: "Unsupported country")),
             .aiEngines,
             "The model, the credential and the endpoint are on the AI Engines pane."
         )
         XCTAssertEqual(
-            ProviderFailureGuidance.settingsPane(for: .missingCredential),
+            ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.missingCredential),
             .aiEngines
         )
         XCTAssertNil(
-            ProviderFailureGuidance.settingsPane(for: .quotaExhausted),
+            ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.quotaExhausted),
             "There is nothing to fix in the provider settings when the account has no credits."
         )
         XCTAssertNil(
-            ProviderFailureGuidance.settingsPane(for: .transient),
+            ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.transient),
             "There is nothing to fix in the provider settings when the connection failed."
         )
     }
@@ -720,7 +720,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     /// message (#1504).
     func testTheRecordingPanelUsesTheTable() {
         let guidance = ProviderFailureGuidance.guidance(
-            for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+            forError: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
             facts: ProviderFailureGuidance.Facts(
                 provider: .openAI,
                 credentialSavedNow: true,
@@ -798,7 +798,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
         let source = try String(contentsOf: viewURL, encoding: .utf8)
 
         XCTAssertTrue(
-            source.contains("ProviderFailureGuidance.settingsPane(for:"),
+            source.contains("ProviderFailureGuidance.settingsPane(forFailure:"),
             "The automatic opening of Settings must read the one table (#1504)."
         )
         XCTAssertTrue(
