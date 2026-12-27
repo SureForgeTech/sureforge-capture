@@ -385,7 +385,8 @@ struct RecordingControlPanelView: View {
     @ViewBuilder
     private var recoveryButton: some View {
         if let pendingSession = appState.transcriptStore.latestPendingTranscriptionSession {
-            if appState.needsAPIKeySetup || appState.providerFailureStillStands {
+            if appState.needsAPIKeySetup
+                || (appState.providerFailureStillStands && appState.providerFailureSettingsPane != nil) {
                 Button("Open Settings") {
                     appState.openSettings(onSection: .aiEngines)
                 }

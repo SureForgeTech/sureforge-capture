@@ -38,15 +38,15 @@ extension AppState {
         return status.detail
     }
 
-    /// The provider refused the request, or rejected the key that is still
-    /// saved, so the app must not call the provider ready (#1504).
+    /// The provider refused the request, rejected the key that is still saved,
+    /// or has no credits left, so the app must not call it ready (#1504).
     var providerFailureStillStands: Bool {
         switch currentError.flatMap({ ProviderFailureGuidance.failure(forError: $0) }) {
-        case .refusal:
+        case .refusal, .quotaExhausted:
             return true
         case .rejectedCredential:
             return !providerSettingsChangedSinceFailure
-        case .missingCredential, .quotaExhausted, .transient, nil:
+        case .missingCredential, .transient, nil:
             return false
         }
     }

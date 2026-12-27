@@ -1393,6 +1393,27 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(settingsWindowCount, 2)
     }
 
+    /// An account without credits is not ready to retry, and Settings cannot
+    /// fix it (#1504).
+    func testASpentAccountIsNotCalledReadyToRetry() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "spent-account")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
+        harness.settingsStore.aiProvider = .openAI
+        await harness.transcriptionClient.enqueue(.failure(AppError.providerQuotaExhausted))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        XCTAssertEqual(harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason, .providerQuotaExhausted)
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Account Out of Credits")
+        XCTAssertFalse(harness.appState.pendingRecordingIsReadyToRetry)
+        XCTAssertFalse(harness.appState.userFacingStatusMessage?.contains("is ready") ?? true)
+        XCTAssertNil(harness.appState.providerFailureSettingsPane)
+    }
+
     func testStopSessionWithParakeetUsesLocalProviderRequest() async throws {
         let harness = AppStateHarness(apiKey: "fixture-openai-key")
         defer { harness.cleanup() }
