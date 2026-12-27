@@ -15,7 +15,7 @@ struct PendingTranscriptionBanner: View {
     /// old rule hid the Settings button exactly when it was needed; and a
     /// recording that failed for another reason must not send the user to
     /// Settings just because they have no key.
-    static func needsProviderSetup(for reasons: [PendingTranscriptionFailureReason]) -> Bool {
+    nonisolated static func needsProviderSetup(for reasons: [PendingTranscriptionFailureReason]) -> Bool {
         reasons.contains { reason in
             reason == .missingAPIKey
                 || reason == .invalidAPIKey
@@ -103,7 +103,7 @@ struct IssueExtractionFailureNotice: View {
     /// the Settings button exactly when it was needed, and a session that
     /// failed for another reason was sent to Settings merely because the user
     /// had no key.
-    static func actions(for reason: IssueExtractionFailureReason) -> [IssueExtractionFailureAction] {
+    nonisolated static func actions(for reason: IssueExtractionFailureReason) -> [IssueExtractionFailureAction] {
         if reason == .providerSetup {
             return [.openSettings, .retryIssueExtraction]
         }
