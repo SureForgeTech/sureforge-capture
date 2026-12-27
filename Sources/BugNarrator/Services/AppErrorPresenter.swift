@@ -33,6 +33,13 @@ final class AppErrorPresenter {
         presentationState.requestedSettingsSection = error.flatMap { settingsPane(for: $0) }
     }
 
+    /// Opens Settings on the pane of a failure that is not the current error:
+    /// the recording could not be saved either, but the provider still has to
+    /// be fixed (#1504).
+    func requestSettingsPane(for error: AppError) {
+        presentationState.requestedSettingsSection = settingsPane(for: error)
+    }
+
     func presentError(
         _ error: Error,
         operation: AppErrorOperation = .generic,

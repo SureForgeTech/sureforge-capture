@@ -30,10 +30,19 @@ final class SettingsStore: ObservableObject {
 
     private let logger = DiagnosticsLogger(category: .settings)
 
-    /// Counts the changes to the provider, its key and its endpoint. A failure
-    /// keeps the count of its moment, so the app can tell a key that was
-    /// replaced since from the refused one that is still saved (#1504).
-    private(set) var providerSettingsRevision = 0
+    /// The provider, its key and its base URL at one moment. A failure keeps
+    /// the ones it happened with, so the app can tell a key that was replaced
+    /// since from the rejected one that is still saved, also after a change
+    /// that was undone. The key itself is not kept, only its hash (#1504).
+    struct ProviderSettingsFingerprint: Equatable {
+        let provider: AIProvider
+        let baseURL: String
+        let keyHash: Int
+    }
+
+    var providerSettingsFingerprint: ProviderSettingsFingerprint {
+        ProviderSettingsFingerprint(provider: aiProvider, baseURL: openAIBaseURL, keyHash: trimmedAPIKey.hashValue)
+    }
 
     var apiKey: String = "" {
         willSet {
@@ -42,7 +51,6 @@ final class SettingsStore: ObservableObject {
         }
         didSet {
             guard hasLoaded else { return }
-            if apiKey != oldValue { providerSettingsRevision += 1 }
             secretDidChange(.openAI)
         }
     }
@@ -62,7 +70,6 @@ final class SettingsStore: ObservableObject {
     @Published var openAIBaseURL: String = "" {
         didSet {
             guard hasLoaded else { return }
-            if openAIBaseURL != oldValue { providerSettingsRevision += 1 }
             defaults.set(openAIBaseURL, forKey: Keys.openAIBaseURL)
             refreshLocalProviderReachabilityIfNeeded()
         }
@@ -71,7 +78,6 @@ final class SettingsStore: ObservableObject {
     @Published var aiProvider: AIProvider = .parakeetLocal {
         didSet {
             guard hasLoaded else { return }
-            if aiProvider != oldValue { providerSettingsRevision += 1 }
             defaults.set(aiProvider.rawValue, forKey: Keys.aiProvider)
             normalizeTranscriptionModelForCurrentProvider(persist: true)
             normalizeIssueExtractionModelForCurrentProvider(persist: true)

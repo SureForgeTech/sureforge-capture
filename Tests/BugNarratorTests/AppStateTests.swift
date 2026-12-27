@@ -67,12 +67,21 @@ final class AppStateTests: XCTestCase {
             harness.settingsStore.apiKey = sameKey
             XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
 
+            // Neither is a change that was undone.
+            harness.settingsStore.aiProvider = .parakeetLocal
+            harness.settingsStore.aiProvider = .openAI
+            harness.settingsStore.apiKey = sameKey + "-typo"
+            harness.settingsStore.apiKey = sameKey
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(harness.appState.statusBadgeTitle, "OpenAI Key Rejected")
+
             harness.settingsStore.apiKey = sameKey + "-new"
             XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
             XCTAssertEqual(
                 harness.appState.currentProviderFailureGuidance?.title,
                 ProviderFailureGuidance.settingsUpdatedTitle
             )
+            XCTAssertEqual(harness.appState.statusBadgeTitle, ProviderFailureGuidance.settingsUpdatedTitle)
         }
     }
 
@@ -1368,6 +1377,9 @@ final class AppStateTests: XCTestCase {
             XCTAssertTrue(message.contains("Recording saved locally."), "\(moment): \(message)")
             XCTAssertFalse(message.contains("is ready"), "\(moment): \(message)")
             XCTAssertEqual(harness.appState.providerFailureSettingsPane, .aiEngines, moment)
+            XCTAssertEqual(harness.appState.statusBadgeTitle, "OpenAI Request Refused", moment)
+            XCTAssertTrue(harness.appState.errorHeadline.hasPrefix("OpenAI refused the request."), moment)
+            XCTAssertFalse(harness.appState.pendingRecordingIsReadyToRetry, moment)
         }
 
         assertTheRefusalIsShown("After the stop")

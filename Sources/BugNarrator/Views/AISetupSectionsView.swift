@@ -560,7 +560,7 @@ struct AISetupSectionsView: View {
                 Text("The local server requires an Apple silicon Mac. Choose OpenAI or another compatible provider on this Mac.")
                     .font(.footnote)
             }
-            Button("Use OpenAI instead") { settingsStore.aiProvider = .openAI }
+            Button("Use OpenAI instead") { appState.selectAIProvider(.openAI) }
                 .disabled(secureControlsDisabled)
         }
         .task {

@@ -331,20 +331,7 @@ struct RecordingControlPanelView: View {
         case .success:
             return "Latest session ready."
         case .error:
-            if appState.transcriptStore.latestPendingTranscriptionSession != nil,
-               !appState.needsAPIKeySetup {
-                return "Recording saved. Ready to retry transcription."
-            }
-            if let guidance = appState.currentProviderFailureGuidance {
-                // The one table decides the words (#1504). A refused request
-                // keeps the provider's reason here; it never says that the
-                // provider is configured now.
-                return guidance.headline
-            }
-            if let currentError = appState.currentError {
-                return currentError.recoveryHeadline(for: appState.settingsStore.aiProvider) ?? "Action needed before you continue."
-            }
-            return "Action needed before you continue."
+            return appState.errorHeadline
         }
     }
 
@@ -398,13 +385,14 @@ struct RecordingControlPanelView: View {
     @ViewBuilder
     private var recoveryButton: some View {
         if let pendingSession = appState.transcriptStore.latestPendingTranscriptionSession {
-            if appState.needsAPIKeySetup {
+            if appState.needsAPIKeySetup || appState.providerFailureStillStands {
                 Button("Open Settings") {
                     appState.openSettings(onSection: .aiEngines)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            } else {
+            }
+            if !appState.needsAPIKeySetup {
                 Button(appState.retryingSessionID == pendingSession.id ? "Retrying Transcription…" : "Retry Transcription") {
                     Task {
                         await appState.retryPendingTranscription(for: pendingSession.id)
@@ -468,18 +456,7 @@ struct RecordingControlPanelView: View {
     }
 
     private var statusBadgeTitle: String {
-        if appState.status.phase == .error, let currentError = appState.currentError {
-            if appState.transcriptStore.latestPendingTranscriptionSession != nil,
-               !appState.needsAPIKeySetup {
-                return "Ready to Retry"
-            }
-            if let guidance = appState.currentProviderFailureGuidance {
-                return guidance.title
-            }
-            return currentError.statusTitle(for: appState.settingsStore.aiProvider)
-        }
-
-        return appState.status.title
+        appState.statusBadgeTitle
     }
 
     @ViewBuilder

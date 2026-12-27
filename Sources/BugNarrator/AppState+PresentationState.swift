@@ -17,12 +17,10 @@ extension AppState {
         if status.phase == .error || status.phase == .idle,
            let pendingSession = transcriptStore.latestPendingTranscriptionSession {
             let provider = settingsStore.aiProvider
-            if case .providerRefusedRequest = currentError {
-                // The recording failed because the provider refused it, so the
-                // app must not call the provider ready (#1504).
+            if providerFailureStillStands, status.phase == .error {
                 return status.detail
             }
-            if needsAPIKeySetup || rejectedCredentialStillStands {
+            if needsAPIKeySetup {
                 return settingsStore.aiProviderCompatibilityIssue
                     ?? currentError?.userMessage(for: provider)
                     ?? pendingSession.transcriptionRetryMessage(for: provider)
@@ -40,12 +38,50 @@ extension AppState {
         return status.detail
     }
 
-    /// The provider rejected the saved key and nothing changed since, so the
-    /// app must not call the provider ready (#1504).
-    private var rejectedCredentialStillStands: Bool {
-        guard let error = currentError else { return false }
-        return ProviderFailureGuidance.failure(forError: error) == .rejectedCredential
-            && !providerSettingsChangedSinceFailure
+    /// The provider refused the request, or rejected the key that is still
+    /// saved, so the app must not call the provider ready (#1504).
+    var providerFailureStillStands: Bool {
+        switch currentError.flatMap({ ProviderFailureGuidance.failure(forError: $0) }) {
+        case .refusal:
+            return true
+        case .rejectedCredential:
+            return !providerSettingsChangedSinceFailure
+        case .missingCredential, .quotaExhausted, .transient, nil:
+            return false
+        }
+    }
+
+    /// Whether the app may say that a saved recording is ready to retry.
+    var pendingRecordingIsReadyToRetry: Bool {
+        transcriptStore.latestPendingTranscriptionSession != nil
+            && !needsAPIKeySetup
+            && !providerFailureStillStands
+    }
+
+    /// The badge of the recording panel and of the menu bar: one text for one
+    /// state (#1504).
+    var statusBadgeTitle: String {
+        guard status.phase == .error, let currentError else {
+            return status.title
+        }
+        if pendingRecordingIsReadyToRetry {
+            return "Ready to Retry"
+        }
+        return currentProviderFailureGuidance?.title
+            ?? currentError.statusTitle(for: settingsStore.aiProvider)
+    }
+
+    /// The headline of the recording panel after a failure.
+    var errorHeadline: String {
+        if pendingRecordingIsReadyToRetry {
+            return "Recording saved. Ready to retry transcription."
+        }
+        // The one table decides the words (#1504). A refused request keeps
+        // the provider's reason; it never says that the provider is
+        // configured now.
+        return currentProviderFailureGuidance?.headline
+            ?? currentError?.recoveryHeadline(for: settingsStore.aiProvider)
+            ?? "Action needed before you continue."
     }
 }
 
@@ -125,8 +161,8 @@ extension AppState {
         case .missingCredential:
             return true
         case .rejectedCredential:
-            guard let atFailure = presentationState.providerSettingsRevisionAtError else { return false }
-            return atFailure != settingsStore.providerSettingsRevision
+            guard let atFailure = presentationState.providerSettingsAtError else { return false }
+            return atFailure != settingsStore.providerSettingsFingerprint
         case .refusal, .quotaExhausted, .transient, nil:
             return false
         }

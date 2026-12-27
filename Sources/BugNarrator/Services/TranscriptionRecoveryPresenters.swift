@@ -172,12 +172,14 @@ final class RetryableSessionPreservationPresenter {
             "The preserved recording could not be saved into local session history.",
             metadata: metadata
         )
-        errorPresenter.setStatus(
-            .error("Recording preserved, but \(persistenceError.userMessage(for: currentProvider))"),
-            error: persistenceError
-        )
+        var message = "Recording preserved, but \(persistenceError.userMessage(for: currentProvider))"
+        if case .providerRefusedRequest = recoveryAppError {
+            message += " \(recoveryAppError.userMessage(for: currentProvider))"
+        }
+        errorPresenter.setStatus(.error(message), error: persistenceError)
         showTranscriptWindow()
         if recoveryAppError.suggestsProviderSettings(for: currentProvider) {
+            errorPresenter.requestSettingsPane(for: recoveryAppError)
             showSettingsWindow()
         }
     }
