@@ -7,6 +7,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         let harness = try RetryPostTranscriptionResultHandlerHarness()
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 1)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 
@@ -19,10 +20,28 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         XCTAssertEqual(harness.presentationState.status.detail, "Session saved. Transcript copied to the clipboard.")
     }
 
+    func testPreservedAudioStaysWhileTheTranscriptIsNotInTheHistory() throws {
+        for result in [
+            PostTranscriptionPipelineResult.success(makeSampleTranscriptSession(index: 6)),
+            .postTranscriptionFailure(AppError.invalidAPIKey)
+        ] {
+            let harness = try RetryPostTranscriptionResultHandlerHarness()
+            defer { harness.cleanup() }
+            let context = try harness.makeRetryContext(index: 6)
+
+            harness.handler.handle(result, context: context)
+
+            XCTAssertEqual(harness.presentationState.status.phase, .error, "It must not say that the session was saved.")
+            XCTAssertTrue(harness.presentationState.status.detail?.contains("not saved yet") == true)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: context.audioFileURL.path))
+        }
+    }
+
     func testSuccessKeepsPreservedAudioWhenRetriedTranscriptStillHasQualityFindings() throws {
         let harness = try RetryPostTranscriptionResultHandlerHarness()
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 5)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 
@@ -51,6 +70,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         let harness = try RetryPostTranscriptionResultHandlerHarness(debugMode: true)
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 2)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 
@@ -91,6 +111,7 @@ final class RetryPostTranscriptionResultHandlerTests: XCTestCase {
         let harness = try RetryPostTranscriptionResultHandlerHarness()
         defer { harness.cleanup() }
         let context = try harness.makeRetryContext(index: 4)
+        try harness.transcriptStore.add(context.session)
 
         XCTAssertTrue(harness.transcriptionRecovery.beginRetry(for: context.session.id))
 

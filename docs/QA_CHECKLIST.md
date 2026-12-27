@@ -229,6 +229,12 @@ Structured counterpart: [docs/testing/testing.md](testing/testing.md)
 - Create several sessions, quit the app, relaunch, and verify the session library reloads correctly.
 - If you can simulate a corrupted session-history file, verify the app still recovers from the backup copy instead of showing an empty library.
 - Delete a session with screenshots and verify the managed screenshot folder is removed.
+- Start a recording, add a screenshot, force-quit the app, and relaunch.
+  Expected: the session library lists an unfinished recording, `Retry` transcribes the audio up to the force-quit, and the session keeps its screenshot.
+- Repeat with microphone and system audio together, then stop a normal recording of at least 5 minutes with both.
+  Expected: the interrupted recording can be retried, and the normal one is combined and transcribed in full.
+- Delete an unfinished recording, and run `Delete All Local Data` with another one in the library.
+  Expected: both disappear with their audio and screenshots, and stay gone after a relaunch.
 - Confirm deleting one session does not remove unrelated files or folders outside BugNarrator's managed session-assets directory.
 
 ## Settings Regression
