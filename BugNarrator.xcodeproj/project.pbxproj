@@ -85,6 +85,8 @@
 		3497DC1434BF2782EA39CD5A /* ExportTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1691FC9128F5B3D543C87721 /* ExportTestSupport.swift */; };
 		3546CF9BD922CF576E96F1C5 /* SettingsDiagnosticsPrivacyPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58A3885853863EE9118FC63 /* SettingsDiagnosticsPrivacyPane.swift */; };
 		3629CCAB7BF46B9240F1021C /* AIProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7E24CD9C6DBE0BF94F5A53 /* AIProvider.swift */; };
+		CD2B83D847E6039BA1F5AF1D /* AITranscriptionCostTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E8C5831414EF3AF0DFCCE44 /* AITranscriptionCostTable.swift */; };
+		2F3EF040C29DDE5E37723A35 /* AIProviderSetupGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BCBFCCBF3EF1F2247E91626 /* AIProviderSetupGuide.swift */; };
 		3893EB325B3915242FBD4BA6 /* ServiceProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B6F8B0D0A9D777735FD3E44 /* ServiceProtocols.swift */; };
 		38B00E4AA8B374646877FBFB /* TranscriptStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB14D61549CBA990AB3FECA3 /* TranscriptStoreTests.swift */; };
 		39085C4954AD01D97DCAE853 /* RecordingSetupCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0B0E968EE4875B7246F833 /* RecordingSetupCopyTests.swift */; };
@@ -716,6 +718,8 @@
 		CC1605CDD1B7C6F848068F14 /* SessionLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLibrary.swift; sourceTree = "<group>"; };
 		CCCB5C9DAEB3066CA8E30234 /* SingleInstanceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleInstanceController.swift; sourceTree = "<group>"; };
 		CD7E24CD9C6DBE0BF94F5A53 /* AIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProvider.swift; sourceTree = "<group>"; };
+		5E8C5831414EF3AF0DFCCE44 /* AITranscriptionCostTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITranscriptionCostTable.swift; sourceTree = "<group>"; };
+		1BCBFCCBF3EF1F2247E91626 /* AIProviderSetupGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProviderSetupGuide.swift; sourceTree = "<group>"; };
 		CE1D43C6FBABF2C418CCD99E /* LocalServerTokenStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalServerTokenStoreTests.swift; sourceTree = "<group>"; };
 		D0FD7C5D1FD4184BCC0CC331 /* IssueExtractionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IssueExtractionController.swift; sourceTree = "<group>"; };
 		D2297A64FD7D8AD5B556637F /* SessionDataProtectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionDataProtectorTests.swift; sourceTree = "<group>"; };
@@ -1061,6 +1065,8 @@
 			isa = PBXGroup;
 			children = (
 				CD7E24CD9C6DBE0BF94F5A53 /* AIProvider.swift */,
+				5E8C5831414EF3AF0DFCCE44 /* AITranscriptionCostTable.swift */,
+				1BCBFCCBF3EF1F2247E91626 /* AIProviderSetupGuide.swift */,
 				99BC67525B274B5A01ADACF9 /* AIProviderSettingsController.swift */,
 				FC68E525601D89A4E993FC89 /* AppErrorPresenter.swift */,
 				778F1E0C90308A1D868A187E /* AppErrorSubPresenters.swift */,
@@ -1540,6 +1546,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				3629CCAB7BF46B9240F1021C /* AIProvider.swift in Sources */,
+				CD2B83D847E6039BA1F5AF1D /* AITranscriptionCostTable.swift in Sources */,
+				2F3EF040C29DDE5E37723A35 /* AIProviderSetupGuide.swift in Sources */,
 				994C5601BD2578CC3A980002 /* AIProviderSettingsController.swift in Sources */,
 				B04FF93EC9D1DE838189B564 /* AISetupSectionsView.swift in Sources */,
 				C4DEF637FA4D2980FA55A9C9 /* APIKeyValidationState.swift in Sources */,

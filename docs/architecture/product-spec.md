@@ -166,6 +166,8 @@ If issue extraction returns no draft issues, the review flow must fall back to `
 Settings owns:
 
 - AI provider credential and endpoint setup
+- a getting-started guide for the OpenAI key, shown only for the OpenAI provider and only while no key is saved: a link to OpenAI's key page, the three steps to a pasted key, and the note that a ChatGPT subscription does not include API use. The link is a fixed OpenAI address and never carries anything of the user
+- a cost estimate for the selected transcription model, for a 10-minute recording, read from that model's own OpenAI page, with the date the price was read, a sentence that finding issues costs extra, and a link to OpenAI's pricing. A model whose page states no per-minute price, and an endpoint of the user's own, show no number
 - transcription defaults
 - issue-extraction defaults
 - workflow defaults
