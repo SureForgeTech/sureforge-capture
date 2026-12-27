@@ -325,7 +325,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testARefusedRequestIsNotTheKeysFault() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false),
-            .refusal(providerReason: nil),
+            ProviderFailureGuidance.Failure.refusal(providerReason: nil),
             "A refusal is a provider setup problem, not a credential problem."
         )
     }
@@ -351,7 +351,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testARecordingThatFailedBecauseTheAccountHasNoCreditsSaysSo() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerQuotaExhausted], keyMissingNow: false),
-            .quotaExhausted,
+            ProviderFailureGuidance.Failure.quotaExhausted,
             "The account has no credits left, so the person has to add credits."
         )
     }
@@ -359,7 +359,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testOneRefusedKeyAmongThePendingRecordingsIsEnough() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.networkTimeout, .revokedAPIKey], keyMissingNow: false),
-            .rejectedCredential,
+            ProviderFailureGuidance.Failure.rejectedCredential,
             "One refused key among the pending recordings is a setup problem."
         )
     }
@@ -367,7 +367,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testNoPendingRecordingsNeedNoSettings() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [], keyMissingNow: false),
-            .transient,
+            ProviderFailureGuidance.Failure.transient,
             "Without a saved reason there is nothing to fix in the provider setup."
         )
     }
@@ -382,7 +382,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         ] {
             XCTAssertEqual(
                 PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: true),
-                .missingCredential,
+                ProviderFailureGuidance.Failure.missingCredential,
                 "\(reason.rawValue) cannot be worked around without a credential."
             )
         }
@@ -552,7 +552,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
                         if let mainAction = guidance.mainAction {
                             XCTAssertEqual(
                                 mainAction,
-                                .openSettings(.aiEngines),
+                                ProviderFailureGuidance.Action.openSettings(SettingsPaneRequest.aiEngines),
                                 "The provider settings live on one pane, so that is the only destination."
                             )
                         }
@@ -660,12 +660,12 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     func testARefusalOpensSettingsOnTheAIEnginesPane() {
         XCTAssertEqual(
             ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.refusal(providerReason: "Unsupported country")),
-            .aiEngines,
+            SettingsPaneRequest.aiEngines,
             "The model, the credential and the endpoint are on the AI Engines pane."
         )
         XCTAssertEqual(
             ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.missingCredential),
-            .aiEngines
+            SettingsPaneRequest.aiEngines
         )
         XCTAssertNil(
             ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.Failure.quotaExhausted),
@@ -759,12 +759,12 @@ final class ProviderFailureGuidanceTests: XCTestCase {
     func testTheSessionListBannerUsesTheTable() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false),
-            .refusal(providerReason: nil),
+            ProviderFailureGuidance.Failure.refusal(providerReason: nil),
             "A refused request is a provider setup problem, not a credential problem."
         )
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerQuotaExhausted], keyMissingNow: false),
-            .quotaExhausted
+            ProviderFailureGuidance.Failure.quotaExhausted
         )
         XCTAssertTrue(
             PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false).needsProviderSetup,

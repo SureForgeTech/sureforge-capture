@@ -41,11 +41,11 @@ struct PendingTranscriptionBanner: View {
         if keyMissingNow {
             // Without a credential nothing can be transcribed, so the
             // credential is what has to be fixed first.
-            return .missingCredential
+            return ProviderFailureGuidance.Failure.missingCredential
         }
 
         let failures = reasons.compactMap { ProviderFailureGuidance.failure(forPendingReason: $0) }
-        return ProviderFailureGuidance.mostImportant(among: failures) ?? .transient
+        return ProviderFailureGuidance.mostImportant(among: failures) ?? ProviderFailureGuidance.Failure.transient
     }
 
     private var recovery: PendingTranscriptionRecovery {
@@ -141,18 +141,20 @@ struct IssueExtractionFailureNotice: View {
         guard let guidance = ProviderFailureGuidance.guidance(forIssueReason: reason, facts: facts) else {
             // Nothing can be extracted without a credential, so the retry
             // cannot work. The person still has to find a way to Settings.
-            return keyMissingNow ? [.openSettings] : [.retryIssueExtraction]
+            return keyMissingNow
+                ? [IssueExtractionFailureAction.openSettings]
+                : [IssueExtractionFailureAction.retryIssueExtraction]
         }
 
         var actions: [IssueExtractionFailureAction] = []
         if let mainAction = guidance.mainAction, case .openSettings = mainAction {
-            actions.append(.openSettings)
+            actions.append(IssueExtractionFailureAction.openSettings)
         }
         if let secondAction = guidance.secondAction, case .retry = secondAction {
-            actions.append(.retryIssueExtraction)
+            actions.append(IssueExtractionFailureAction.retryIssueExtraction)
         }
 
-        return actions.isEmpty ? [.retryIssueExtraction] : actions
+        return actions.isEmpty ? [IssueExtractionFailureAction.retryIssueExtraction] : actions
     }
 
     var body: some View {

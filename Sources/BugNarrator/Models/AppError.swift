@@ -445,7 +445,9 @@ enum ProviderFailureGuidance {
     /// A refusal comes first: it is the one failure that is not the
     /// credential's fault, so it must not be hidden behind another reason.
     static func mostImportant(among failures: [Failure]) -> Failure? {
-        for kind in [Failure.refusal(providerReason: nil), .missingCredential, .rejectedCredential, .quotaExhausted] {
+        let kinds: [Failure] = [.refusal(providerReason: nil), .missingCredential, .rejectedCredential, .quotaExhausted]
+
+        for kind in kinds {
             if failures.contains(where: { sameKind($0, kind) }) {
                 return failures.first(where: { sameKind($0, kind) })
             }
@@ -483,7 +485,7 @@ enum ProviderFailureGuidance {
             return nil
         }
 
-        return .aiEngines
+        return SettingsPaneRequest.aiEngines
     }
 
     /// The guidance for a failure that is happening now.
@@ -537,8 +539,8 @@ enum ProviderFailureGuidance {
                 headline: "Provider settings updated.",
                 cardText: "The provider settings have changed since the failure. Try the action again with the current settings.",
                 text: "The selected provider is configured now. Try the action again with the current settings.",
-                mainAction: .openSettings(.aiEngines),
-                secondAction: .retry
+                mainAction: ProviderFailureGuidance.Action.openSettings(SettingsPaneRequest.aiEngines),
+                secondAction: ProviderFailureGuidance.Action.retry
             )
         }
 
@@ -666,14 +668,14 @@ extension ProviderFailureGuidance.Failure {
     /// model and the endpoint, so it is the only destination here.
     func mainAction(facts: ProviderFailureGuidance.Facts) -> ProviderFailureGuidance.Action? {
         if needsProviderSetup {
-            return .openSettings(.aiEngines)
+            return ProviderFailureGuidance.Action.openSettings(SettingsPaneRequest.aiEngines)
         }
 
         if !facts.credentialSavedNow {
             // Without a credential nothing can be transcribed or extracted, so
             // the person still has to find a way to Settings even when the
             // failure is about something else.
-            return .openSettings(.aiEngines)
+            return ProviderFailureGuidance.Action.openSettings(SettingsPaneRequest.aiEngines)
         }
 
         return nil
@@ -685,7 +687,7 @@ extension ProviderFailureGuidance.Failure {
     /// extracted, so the person is sent to Settings instead (#1504).
     func secondAction(facts: ProviderFailureGuidance.Facts) -> ProviderFailureGuidance.Action? {
         if facts.credentialSavedNow {
-            return .retry
+            return ProviderFailureGuidance.Action.retry
         }
 
         return nil
