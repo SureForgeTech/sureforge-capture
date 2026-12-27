@@ -12,6 +12,7 @@ final class ExportHistoryControllerTests: XCTestCase {
         await controller.refreshExportHistory()
 
         XCTAssertEqual(controller.exportHistory, [receipt])
+        XCTAssertNil(controller.errorMessage)
     }
 
     func testRefreshClearsStaleReceiptsWhenExportServiceFails() async {
@@ -24,6 +25,7 @@ final class ExportHistoryControllerTests: XCTestCase {
         await controller.refreshExportHistory()
 
         XCTAssertEqual(controller.exportHistory, [])
+        XCTAssertNotNil(controller.errorMessage, "An unreadable history must not look like an empty one.")
     }
 
     private func makeReceipt(fingerprint: String = "github:fixture") -> ExportReceipt {
@@ -98,4 +100,6 @@ private actor FailingExportHistoryService: IssueExporting {
     func exportHistory() async throws -> [ExportReceipt] {
         throw NSError(domain: "ExportHistoryControllerTests", code: 1)
     }
+
+    func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {}
 }

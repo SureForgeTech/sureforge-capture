@@ -1190,9 +1190,10 @@ final class JiraExportProviderTests: XCTestCase {
         let issue = makeRetryFixtureIssue()
         let session = makeRetryFixtureSession(issue: issue)
         let configuration = makeRetryFixtureConfiguration()
+        let receiptStore = StubExportReceiptStore()
         let provider = JiraExportProvider(
             session: makeMockURLSession(),
-            receiptStore: StubExportReceiptStore(),
+            receiptStore: receiptStore,
             retryConfiguration: .immediate
         )
 
@@ -1218,6 +1219,8 @@ final class JiraExportProviderTests: XCTestCase {
             }
             XCTAssertTrue(message.contains("Issue type is invalid"))
             XCTAssertEqual(createCount, 1, "a permanent (non-transient) failure must not be retried")
+            let outcomes = await receiptStore.receipts.values.map(\.outcome)
+            XCTAssertEqual(outcomes, [.failed])
         }
     }
 
@@ -1270,6 +1273,32 @@ final class JiraExportProviderTests: XCTestCase {
 
     private static func isJiraCreateRequest(_ request: URLRequest) -> Bool {
         request.httpMethod == "POST" && request.url?.path == "/rest/api/3/issue"
+    }
+
+    func testAnIssueThatWasNeverSentLeavesNoReceipt() async throws {
+        let issue = makeRetryFixtureIssue()
+        let receiptStore = StubExportReceiptStore()
+        let provider = JiraExportProvider(session: makeMockURLSession(), receiptStore: receiptStore, retryConfiguration: .immediate)
+        MockURLProtocol.requestHandler = { _ in
+            XCTFail("No request may be made.")
+            throw URLError(.badURL)
+        }
+
+        // The app refuses to build a request that would send the token unencrypted.
+        do {
+            _ = try await provider.export(
+                issues: [issue],
+                session: makeRetryFixtureSession(issue: issue),
+                configuration: JiraExportConfiguration(
+                    baseURL: URL(string: "http://jira.example.com")!,
+                    email: "you@example.com", apiToken: "fixture-jira-token", projectKey: "FM", issueType: "Task"
+                )
+            )
+            XCTFail("The export has to fail.")
+        } catch is AppError {}
+
+        let receipts = await receiptStore.receipts
+        XCTAssertTrue(receipts.isEmpty)
     }
 
     private func makeRetryFixtureIssue() -> ExtractedIssue {

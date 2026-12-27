@@ -191,8 +191,7 @@ final class JiraIntegrationController: ObservableObject {
             return
         }
 
-        settingsStore.jiraProjectID = selectedProject.projectID
-        settingsStore.jiraProjectKey = selectedProject.key
+        settingsStore.selectJiraProject(selectedProject)
         settingsStore.jiraIssueTypeID = ""
         settingsStore.jiraIssueType = ""
     }
@@ -396,8 +395,7 @@ final class JiraIntegrationController: ObservableObject {
         if let selectedProject = projects.first(where: {
             $0.projectID == settingsStore.normalizedJiraProjectID || $0.key == settingsStore.normalizedJiraProjectKey
         }) {
-            settingsStore.jiraProjectID = selectedProject.projectID
-            settingsStore.jiraProjectKey = selectedProject.key
+            settingsStore.selectJiraProject(selectedProject)
         }
     }
 
@@ -406,8 +404,7 @@ final class JiraIntegrationController: ObservableObject {
             $0.id == settingsStore.normalizedJiraIssueTypeID
                 || $0.name.compare(settingsStore.normalizedJiraIssueType, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }) {
-            settingsStore.jiraIssueTypeID = selectedIssueType.id
-            settingsStore.jiraIssueType = selectedIssueType.name
+            settingsStore.selectJiraIssueType(selectedIssueType)
         }
     }
 

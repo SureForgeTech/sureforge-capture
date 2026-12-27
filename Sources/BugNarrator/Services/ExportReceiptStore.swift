@@ -34,7 +34,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
         fingerprint: String,
         sourceIssueID: UUID,
         destination: ExportDestination,
-        targetIdentity: String
+        targetIdentity: String,
+        targetName: String? = nil
     ) async throws {
         var receipts = try await loadCacheIfNeeded()
         receipts[fingerprint] = ExportReceipt(
@@ -45,7 +46,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
             state: .pending,
             remoteIdentifier: nil,
             remoteURL: nil,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetName: targetName
         )
         try await persist(receipts)
     }
@@ -67,25 +69,43 @@ actor ExportReceiptStore: ExportReceiptStoring {
             state: .succeeded,
             remoteIdentifier: remoteIdentifier,
             remoteURL: remoteURL,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetName: receipts[fingerprint]?.targetName
         )
+        // The issue exists now, so it is remembered in this run even when the save fails.
+        cache = receipts
         try await persist(receipts)
     }
 
-    func clearReceipt(for fingerprint: String) async throws {
+    func markRefused(for fingerprint: String) async throws {
         var receipts = try await loadCacheIfNeeded()
-        receipts.removeValue(forKey: fingerprint)
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.wasRefused = true
+        try await persist(receipts)
+    }
+
+    func markDuplicate(for fingerprint: String, of match: ExportResult) async throws {
+        var receipts = try await loadCacheIfNeeded()
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.matchedIdentifier = match.remoteIdentifier
+        receipts[fingerprint]?.matchedURL = match.remoteURL
         try await persist(receipts)
     }
 
     private func loadCacheIfNeeded() async throws -> [String: ExportReceipt] {
-        if let cache {
-            return cache
+        // Checked before the cache: when the user deletes the local data, the history in memory
+        // has to go too, or the next export would write it back.
+        guard fileManager.fileExists(atPath: storageURL.path) else {
+            cache = nil
+            return [:]
         }
 
-        guard fileManager.fileExists(atPath: storageURL.path) else {
-            cache = [:]
-            return [:]
+        if let cache {
+            return cache
         }
 
         // Fail closed on any read/decode failure. Treating a corrupt or unreadable
@@ -144,8 +164,6 @@ actor ExportReceiptStore: ExportReceiptStoring {
     }
 
     private func persist(_ receipts: [String: ExportReceipt]) async throws {
-        cache = receipts
-
         let directoryURL = storageURL.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: directoryURL.path) {
             try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -153,6 +171,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
 
         let data = try encoder.encode(receipts)
         try data.write(to: storageURL, options: .atomic)
+        // Last, so that the history in memory never names an attempt that is not in the file.
+        cache = receipts
     }
 }
 

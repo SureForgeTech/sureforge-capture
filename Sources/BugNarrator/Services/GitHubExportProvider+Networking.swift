@@ -8,11 +8,10 @@ extension GitHubExportProvider {
         retryAfterSeconds: Int? = nil
     ) -> AppError {
         let message = decodeGitHubMessage(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: statusCode)
-        let normalizedMessage = message.lowercased()
 
-        // A secondary rate limit returns 429 (not 401/403); map it explicitly so
-        // the user gets a "wait and retry" message rather than a token/auth error.
-        if statusCode == 429 || normalizedMessage.contains("rate limit") {
+        // Map a rate limit explicitly so the user gets a "wait and retry" message
+        // rather than a token/auth error.
+        if isRateLimit(statusCode: statusCode, data: data, retryAfterSeconds: retryAfterSeconds) {
             return .exportFailure("GitHub rate limited the request.\(TrackerExportSupport.retryAfterSuffix(retryAfterSeconds))")
         }
 
@@ -29,6 +28,13 @@ extension GitHubExportProvider {
         }
 
         return .exportFailure("GitHub returned \(statusCode): \(message)")
+    }
+
+    /// GitHub answers a rate limit with 429, or with 403 and a wait or a message that says so.
+    func isRateLimit(statusCode: Int, data: Data, retryAfterSeconds: Int?) -> Bool {
+        statusCode == 429
+            || (statusCode == 403 && retryAfterSeconds != nil)
+            || decodeGitHubMessage(from: data)?.lowercased().contains("rate limit") == true
     }
 
     private func decodeGitHubMessage(from data: Data) -> String? {
