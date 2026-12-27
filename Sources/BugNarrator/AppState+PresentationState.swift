@@ -90,11 +90,11 @@ extension AppState {
 
     /// The facts every provider-failure surface reads.
     var providerFailureFacts: ProviderFailureGuidance.Facts {
-        providerFailureFacts(for: currentError.flatMap { ProviderFailureGuidance.failure(for: $0) })
+        failureFacts(for: currentError.flatMap { ProviderFailureGuidance.failure(for: $0) })
     }
 
     /// The facts for a failure that was saved with a session or a recording.
-    func providerFailureFacts(for failure: ProviderFailureGuidance.Failure?) -> ProviderFailureGuidance.Facts {
+    func failureFacts(for failure: ProviderFailureGuidance.Failure?) -> ProviderFailureGuidance.Facts {
         ProviderFailureGuidance.Facts(
             provider: settingsStore.aiProvider,
             credentialSavedNow: !needsAPIKeySetup,

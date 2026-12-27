@@ -557,7 +557,7 @@ final class ProviderFailureGuidanceTests: XCTestCase {
                             )
                         }
 
-                        if guidance.secondAction == .retry {
+                        if let secondAction = guidance.secondAction, case .retry = secondAction {
                             XCTAssertTrue(
                                 credentialSavedNow || isRefusal(failure),
                                 "A retry needs a credential, unless the provider refused the request and the person may fix the setup and try again."

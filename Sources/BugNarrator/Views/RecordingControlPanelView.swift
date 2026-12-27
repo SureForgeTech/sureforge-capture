@@ -388,7 +388,7 @@ struct RecordingControlPanelView: View {
             return true
         case let error? where error.suggestsSystemAudioSettings || error.suggestsSystemAudioPrivacySettings:
             return true
-        case let error?:
+        case .some:
             return appState.currentProviderFailureGuidance?.mainAction != nil
         case nil:
             return false
@@ -440,7 +440,7 @@ struct RecordingControlPanelView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            case let error? where appState.providerFailureSettingsPane != nil:
+            case .some where appState.providerFailureSettingsPane != nil:
                 Button("Open Settings") {
                     appState.openSettings(onSection: appState.providerFailureSettingsPane ?? .aiEngines)
                 }

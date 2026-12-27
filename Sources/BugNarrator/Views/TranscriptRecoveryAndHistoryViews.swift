@@ -145,10 +145,10 @@ struct IssueExtractionFailureNotice: View {
         }
 
         var actions: [IssueExtractionFailureAction] = []
-        if guidance.mainAction == .openSettings(.aiEngines) {
+        if let mainAction = guidance.mainAction, case .openSettings = mainAction {
             actions.append(.openSettings)
         }
-        if guidance.secondAction == .retry {
+        if let secondAction = guidance.secondAction, case .retry = secondAction {
             actions.append(.retryIssueExtraction)
         }
 
