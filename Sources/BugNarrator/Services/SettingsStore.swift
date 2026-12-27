@@ -30,6 +30,11 @@ final class SettingsStore: ObservableObject {
 
     private let logger = DiagnosticsLogger(category: .settings)
 
+    /// Counts the changes to the provider, its key and its endpoint. A failure
+    /// keeps the count of its moment, so the app can tell a key that was
+    /// replaced since from the refused one that is still saved (#1504).
+    private(set) var providerSettingsRevision = 0
+
     var apiKey: String = "" {
         willSet {
             guard hasLoaded, apiKey != newValue else { return }
@@ -37,6 +42,7 @@ final class SettingsStore: ObservableObject {
         }
         didSet {
             guard hasLoaded else { return }
+            if apiKey != oldValue { providerSettingsRevision += 1 }
             secretDidChange(.openAI)
         }
     }
@@ -56,6 +62,7 @@ final class SettingsStore: ObservableObject {
     @Published var openAIBaseURL: String = "" {
         didSet {
             guard hasLoaded else { return }
+            if openAIBaseURL != oldValue { providerSettingsRevision += 1 }
             defaults.set(openAIBaseURL, forKey: Keys.openAIBaseURL)
             refreshLocalProviderReachabilityIfNeeded()
         }
@@ -64,6 +71,7 @@ final class SettingsStore: ObservableObject {
     @Published var aiProvider: AIProvider = .parakeetLocal {
         didSet {
             guard hasLoaded else { return }
+            if aiProvider != oldValue { providerSettingsRevision += 1 }
             defaults.set(aiProvider.rawValue, forKey: Keys.aiProvider)
             normalizeTranscriptionModelForCurrentProvider(persist: true)
             normalizeIssueExtractionModelForCurrentProvider(persist: true)

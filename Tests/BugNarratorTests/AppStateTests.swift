@@ -48,6 +48,54 @@ final class AppStateTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(appStateChangeCount, 1)
     }
 
+    /// A rejected key is still saved, so a saved key alone must not make the
+    /// app say that the provider is configured now (#1504).
+    func testARejectedKeyIsNotCalledConfiguredUntilTheSettingsChange() {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        for error in [AppError.invalidAPIKey, .revokedAPIKey] {
+            harness.appState.presentationState.setStatus(.error("The key was rejected."), error: error)
+
+            XCTAssertFalse(harness.appState.needsAPIKeySetup)
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(harness.appState.userFacingStatusMessage, "The key was rejected.")
+
+            // Writing the same key again is not a change.
+            let sameKey = harness.settingsStore.apiKey
+            harness.settingsStore.apiKey = sameKey
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+
+            harness.settingsStore.apiKey = sameKey + "-new"
+            XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(
+                harness.appState.currentProviderFailureGuidance?.title,
+                ProviderFailureGuidance.settingsUpdatedTitle
+            )
+        }
+    }
+
+    /// A missing key is fixed as soon as one is saved, and a refusal is never
+    /// answered by a change of the settings (#1504).
+    func testAMissingKeyIsAnsweredByASavedOneAndARefusalIsNot() {
+        let harness = AppStateHarness(apiKey: "")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        harness.appState.presentationState.setStatus(.error("No key."), error: .missingAPIKey)
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+        harness.settingsStore.apiKey = "fixture-openai-key"
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+
+        harness.appState.presentationState.setStatus(
+            .error("Refused."),
+            error: .providerRefusedRequest("Unsupported country, region, or territory.")
+        )
+        harness.settingsStore.apiKey = "fixture-openai-key-2"
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+    }
+
     func testRecordingControlsStartFlowShowsPanelAndStartsSession() async {
         let harness = AppStateHarness()
         defer { harness.cleanup() }

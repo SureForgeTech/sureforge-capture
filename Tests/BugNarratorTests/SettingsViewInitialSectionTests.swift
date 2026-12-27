@@ -496,8 +496,8 @@ final class ProviderSetupRecoveryTests: XCTestCase {
             "The provider cards must open the AI Engines pane (#1504)."
         )
         XCTAssertTrue(
-            source.contains("recoveryHeadline(for: provider)"),
-            "The refusal card says what the main window says (#1504)."
+            source.contains("cardText"),
+            "The cards take their text from the one table (#1504)."
         )
     }
 }

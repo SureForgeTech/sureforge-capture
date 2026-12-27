@@ -87,6 +87,9 @@ final class AppStateRuntimeGraph {
             : LocalTranscriptionManager())
         self.recordingTimer = recordingTimer
         let presentationState = AppPresentationState()
+        presentationState.currentProviderSettingsRevision = { [settingsStore] in
+            settingsStore.providerSettingsRevision
+        }
         self.presentationState = presentationState
         errorPresenter = AppErrorPresenter(
             presentationState: presentationState,

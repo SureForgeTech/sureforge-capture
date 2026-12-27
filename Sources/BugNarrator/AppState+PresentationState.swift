@@ -17,7 +17,7 @@ extension AppState {
         if status.phase == .error || status.phase == .idle,
            let pendingSession = transcriptStore.latestPendingTranscriptionSession {
             let provider = settingsStore.aiProvider
-            if needsAPIKeySetup {
+            if needsAPIKeySetup || rejectedCredentialStillStands {
                 return settingsStore.aiProviderCompatibilityIssue
                     ?? currentError?.userMessage(for: provider)
                     ?? pendingSession.transcriptionRetryMessage(for: provider)
@@ -33,6 +33,14 @@ extension AppState {
         }
 
         return status.detail
+    }
+
+    /// The provider rejected the saved key and nothing changed since, so the
+    /// app must not call the provider ready (#1504).
+    private var rejectedCredentialStillStands: Bool {
+        guard let error = currentError else { return false }
+        return ProviderFailureGuidance.failure(forError: error) == .rejectedCredential
+            && !providerSettingsChangedSinceFailure
     }
 }
 
@@ -98,17 +106,32 @@ extension AppState {
         ProviderFailureGuidance.Facts(
             provider: settingsStore.aiProvider,
             credentialSavedNow: !needsAPIKeySetup,
-            settingsChangedSinceFailure: failure?.isCredentialFailure == true && !needsAPIKeySetup
+            settingsChangedSinceFailure: settingsChanged(since: failure)
         )
+    }
+
+    /// A missing credential was fixed as soon as one is usable. A rejected one
+    /// was not: it is still saved, so only a real change of the provider
+    /// settings since the failure counts (#1504).
+    private func settingsChanged(since failure: ProviderFailureGuidance.Failure?) -> Bool {
+        guard !needsAPIKeySetup else { return false }
+
+        switch failure {
+        case .missingCredential:
+            return true
+        case .rejectedCredential:
+            guard let atFailure = presentationState.providerSettingsRevisionAtError else { return false }
+            return atFailure != settingsStore.providerSettingsRevision
+        case .refusal, .quotaExhausted, .transient, nil:
+            return false
+        }
     }
 
     /// Whether the provider settings changed since the current failure
     /// happened.
     ///
-    /// A credential failure with a usable credential saved now means the
-    /// person changed the credential: the failure said the credential did not
-    /// work. A refusal is never counted as changed, because the provider's
-    /// reason stays the answer until the person tries again (#1504).
+    /// A refusal is never counted as changed, because the provider's reason
+    /// stays the answer until the person tries again (#1504).
     var providerSettingsChangedSinceFailure: Bool {
         providerFailureFacts.settingsChangedSinceFailure
     }

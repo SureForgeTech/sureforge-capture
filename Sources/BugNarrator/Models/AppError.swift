@@ -529,7 +529,7 @@ enum ProviderFailureGuidance {
 
     /// The one rule every surface reads.
     static func guidance(for failure: Failure, facts: Facts, text: String) -> Guidance {
-        if failure.isCredentialFailure, facts.settingsChangedSinceFailure {
+        if failure.isCredentialFailure, facts.credentialSavedNow, facts.settingsChangedSinceFailure {
             // The person has already changed the provider settings since the
             // failure, so the failure no longer describes the setup. A refusal
             // never comes here: its reason stays the answer (#1504).
