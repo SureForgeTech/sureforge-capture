@@ -371,7 +371,7 @@ final class OnboardingProviderChoiceTests: XCTestCase {
         store.refreshOpenAISecretForUserInitiatedAccess()
 
         XCTAssertTrue(
-            store.hasSelectedAIProviderCredential,
+            store.hasAPIKey,
             "Precondition: an OpenAI key is saved."
         )
 
@@ -380,7 +380,7 @@ final class OnboardingProviderChoiceTests: XCTestCase {
         store.aiProvider = OnboardingProviderChoice.openAIKey.provider
 
         XCTAssertTrue(
-            store.hasSelectedAIProviderCredential,
+            store.hasAPIKey,
             "Choosing a provider in the tour must never delete the key the user already saved."
         )
     }
