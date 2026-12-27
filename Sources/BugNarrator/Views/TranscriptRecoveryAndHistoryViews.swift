@@ -104,12 +104,11 @@ struct IssueExtractionFailureNotice: View {
     /// failed for another reason was sent to Settings merely because the user
     /// had no key.
     static func actions(for reason: IssueExtractionFailureReason) -> [IssueExtractionFailureAction] {
-        switch reason {
-        case .providerSetup:
+        if reason == .providerSetup {
             return [.openSettings, .retryIssueExtraction]
-        case .providerQuotaExhausted, .rateLimited, .connection, .other:
-            return [.retryIssueExtraction]
         }
+
+        return [.retryIssueExtraction]
     }
 
     var body: some View {
@@ -122,22 +121,23 @@ struct IssueExtractionFailureNotice: View {
 
                 Spacer()
 
-                ForEach(Self.actions(for: failure.reason), id: \.self) { action in
-                    switch action {
-                    case .openSettings:
-                        Button("Open Settings") {
-                            appState.openSettings(onSection: .aiEngines)
-                        }
-                        .accessibilityHint("Opens the AI Engines pane, where the provider key is.")
-                    case .retryIssueExtraction:
-                        Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
-                            appState.selectedTranscriptID = session.id
-                            Task {
-                                await appState.extractIssuesForDisplayedTranscript()
-                            }
-                        }
-                        .disabled(isExtracting)
+                let actions = Self.actions(for: failure.reason)
+
+                if actions.contains(.openSettings) {
+                    Button("Open Settings") {
+                        appState.openSettings(onSection: .aiEngines)
                     }
+                    .accessibilityHint("Opens the AI Engines pane, where the provider key is.")
+                }
+
+                if actions.contains(.retryIssueExtraction) {
+                    Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
+                        appState.selectedTranscriptID = session.id
+                        Task {
+                            await appState.extractIssuesForDisplayedTranscript()
+                        }
+                    }
+                    .disabled(isExtracting)
                 }
             }
             .buttonStyle(.bordered)

@@ -108,12 +108,11 @@ struct WelcomeView: View {
 
     /// The name of the provider already in use, when there is one.
     private var inUseProviderName: String? {
-        switch providerStepState {
-        case .inUse(let providerName):
+        if case .inUse(let providerName) = providerStepState {
             return providerName
-        case .chooseProvider:
-            return nil
         }
+
+        return nil
     }
 
     // MARK: - Header
