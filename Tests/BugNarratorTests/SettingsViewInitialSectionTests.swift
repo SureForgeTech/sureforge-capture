@@ -175,10 +175,11 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         XCTAssertEqual(IssueExtractionFailureReason(AppError.revokedAPIKey), .providerSetup)
     }
 
-    /// A provider that refuses the key because it has no permission answers
-    /// 403. That is a refusal of the credential, so it has to reach the same
-    /// saved reason as an invalid or revoked key.
-    func testAKeyRefusedForPermissionMapsToTheSameSavedReason() {
+    /// A provider that refuses the request answers 403. The reason is
+    /// often not the key: the region may be unsupported, the organisation may
+    /// not have access to the model, or the organisation may forbid the
+    /// request. So the app must not call the key wrong (#1504).
+    func testA403IsAProviderRefusalAndNotAWrongKey() {
         let body = """
         {"error":{"message":"Your API key does not have permission to use this model."}}
         """
@@ -190,13 +191,36 @@ final class ProviderSetupRecoveryTests: XCTestCase {
 
         XCTAssertEqual(
             mapped,
-            .invalidAPIKey,
-            "A 403 that is not a revocation refused the credential."
+            .providerRefusedRequest("Your API key does not have permission to use this model."),
+            "A 403 that is not a revocation is a refusal of the request, not a wrong key."
         )
         XCTAssertEqual(
             IssueExtractionFailureReason(mapped),
             .providerSetup,
-            "So the saved reason sends the user to the provider settings."
+            "It still leads to the provider settings, where the model is chosen."
+        )
+    }
+
+    /// The message must not blame the key. A person whose region or
+    /// organisation is the problem must not be told that their key is wrong,
+    /// and must not be sent off to replace a key that works.
+    func testTheRefusalMessageSaysWhatToCheckAndNotThatTheKeyIsWrong() {
+        let message = AppError.providerRefusedRequest("Unsupported country, region, or territory.").userMessage
+
+        XCTAssertTrue(
+            message.contains("OpenAI refused the request"),
+            "The message says that the provider refused the request."
+        )
+        XCTAssertTrue(message.contains("region"), "It says to check the region.")
+        XCTAssertTrue(message.contains("model"), "It says to check the model.")
+        XCTAssertTrue(message.contains("organisation"), "It says to check the organisation.")
+        XCTAssertFalse(
+            message.localizedCaseInsensitiveContains("api key was rejected"),
+            "The key may be perfectly fine, so the app must not say it was rejected."
+        )
+        XCTAssertFalse(
+            message.localizedCaseInsensitiveContains("replace it"),
+            "The app must not send the person off to replace a key that works."
         )
     }
 

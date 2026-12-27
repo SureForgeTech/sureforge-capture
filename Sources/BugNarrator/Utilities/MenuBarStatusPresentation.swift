@@ -27,7 +27,7 @@ struct MenuBarStatusPresentation: Equatable {
             return .screenRecording
         case .systemAudioFeatureDisabled, .systemAudioConsentRequired, .systemAudioUnavailable:
             return .systemAudio
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest:
             return .providerSettings
         case .exportConfigurationMissing, .exportConfigurationIncompatible:
             return .exportConfiguration

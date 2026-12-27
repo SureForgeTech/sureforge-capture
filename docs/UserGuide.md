@@ -246,7 +246,7 @@ The right-hand review workspace is organized around clear tabs so you can move b
 
 If issue extraction returns no draft issues, SureForge Capture keeps the review flow on `Summary` instead of leaving you in an empty `Extracted Issues` view.
 
-If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. **Retry Issue Extraction** tries again. When the provider refused your key — it was invalid, revoked, or not permitted — or no key was set, the notice shows **Open Settings** first, which opens Settings on the `AI Engines` pane, and keeps **Retry Issue Extraction** as the second button. Other failures keep the retry alone. A recording that is waiting for transcription retry is decided the same way: the saved reason of the failure, not whether a key happens to be in the keychain now.
+If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. **Retry Issue Extraction** tries again. When the provider refused the request — an invalid or revoked key, or a refusal for another reason such as the region, the model or your organisation — or no key was set, the notice shows **Open Settings** first, which opens Settings on the `AI Engines` pane, and keeps **Retry Issue Extraction** as the second button. Other failures keep the retry alone. A refusal is not always the key's fault: the message says that the provider refused the request and what to check, not that the key is wrong. A recording that is waiting for transcription retry is decided the same way: the saved reason of the failure, not whether a key happens to be in the keychain now.
 
 Older sessions that already contain standalone markers still render safely in the transcript timeline and exports.
 

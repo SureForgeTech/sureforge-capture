@@ -127,7 +127,7 @@ final class AppErrorPresenter {
             settingsLogger.warning(.appError, message, metadata: metadata)
         case .recordingFailure:
             recordingLogger.error(.appError, message, metadata: metadata)
-        case .transcriptionFailure, .openAIRequestRejected, .issueExtractionFailure, .emptyTranscript, .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted:
+        case .transcriptionFailure, .openAIRequestRejected, .providerRefusedRequest, .issueExtractionFailure, .emptyTranscript, .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted:
             transcriptionLogger.error(.appError, message, metadata: metadata)
         case .screenshotCaptureFailure:
             screenshotLogger.error(.appError, message, metadata: metadata)
@@ -161,7 +161,7 @@ final class AppErrorPresenter {
 
     private func shouldOpenSettingsWindowAfterPresenting(_ error: AppError) -> Bool {
         switch error {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .exportConfigurationMissing, .exportConfigurationIncompatible:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest, .exportConfigurationMissing, .exportConfigurationIncompatible:
             return true
         default:
             return false
@@ -196,6 +196,8 @@ final class AppErrorPresenter {
             return "transcription_failure"
         case .openAIRequestRejected:
             return "openai_request_rejected"
+        case .providerRefusedRequest:
+            return "provider_refused_request"
         case .issueExtractionFailure:
             return "issue_extraction_failure"
         case .emptyTranscript:

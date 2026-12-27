@@ -157,7 +157,7 @@ enum IssueExtractionFailureReason: String, Codable {
 
     init(_ error: Error) {
         switch error as? AppError {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest:
             self = .providerSetup
         case .providerQuotaExhausted:
             self = .providerQuotaExhausted

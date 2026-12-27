@@ -316,15 +316,17 @@ struct AISetupSectionsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(generalCostSentence)
+            } else if let notice = AITranscriptionCostTable.costNotice(for: settingsStore.aiProvider) {
+                Text(notice)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Link("OpenAI API pricing →", destination: BugNarratorLinks.openAIAPIPricing)
-                .font(.footnote)
+            if AITranscriptionCostTable.showsOpenAIPricingLink(for: settingsStore.aiProvider) {
+                Link("OpenAI API pricing →", destination: BugNarratorLinks.openAIAPIPricing)
+                    .font(.footnote)
+            }
         }
     }
 
@@ -341,14 +343,6 @@ struct AISetupSectionsView: View {
             modelName: modelName,
             minutes: AITranscriptionCostTable.referenceRecordingMinutes
         )
-    }
-
-    /// The sentence used when no price is quoted. An endpoint of the user's own
-    /// is priced by its owner, so it gets its own wording.
-    private var generalCostSentence: String {
-        settingsStore.aiProvider == .openAI
-            ? AITranscriptionCostTable.generalCostSentence
-            : AITranscriptionCostTable.ownEndpointCostSentence
     }
 
     /// The key guide is shown next to the OpenAI key field, and only while no

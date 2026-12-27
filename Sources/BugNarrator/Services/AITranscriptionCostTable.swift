@@ -98,8 +98,39 @@ enum AITranscriptionCostTable {
     /// The sentence shown when OpenAI publishes no price the app can quote.
     static let generalCostSentence = "OpenAI charges your account for transcription and issue extraction. Costs depend on the models and usage."
 
-    /// The sentence shown for an endpoint the app cannot price.
-    static let ownEndpointCostSentence = "Your provider charges your account for transcription and issue extraction. Costs depend on the provider, the models and usage."
+    /// The sentence shown for a hosted endpoint of the user's own.
+    ///
+    /// "May" and not "does": the app cannot know whether a gateway bills its
+    /// user, so it must not assert a charge that may not exist (#1504).
+    static let compatibleEndpointCostSentence = "Your provider may charge you for transcription and issue extraction. Costs depend on the provider, the models and usage."
+
+    /// The cost sentence for a provider, or nil when the screen says nothing
+    /// about cost for it.
+    ///
+    /// Local-Compatible gets no sentence at all: a local or self-hosted
+    /// endpoint is not OpenAI, the app has no prices of its own to quote
+    /// there, and telling the user that the provider charges their account
+    /// would assert a charge that does not exist (#1504).
+    static func costNotice(for provider: AIProvider) -> String? {
+        switch provider {
+        case .openAI:
+            return generalCostSentence
+        case .openAICompatible:
+            return compatibleEndpointCostSentence
+        case .localCompatible, .parakeetLocal:
+            return nil
+        }
+    }
+
+    /// Whether OpenAI's own pricing page belongs on the screen for a
+    /// provider.
+    ///
+    /// Only OpenAI: another provider's prices are not OpenAI's prices, so a
+    /// link to them would send the reader to a page about a service they are
+    /// not using (#1504).
+    static func showsOpenAIPricingLink(for provider: AIProvider) -> Bool {
+        provider == .openAI
+    }
 
     /// Finding issues is a second model, so it is a second bill.
     static let issueExtractionCostSentence = "Finding issues in a transcript costs extra: issue extraction uses a separate model."

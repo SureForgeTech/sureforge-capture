@@ -249,12 +249,15 @@ If the AI provider configuration is missing, invalid, or revoked when a session 
 
 On macOS, if issue extraction fails after the transcript is ready, the saved session must show that the transcript is ready and extraction failed, and offer a retry, until an extraction succeeds. Only the kind of failure is saved, never the provider's error text.
 
-When that saved kind of failure is the provider refusing the credential — an
-invalid, revoked, or not-permitted key — or no credential at all, the notice
-must offer the AI provider settings first and keep the retry as its second
-button; every other failure keeps the retry alone. The decision comes from the
-saved kind of failure, not from whether a credential is present now: a revoked
-key is still saved. A recording whose transcription failed for that reason is
+When that saved kind of failure is the provider refusing the request — an
+invalid or revoked key, or a refusal for another reason such as the region,
+the model or the organisation — or no credential at all, the notice must offer
+the AI provider settings first and keep the retry as its second button; every
+other failure keeps the retry alone. The decision comes from the saved kind of
+failure, not from whether a credential is present now: a revoked key is still
+saved. A refusal that is not about the credential must not tell the person that
+the credential is wrong: the message says that the provider refused the request
+and what to check. A recording whose transcription failed for that reason is
 decided the same way.
 
 On macOS, a recording that was interrupted or could not be finished or saved must not be lost:

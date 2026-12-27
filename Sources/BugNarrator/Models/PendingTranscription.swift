@@ -37,6 +37,10 @@ enum PendingTranscriptionFailureReason: String, Codable, Equatable {
             self = .providerQuotaExhausted
         case .openAIRequestRejected:
             self = .providerRejected
+        case .providerRefusedRequest:
+            // The request cannot be retried as it is: the model the account
+            // may use is chosen in the provider settings (#1504).
+            self = .providerSetup
         case .emptyTranscript:
             self = .emptyTranscript
         default:

@@ -58,14 +58,19 @@ enum OpenAIErrorMapper {
                 return .revokedAPIKey
             }
 
-            // A 403 that is not a revocation means the credential was refused:
-            // the key is not allowed to do this. The fix belongs in Settings —
-            // another key, or a model the key may use — so it has to be
-            // reported as a refused credential and not as a generic request
-            // rejection (#1504). Reported as a request rejection, the failed
-            // extraction offered only a retry, and retrying with the same key
-            // could never succeed.
-            return .invalidAPIKey
+            // A 403 is the provider refusing the request, and the reason is
+            // often not the key: the region may be unsupported, the
+            // organisation may not have access to the model, or the
+            // organisation may forbid the request. So the app must not tell
+            // the person that the key is wrong — it says that OpenAI refused
+            // the request and what to check (#1504). Reported as a rejected
+            // key, the failed extraction also sent the user off to replace a
+            // key that was perfectly fine.
+            //
+            // It is still not a request that can be retried as it is, so it
+            // reaches the same saved reason as a refused credential and leads
+            // to the provider settings.
+            return .providerRefusedRequest(message)
         }
 
         // Before the generic 429 path: a spent account also answers 429, but

@@ -78,7 +78,7 @@ If the app stops during a recording, or a recording cannot be finished, the sess
 
 Finished sessions waiting for transcription retry are surfaced in the menu bar window and at the top of the session-library list after relaunch.
 
-If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. Choose `Retry Issue Extraction` to try again. When the provider refused your key — it was invalid, revoked, or not permitted — or no key was set, the notice shows **Open Settings** first, which opens `Settings` on the `AI Engines` pane, and keeps **Retry Issue Extraction** as the second button. Other failures keep the retry alone.
+If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. Choose `Retry Issue Extraction` to try again. When the provider refused the request — an invalid or revoked key, or a refusal for another reason such as the region, the model or your organisation — or no key was set, the notice shows **Open Settings** first, which opens `Settings` on the `AI Engines` pane, and keeps **Retry Issue Extraction** as the second button. Other failures keep the retry alone. A refusal is not always the key's fault: the message says that the provider refused the request and what to check, not that the key is wrong.
 
 ## Review Workflow
 

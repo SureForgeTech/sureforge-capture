@@ -15,6 +15,7 @@ enum AppError: LocalizedError, Equatable {
     case recordingFailure(String)
     case transcriptionFailure(String)
     case openAIRequestRejected(String)
+    case providerRefusedRequest(String)
     case screenshotCaptureFailure(String)
     case issueExtractionFailure(String)
     case emptyTranscript
@@ -69,6 +70,13 @@ enum AppError: LocalizedError, Equatable {
             return "Transcription failed: \(message)"
         case .openAIRequestRejected(let message):
             return "\(providerName) rejected the request: \(message)"
+        case .providerRefusedRequest(let message):
+            // The provider refused the request. That is often not the key:
+            // the region may be unsupported, the organisation may not have
+            // access to the model, or the organisation may forbid the
+            // request. So the message says what happened and what to check,
+            // and never says that the key itself is wrong (#1504).
+            return "\(providerName) refused the request: \(message) Check that the region is supported, that the selected model is available to your organisation, and that the organisation allows the request."
         case .screenshotCaptureFailure(let message):
             return "Screenshot capture failed: \(message)"
         case .issueExtractionFailure(let message):
@@ -137,7 +145,7 @@ enum AppError: LocalizedError, Equatable {
             return "Screen Recording Access Needed"
         case .recordingFailure:
             return "Recording Failed"
-        case .transcriptionFailure, .openAIRequestRejected, .emptyTranscript:
+        case .transcriptionFailure, .openAIRequestRejected, .providerRefusedRequest, .emptyTranscript:
             return "Transcription Failed"
         case .screenshotCaptureFailure:
             return "Screenshot Failed"
@@ -188,6 +196,8 @@ enum AppError: LocalizedError, Equatable {
             return provider.requiresAPIKey
                 ? "Replace your \(provider.displayName) API key before continuing."
                 : "Repair the \(provider.displayName) setup before continuing."
+        case .providerRefusedRequest:
+            return "\(provider.displayName) refused the request. Check the region, the model and the organisation."
         case .networkTimeout, .networkFailure, .rateLimited:
             return "SureForge Capture could not reach \(provider.displayName)."
         case .providerQuotaExhausted:
@@ -211,7 +221,7 @@ enum AppError: LocalizedError, Equatable {
 
     func suggestsProviderSettings(for provider: AIProvider) -> Bool {
         switch self {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest:
             return true
         default:
             return false
@@ -262,6 +272,7 @@ extension AppError {
         case .recordingFailure: return "Recording failed; see the in-app error for details."
         case .transcriptionFailure: return "Transcription failed; see the in-app error for details."
         case .openAIRequestRejected: return "The provider rejected the request; see the in-app error for details."
+        case .providerRefusedRequest: return "The provider refused the request; see the in-app error for details."
         case .screenshotCaptureFailure: return "Screenshot capture failed; see the in-app error for details."
         case .issueExtractionFailure: return "Issue extraction failed; see the in-app error for details."
         case .exportConfigurationMissing: return "Export configuration is incomplete."
