@@ -39,24 +39,30 @@ struct AISetupSectionsView: View {
                     }
                 } else {
                     labeledField(title: settingsStore.aiProvider.credentialFieldTitle) {
-                        HStack(spacing: 6) {
-                            CredentialTokenField(
-                                placeholder: aiProviderCredentialPlaceholder,
-                                text: apiKeyBinding,
-                                isDisabled: secureControlsDisabled,
-                                accessibilityLabel: settingsStore.aiProvider.credentialFieldTitle,
-                                revealWhenNotEditing: revealCredential
-                            )
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                CredentialTokenField(
+                                    placeholder: aiProviderCredentialPlaceholder,
+                                    text: apiKeyBinding,
+                                    isDisabled: secureControlsDisabled,
+                                    accessibilityLabel: settingsStore.aiProvider.credentialFieldTitle,
+                                    revealWhenNotEditing: revealCredential
+                                )
 
-                            Button {
-                                revealCredential.toggle()
-                            } label: {
-                                Image(systemName: revealCredential ? "eye.slash" : "eye")
+                                Button {
+                                    revealCredential.toggle()
+                                } label: {
+                                    Image(systemName: revealCredential ? "eye.slash" : "eye")
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(secureControlsDisabled)
+                                .help(revealCredential ? "Hide the credential" : "Show the credential to verify your paste")
+                                .accessibilityLabel(revealCredential ? "Hide credential" : "Show credential")
                             }
-                            .buttonStyle(.borderless)
-                            .disabled(secureControlsDisabled)
-                            .help(revealCredential ? "Hide the credential" : "Show the credential to verify your paste")
-                            .accessibilityLabel(revealCredential ? "Hide credential" : "Show credential")
+
+                            if showsOpenAIKeyGuide {
+                                openAIKeyGuide
+                            }
                         }
                     }
 
@@ -299,8 +305,76 @@ struct AISetupSectionsView: View {
 
     @ViewBuilder
     private var costEstimate: some View {
-        if settingsStore.aiProvider == .openAI {
-            Text("OpenAI charges your account for transcription and issue extraction. Costs depend on the models and usage.")
+        VStack(alignment: .leading, spacing: 6) {
+            if let estimate = costEstimateSentence {
+                Text(estimate)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(AITranscriptionCostTable.issueExtractionCostSentence)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(generalCostSentence)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Link("OpenAI API pricing →", destination: BugNarratorLinks.openAIAPIPricing)
+                .font(.footnote)
+        }
+    }
+
+    /// The estimate for the transcription model that is selected, or nil when
+    /// OpenAI publishes no price this app can quote for it.
+    private var costEstimateSentence: String? {
+        guard settingsStore.aiProvider == .openAI else { return nil }
+
+        let modelID = settingsStore.preferredModelValue
+        let modelName = settingsStore.transcriptionModelChoices.first(where: { $0.id == modelID })?.title ?? modelID
+
+        return AITranscriptionCostTable.estimateSentence(
+            modelID: modelID,
+            modelName: modelName,
+            minutes: AITranscriptionCostTable.referenceRecordingMinutes
+        )
+    }
+
+    /// The sentence used when no price is quoted. An endpoint of the user's own
+    /// is priced by its owner, so it gets its own wording.
+    private var generalCostSentence: String {
+        settingsStore.aiProvider == .openAI
+            ? AITranscriptionCostTable.generalCostSentence
+            : AITranscriptionCostTable.ownEndpointCostSentence
+    }
+
+    /// The key guide is shown next to the OpenAI key field, and only while no
+    /// key is saved. The rule lives in one place (#1504).
+    private var showsOpenAIKeyGuide: Bool {
+        AIProviderSetupGuide.showsGuide(
+            for: settingsStore.aiProvider,
+            hasCredential: settingsStore.hasSelectedAIProviderCredential
+        )
+    }
+
+    /// The link and the three steps that get a user from no key to a pasted
+    /// key. The link is a fixed OpenAI page and carries nothing of the user.
+    private var openAIKeyGuide: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Link(AIProviderSetupGuide.linkTitle, destination: AIProviderSetupGuide.keyCreationURL)
+                .font(.footnote)
+
+            ForEach(AIProviderSetupGuide.numberedSteps, id: \.self) { step in
+                Text(step)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text(AIProviderSetupGuide.subscriptionNote)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
