@@ -6,6 +6,7 @@ Detailed companion docs:
 
 - [QA Checklist](../QA_CHECKLIST.md)
 - [Testing Notes](../TESTING_NOTES.md)
+- [Review Rehearsal](review-rehearsal.md): a start-to-finish pass on synthetic data
 - [Release Checklist](../RELEASE_CHECKLIST.md)
 
 ## Automated Baseline
