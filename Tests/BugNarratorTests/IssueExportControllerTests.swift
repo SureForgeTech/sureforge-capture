@@ -246,7 +246,7 @@ final class IssueExportControllerTests: XCTestCase {
         let mockSession = makeMockURLSession()
         defer { mockSession.invalidateAndCancel(); MockURLProtocol.requestHandler = nil }
         let service = ExportService(
-            gitHubProvider: GitHubExportProvider(session: mockSession),
+            trackerSession: mockSession,
             similarIssueReviewService: SimilarIssueReviewService(session: mockSession)
         )
         let harness = try IssueExportControllerHarness(localProviderReachabilityProbe: { _ in

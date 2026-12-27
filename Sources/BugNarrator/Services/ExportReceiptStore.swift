@@ -72,20 +72,25 @@ actor ExportReceiptStore: ExportReceiptStoring {
         try await persist(receipts)
     }
 
-    func clearReceipt(for fingerprint: String) async throws {
+    func markRefused(for fingerprint: String) async throws {
         var receipts = try await loadCacheIfNeeded()
-        receipts.removeValue(forKey: fingerprint)
+        guard receipts[fingerprint]?.state == .pending else {
+            return
+        }
+        receipts[fingerprint]?.wasRefused = true
         try await persist(receipts)
     }
 
     private func loadCacheIfNeeded() async throws -> [String: ExportReceipt] {
-        if let cache {
-            return cache
+        // Checked before the cache: when the user deletes the local data, the history in memory
+        // has to go too, or the next export would write it back.
+        guard fileManager.fileExists(atPath: storageURL.path) else {
+            cache = nil
+            return [:]
         }
 
-        guard fileManager.fileExists(atPath: storageURL.path) else {
-            cache = [:]
-            return [:]
+        if let cache {
+            return cache
         }
 
         // Fail closed on any read/decode failure. Treating a corrupt or unreadable

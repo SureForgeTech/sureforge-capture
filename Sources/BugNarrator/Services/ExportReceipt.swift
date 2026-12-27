@@ -14,6 +14,27 @@ struct ExportReceipt: Codable, Equatable {
     let remoteIdentifier: String?
     let remoteURL: URL?
     let updatedAt: Date
+    /// The tracker refused the create, and no earlier attempt can have created the issue.
+    /// The state stays `pending`, so every later export still looks for the issue before it
+    /// creates one, also in an app version that does not know this field. A new `State` case
+    /// would make such a version treat the whole file as corrupt.
+    var wasRefused: Bool? = nil
+
+    /// What is known about the remote issue.
+    enum Outcome: Equatable {
+        case confirmed
+        case uncertain
+        case failed
+    }
+
+    var outcome: Outcome {
+        switch state {
+        case .succeeded:
+            return .confirmed
+        case .pending:
+            return wasRefused == true ? .failed : .uncertain
+        }
+    }
 
     func asExportResult() -> ExportResult? {
         guard state == .succeeded, let remoteIdentifier else {
@@ -47,5 +68,6 @@ protocol ExportReceiptStoring: Sendable {
         remoteIdentifier: String,
         remoteURL: URL?
     ) async throws
-    func clearReceipt(for fingerprint: String) async throws
+    /// Notes a refused create on a pending receipt. Never removes a receipt.
+    func markRefused(for fingerprint: String) async throws
 }

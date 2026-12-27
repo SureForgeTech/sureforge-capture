@@ -41,6 +41,14 @@ extension JiraExportProvider {
                 continue
             }
 
+            // Built first: a failure here sent nothing, so it must not leave a receipt.
+            let request = try makeURLRequest(
+                issue: issue,
+                session: reviewSession,
+                configuration: configuration,
+                exportFingerprint: fingerprint
+            )
+            let mayAlreadyExist = try await receiptStore.receipt(for: fingerprint)?.outcome == .uncertain
             try await receiptStore.markPending(
                 fingerprint: fingerprint,
                 sourceIssueID: issue.id,
@@ -48,19 +56,13 @@ extension JiraExportProvider {
                 targetIdentity: configuration.targetIdentity
             )
 
-            let request = try makeURLRequest(
-                issue: issue,
-                session: reviewSession,
-                configuration: configuration,
-                exportFingerprint: fingerprint
-            )
-
             let result = try await createWithRetry(
                 issue: issue,
                 fingerprint: fingerprint,
                 request: request,
                 configuration: configuration,
-                successfulCount: results.count
+                successfulCount: results.count,
+                mayAlreadyExist: mayAlreadyExist
             )
             results.append(result)
         }
@@ -110,8 +112,8 @@ extension JiraExportProvider {
     /// Creates one issue with bounded retry. Transient failures (network / 5xx /
     /// 429) are retried with backoff, but only after a marker reconciliation
     /// confirms the issue was not already created — so a created-but-unacked issue
-    /// is never duplicated. The pending receipt is kept across transient retries;
-    /// cleared only on a confirmed permanent failure.
+    /// is never duplicated. The pending receipt is never removed; a confirmed
+    /// permanent failure is noted on it.
     private static let retryContext = TrackerExportRetryContext(
         displayName: "Jira",
         destination: .jira,
@@ -125,13 +127,15 @@ extension JiraExportProvider {
         fingerprint: String,
         request: URLRequest,
         configuration: JiraExportConfiguration,
-        successfulCount: Int
+        successfulCount: Int,
+        mayAlreadyExist: Bool
     ) async throws -> ExportResult {
         try await TrackerExportSupport.runCreateWithRetry(
             issueID: issue.id,
             fingerprint: fingerprint,
             targetIdentity: configuration.targetIdentity,
             successfulCount: successfulCount,
+            mayAlreadyExist: mayAlreadyExist,
             configuration: retryConfiguration,
             receiptStore: receiptStore,
             logger: logger,
@@ -154,7 +158,7 @@ extension JiraExportProvider {
         do {
             let (data, response) = try await BoundedHTTPResponseReader.data(for: request, using: session, delegate: redirectPolicy)
             guard let httpResponse = response as? HTTPURLResponse else {
-                return .permanent(.exportFailure("Jira returned an invalid response."))
+                return .transient(.exportFailure("Jira returned an invalid response."), retryAfterSeconds: nil)
             }
 
             guard (200...299).contains(httpResponse.statusCode) else {
@@ -179,8 +183,7 @@ extension JiraExportProvider {
                 // issue: Jira accepted the create, but we could not parse the key.
                 // Treat it as ambiguous/transient — NOT permanent — so the pending
                 // receipt is preserved and reconciliation-by-marker resolves it,
-                // instead of clearing the receipt and risking a duplicate on a
-                // later export.
+                // instead of noting a refusal for an issue that exists.
                 return .transient(.exportFailure("Jira returned an unreadable response."), retryAfterSeconds: nil)
             }
         } catch {
