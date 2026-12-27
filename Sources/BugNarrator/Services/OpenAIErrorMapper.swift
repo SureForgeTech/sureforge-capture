@@ -67,6 +67,14 @@ enum OpenAIErrorMapper {
             // key, the failed extraction also sent the user off to replace a
             // key that was perfectly fine.
             //
+            // A spent account answers 403 as well, and it is not a refusal
+            // of the request: the account has no credits left, so the app
+            // must keep saying "add credits" instead of "check the region,
+            // the model and the organisation" (#1504).
+            if indicatesExhaustedQuota(payload: payload, normalizedMessage: normalizedMessage) {
+                return .providerQuotaExhausted
+            }
+
             // It is still not a request that can be retried as it is, so it
             // reaches the same saved reason as a refused credential and leads
             // to the provider settings.

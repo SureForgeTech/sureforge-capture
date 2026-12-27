@@ -146,11 +146,21 @@ final class SettingsViewInitialSectionTests: XCTestCase {
 final class ProviderSetupRecoveryTests: XCTestCase {
     // MARK: - The issue-extraction notice
 
+    /// One test per combination of the two facts the notice decides on:
+    /// the saved reason, and whether a credential is available right now.
     func testARefusedCredentialLeadsToSettingsAndKeepsTheRetry() {
         XCTAssertEqual(
-            IssueExtractionFailureNotice.actions(for: .providerSetup),
+            IssueExtractionFailureNotice.actions(for: .providerSetup, keyMissingNow: false),
             [.openSettings, .retryIssueExtraction],
             "Open Settings comes first; the retry stays as the second button."
+        )
+    }
+
+    func testARefusedCredentialWithNoCredentialSavedNowStillLeadsToSettings() {
+        XCTAssertEqual(
+            IssueExtractionFailureNotice.actions(for: .providerSetup, keyMissingNow: true),
+            [.openSettings, .retryIssueExtraction],
+            "The refusal is a setup problem, so Settings comes first and the retry stays."
         )
     }
 
@@ -162,9 +172,28 @@ final class ProviderSetupRecoveryTests: XCTestCase {
             .other
         ] {
             XCTAssertEqual(
-                IssueExtractionFailureNotice.actions(for: reason),
+                IssueExtractionFailureNotice.actions(for: reason, keyMissingNow: false),
                 [.retryIssueExtraction],
                 "\(reason.rawValue) is not a credential failure."
+            )
+        }
+    }
+
+    /// The case main covered and this branch did not: no credential is saved
+    /// right now, and the saved reason is another one. The person must still
+    /// find a way to Settings, and a retry that cannot work must not be the
+    /// only button they are left with.
+    func testAnotherFailureWithNoCredentialSavedNowLeadsToSettingsWithoutTheRetry() {
+        for reason in [
+            IssueExtractionFailureReason.providerQuotaExhausted,
+            .rateLimited,
+            .connection,
+            .other
+        ] {
+            XCTAssertEqual(
+                IssueExtractionFailureNotice.actions(for: reason, keyMissingNow: true),
+                [.openSettings],
+                "\(reason.rawValue) with no credential saved: the person has to reach Settings, and a retry cannot work without a credential."
             )
         }
     }
@@ -251,7 +280,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
 
         XCTAssertEqual(failure.reason, .providerSetup)
         XCTAssertEqual(
-            IssueExtractionFailureNotice.actions(for: failure.reason),
+            IssueExtractionFailureNotice.actions(for: failure.reason, keyMissingNow: false),
             [.openSettings, .retryIssueExtraction],
             "A session saved before this change must still lead to the provider settings."
         )
@@ -265,7 +294,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
 
         XCTAssertEqual(failure.reason, .other)
         XCTAssertEqual(
-            IssueExtractionFailureNotice.actions(for: failure.reason),
+            IssueExtractionFailureNotice.actions(for: failure.reason, keyMissingNow: false),
             [.retryIssueExtraction]
         )
     }
@@ -276,14 +305,29 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         for reason in [
             PendingTranscriptionFailureReason.missingAPIKey,
             .invalidAPIKey,
-            .revokedAPIKey,
-            .providerSetup
+            .revokedAPIKey
         ] {
-            XCTAssertTrue(
-                PendingTranscriptionBanner.needsProviderSetup(for: [reason]),
+            XCTAssertEqual(
+                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false),
+                .credential,
                 "\(reason.rawValue) is fixed in the provider setup."
             )
+            XCTAssertTrue(
+                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false).needsProviderSettings,
+                "\(reason.rawValue) has to be fixed in the provider settings."
+            )
         }
+    }
+
+    /// A refusal is not the key's fault: the region, the model or the
+    /// organisation may be. It leads to the provider setup, and the message
+    /// must not send the person off to replace a key that works.
+    func testARefusedRequestIsNotTheKeysFault() {
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false),
+            .providerSetup,
+            "A refusal is a provider setup problem, not a credential problem."
+        )
     }
 
     func testARecordingThatFailedForAnotherReasonDoesNot() {
@@ -291,36 +335,66 @@ final class ProviderSetupRecoveryTests: XCTestCase {
             PendingTranscriptionFailureReason.networkTimeout,
             .networkFailure,
             .rateLimited,
-            .providerQuotaExhausted,
             .providerRejected,
             .transcriptionFailure,
             .emptyTranscript,
             .crashRecovery
         ] {
-            XCTAssertFalse(
-                PendingTranscriptionBanner.needsProviderSetup(for: [reason]),
+            XCTAssertEqual(
+                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false),
+                .retry,
                 "\(reason.rawValue) is not a credential failure."
             )
         }
     }
 
+    func testARecordingThatFailedBecauseTheAccountHasNoCreditsSaysSo() {
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [.providerQuotaExhausted], keyMissingNow: false),
+            .credits,
+            "The account has no credits left, so the person has to add credits."
+        )
+    }
+
     func testOneRefusedKeyAmongThePendingRecordingsIsEnough() {
-        XCTAssertTrue(
-            PendingTranscriptionBanner.needsProviderSetup(for: [.networkTimeout, .revokedAPIKey]),
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [.networkTimeout, .revokedAPIKey], keyMissingNow: false),
+            .credential,
             "One refused key among the pending recordings is a setup problem."
         )
     }
 
     func testNoPendingRecordingsNeedNoSettings() {
-        XCTAssertFalse(PendingTranscriptionBanner.needsProviderSetup(for: []))
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [], keyMissingNow: false),
+            .retry,
+            "Without a saved reason there is nothing to fix in the provider setup."
+        )
+    }
+
+    /// Without a credential nothing can be transcribed, so the credential is
+    /// what has to be fixed first — whatever the saved reason was.
+    func testNoCredentialSavedNowIsWhatHasToBeFixedFirst() {
+        for reason in [
+            PendingTranscriptionFailureReason.networkTimeout,
+            .providerQuotaExhausted,
+            .providerSetup
+        ] {
+            XCTAssertEqual(
+                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: true),
+                .credential,
+                "\(reason.rawValue) cannot be worked around without a credential."
+            )
+        }
     }
 
     // MARK: - The decision does not read the keychain
 
-    /// Pins the signal, not just the rule: a view that asked the keychain
-    /// again would pass every mapping test above while still hiding the
-    /// Settings button for a session whose key was refused.
-    func testTheNoticeDoesNotAskWhetherAKeyIsPresent() throws {
+    /// Pins the signal, not just the rule: the view must hand both facts to
+    /// the pure function. A view that decided the buttons itself would pass
+    /// every mapping test above while still hiding the Settings button for a
+    /// session whose key was refused, or offering a retry that cannot work.
+    func testTheNoticeHandsBothFactsToThePureRule() throws {
         let viewURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -328,9 +402,102 @@ final class ProviderSetupRecoveryTests: XCTestCase {
             .appendingPathComponent("Sources/BugNarrator/Views/TranscriptRecoveryAndHistoryViews.swift")
         let source = try String(contentsOf: viewURL, encoding: .utf8)
 
-        XCTAssertFalse(
-            source.contains("needsAPIKeySetup"),
-            "The notice must decide from the saved failure reason, not from the keychain (#1504)."
+        XCTAssertTrue(
+            source.contains("keyMissingNow: appState.needsAPIKeySetup"),
+            "The notice must pass the credential that is available right now to the rule (#1504)."
+        )
+        XCTAssertTrue(
+            source.contains("for: failure.reason,"),
+            "The notice must pass the saved failure reason to the rule (#1504)."
+        )
+    }
+
+    // MARK: - The provider refuses the request
+
+    /// A spent account answers 403 as well. That is not a refusal of the
+    /// request, so the app must keep saying "add credits" (#1504).
+    func testA403WithAnExhaustedQuotaIsStillAnExhaustedQuota() {
+        let body = """
+        {"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}
+        """
+        let mapped = OpenAIErrorMapper.mapResponse(
+            statusCode: 403,
+            data: Data(body.utf8),
+            fallback: AppError.issueExtractionFailure
+        )
+
+        XCTAssertEqual(
+            mapped,
+            .providerQuotaExhausted,
+            "A 403 that says the quota is used up is an exhausted quota, not a refusal."
+        )
+        XCTAssertEqual(
+            IssueExtractionFailureReason(mapped),
+            .providerQuotaExhausted,
+            "The saved reason stays the quota, so the notice says to add credits."
+        )
+    }
+
+    /// A refusal while the issues are being extracted must not be called a
+    /// transcription failure: the transcript is ready (#1504).
+    func testARefusalIsNotTitledTranscriptionFailed() {
+        let title = AppError.providerRefusedRequest("Unsupported country, region, or territory.").statusTitle
+
+        XCTAssertNotEqual(
+            title,
+            "Transcription Failed",
+            "The transcript is ready; only the extraction was refused."
+        )
+        XCTAssertEqual(
+            title,
+            "OpenAI Request Refused",
+            "The title says what happened."
+        )
+    }
+
+    // MARK: - The menu bar card
+
+    /// The menu bar card must not tell the person to replace a key that works
+    /// (#1504).
+    func testTheMenuBarShowsTheRefusalApartFromTheKeyProblem() {
+        let refusal = MenuBarStatusPresentation(
+            status: .idle(nil),
+            currentError: .providerRefusedRequest("Unsupported country, region, or territory.")
+        )
+        XCTAssertEqual(
+            refusal.recoveryAction,
+            .providerRefusal,
+            "A refusal gets its own card, not the key card."
+        )
+
+        for error in [AppError.missingAPIKey, .invalidAPIKey, .revokedAPIKey] {
+            let keyProblem = MenuBarStatusPresentation(status: .idle(nil), currentError: error)
+            XCTAssertEqual(
+                keyProblem.recoveryAction,
+                .providerSettings,
+                "\(error) is still a key problem."
+            )
+        }
+    }
+
+    /// The menu bar cards have to open the pane where the model and the key
+    /// are, not the landing pane, and the refusal card has to say what the
+    /// main window says (#1504).
+    func testTheMenuBarCardsOpenTheAIEnginesPaneAndSayWhatTheMainWindowSays() throws {
+        let viewURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/BugNarrator/Views/MenuBarView+RecoverySections.swift")
+        let source = try String(contentsOf: viewURL, encoding: .utf8)
+
+        XCTAssertTrue(
+            source.contains("appState.openSettings(onSection: .aiEngines)"),
+            "The provider cards must open the AI Engines pane (#1504)."
+        )
+        XCTAssertTrue(
+            source.contains("recoveryHeadline(for: provider)"),
+            "The refusal card says what the main window says (#1504)."
         )
     }
 }

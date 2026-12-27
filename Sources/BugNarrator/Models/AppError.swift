@@ -145,7 +145,12 @@ enum AppError: LocalizedError, Equatable {
             return "Screen Recording Access Needed"
         case .recordingFailure:
             return "Recording Failed"
-        case .transcriptionFailure, .openAIRequestRejected, .providerRefusedRequest, .emptyTranscript:
+        case .providerRefusedRequest:
+            // A refusal can happen while the issues are being extracted, with
+            // the transcript already ready. Calling it a transcription
+            // failure would send the person after the wrong thing (#1504).
+            return "\(provider.statusTitle) Request Refused"
+        case .transcriptionFailure, .openAIRequestRejected, .emptyTranscript:
             return "Transcription Failed"
         case .screenshotCaptureFailure:
             return "Screenshot Failed"

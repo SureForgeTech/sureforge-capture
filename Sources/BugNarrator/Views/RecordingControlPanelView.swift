@@ -398,7 +398,7 @@ struct RecordingControlPanelView: View {
         if let pendingSession = appState.transcriptStore.latestPendingTranscriptionSession {
             if appState.needsAPIKeySetup {
                 Button("Open Settings") {
-                    appState.openSettings()
+                    appState.openSettings(onSection: .aiEngines)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -440,7 +440,7 @@ struct RecordingControlPanelView: View {
                 .controlSize(.small)
             case let error? where error.suggestsProviderSettings(for: appState.settingsStore.aiProvider):
                 Button("Open Settings") {
-                    appState.openSettings()
+                    appState.openSettings(onSection: .aiEngines)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

@@ -1,31 +1,86 @@
 import SwiftUI
 
+/// What has to be fixed before the preserved recordings can be transcribed
+/// again, and whether the person has to go to the provider settings for it
+/// (#1504).
+///
+/// The saved reason says what the failure *was*. A refusal is not always the
+/// key's fault — the region may be unsupported, the organisation may not have
+/// access to the model, or the organisation may forbid the request — so a
+/// refusal has its own case and never says that the key is wrong.
+enum PendingTranscriptionRecovery: Equatable {
+    /// The credential is missing, invalid or revoked.
+    case credential
+    /// The provider refused the request, or the setup is wrong in another way.
+    case providerSetup
+    /// The account has no credits left.
+    case credits
+    /// A connection problem or a rate limit: trying again can work.
+    case retry
+
+    /// Whether the person has to open the provider settings to fix this.
+    var needsProviderSettings: Bool {
+        switch self {
+        case .credential, .providerSetup:
+            return true
+        case .credits, .retry:
+            return false
+        }
+    }
+}
+
 struct PendingTranscriptionBanner: View {
     let count: Int
     let failureReasons: [PendingTranscriptionFailureReason]
+    /// Whether a usable provider credential is available right now.
+    let keyMissingNow: Bool
     let provider: AIProvider
     let openLatest: () -> Void
     let openSettings: () -> Void
 
-    /// Whether these recordings failed for a reason only the provider setup can
-    /// fix (#1504).
+    /// What the person has to fix before these recordings can be transcribed
+    /// again (#1504).
     ///
-    /// Decided from the saved failure reasons, not from whether a key happens
-    /// to be in the keychain right now. A refused key is still saved, so the
-    /// old rule hid the Settings button exactly when it was needed; and a
-    /// recording that failed for another reason must not send the user to
-    /// Settings just because they have no key.
-    nonisolated static func needsProviderSetup(for reasons: [PendingTranscriptionFailureReason]) -> Bool {
-        reasons.contains { reason in
-            reason == .missingAPIKey
-                || reason == .invalidAPIKey
-                || reason == .revokedAPIKey
-                || reason == .providerSetup
+    /// Decided from the saved failure reasons and from whether a credential is
+    /// available right now. The saved reason says what the failure *was*: a
+    /// refused key is still saved, so the old rule (which asked only whether
+    /// a key was in the keychain right now) hid the Settings button exactly
+    /// when it was needed; and a recording that failed for another reason must
+    /// not be sent to Settings merely because the credential is gone.
+    ///
+    /// The key that is saved right now decides one thing only: without a
+    /// credential nothing can be transcribed, so the credential is what has to
+    /// be fixed first.
+    nonisolated static func recovery(
+        for reasons: [PendingTranscriptionFailureReason],
+        keyMissingNow: Bool
+    ) -> PendingTranscriptionRecovery {
+        if keyMissingNow {
+            return .credential
         }
+
+        if reasons.contains(.providerSetup) {
+            // The provider refused the request. That is not always the key's
+            // fault, so the person is sent to the provider setup and is never
+            // told to replace a key that works.
+            return .providerSetup
+        }
+
+        if reasons.contains(.missingAPIKey)
+            || reasons.contains(.invalidAPIKey)
+            || reasons.contains(.revokedAPIKey) {
+            return .credential
+        }
+
+        if reasons.contains(.providerQuotaExhausted) {
+            return .credits
+        }
+
+        return .retry
     }
 
-    private var requiresProviderSetup: Bool {
-        Self.needsProviderSetup(for: failureReasons)
+    private var recovery: PendingTranscriptionRecovery {
+        Self.recovery(for: failureReasons, keyMissingNow: keyMissingNow)
     }
 
     var body: some View {
@@ -44,7 +99,7 @@ struct PendingTranscriptionBanner: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                if requiresProviderSetup {
+                if recovery.needsProviderSettings {
                     Button("Open Settings") {
                         openSettings()
                     }
@@ -67,11 +122,25 @@ struct PendingTranscriptionBanner: View {
     }
 
     private var message: String {
-        if provider.requiresAPIKey {
-            return "These sessions were recorded successfully and kept in the library because transcription could not finish. Open the latest one to retry after fixing your \(provider.displayName) API key."
-        }
+        let lead = "These sessions were recorded successfully and kept in the library because transcription could not finish. "
 
-        return "These sessions were recorded successfully and kept in the library because transcription could not finish. Open the latest one to retry after fixing the \(provider.displayName) setup."
+        switch recovery {
+        case .credential:
+            if provider.requiresAPIKey {
+                return lead + "Open the latest one to retry after fixing your \(provider.displayName) API key."
+            }
+
+            return lead + "Open the latest one to retry after fixing the \(provider.displayName) setup."
+        case .providerSetup:
+            // A refusal is not the key's fault: the region, the model or the
+            // organisation may be. The message says to check the setup, never
+            // that the key is wrong.
+            return lead + "Open the latest one to retry after checking the \(provider.displayName) setup."
+        case .credits:
+            return lead + "Open the latest one to retry after adding credits to your \(provider.displayName) account."
+        case .retry:
+            return lead + "Open the latest one to retry."
+        }
     }
 }
 

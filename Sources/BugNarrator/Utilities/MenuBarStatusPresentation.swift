@@ -6,6 +6,9 @@ enum MenuBarStatusRecoveryAction: Equatable {
     case screenRecording
     case systemAudio
     case providerSettings
+    /// The provider refused the request. Not the key's fault: the region, the
+    /// model or the organisation may be (#1504).
+    case providerRefusal
     case exportConfiguration
     case storage
 }
@@ -27,8 +30,12 @@ struct MenuBarStatusPresentation: Equatable {
             return .screenRecording
         case .systemAudioFeatureDisabled, .systemAudioConsentRequired, .systemAudioUnavailable:
             return .systemAudio
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
             return .providerSettings
+        case .providerRefusedRequest:
+            // A refusal is not the key's fault, so it must not be shown as a
+            // key problem (#1504).
+            return .providerRefusal
         case .exportConfigurationMissing, .exportConfigurationIncompatible:
             return .exportConfiguration
         case .storageFailure:

@@ -32,7 +32,8 @@ struct SettingsView: View {
     /// empty compatible-base-URL) would otherwise land on `General`, which
     /// cannot resolve it. It defaults to `false` so the #911 call sites and
     /// their meaning are unchanged.
-    static func initialSection(
+    /// Pure, so the tests can call it without the main actor.
+    nonisolated static func initialSection(
         hasUsableAIProviderCredential: Bool,
         hasProviderCompatibilityIssue: Bool = false
     ) -> SettingsSection {
@@ -380,7 +381,8 @@ struct CredentialTokenField: NSViewRepresentable {
         }
     }
 
-    static func maskedDisplayValue(for value: String) -> String {
+    /// Pure, so the tests can call it without the main actor.
+    nonisolated static func maskedDisplayValue(for value: String) -> String {
         let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedValue.isEmpty else {
             return ""

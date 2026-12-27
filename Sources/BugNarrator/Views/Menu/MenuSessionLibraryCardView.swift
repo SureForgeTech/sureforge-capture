@@ -27,18 +27,14 @@ struct MenuSessionLibraryCardView: View {
                     Text(pendingTranscriptionSummary)
                         .font(.footnote.weight(.semibold))
 
-                    Text(
-                        appState.settingsStore.aiProvider.requiresAPIKey
-                            ? "Restore or replace the \(appState.settingsStore.aiProvider.displayName) API key in Settings if needed, then retry the saved session."
-                            : "Confirm the \(appState.settingsStore.aiProvider.displayName) setup in Settings if needed, then retry the saved session."
-                    )
+                    Text(pendingTranscriptionAdvice)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 10) {
-                        if appState.needsAPIKeySetup {
+                        if pendingRecovery.needsProviderSettings {
                             Button("Open Settings") {
-                                appState.openSettings()
+                                appState.openSettings(onSection: .aiEngines)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
@@ -77,6 +73,37 @@ struct MenuSessionLibraryCardView: View {
         }
         .padding(14)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// What the person has to fix before the saved sessions can be
+    /// transcribed again (#1504).
+    ///
+    /// The saved reason says what the failure was, and the credential that is
+    /// available right now says whether a retry can work at all. A refusal is
+    /// not the key's fault, so it never says to replace the key.
+    private var pendingRecovery: PendingTranscriptionRecovery {
+        PendingTranscriptionBanner.recovery(
+            for: transcriptStore.pendingTranscriptionSessions
+                .compactMap(\.pendingTranscription?.failureReason),
+            keyMissingNow: appState.needsAPIKeySetup
+        )
+    }
+
+    private var pendingTranscriptionAdvice: String {
+        let provider = appState.settingsStore.aiProvider
+
+        switch pendingRecovery {
+        case .credential:
+            return provider.requiresAPIKey
+                ? "Restore or replace your \(provider.displayName) API key in Settings if needed, then retry the saved session."
+                : "Confirm the \(provider.displayName) setup in Settings if needed, then retry the saved session."
+        case .providerSetup:
+            return "Check the \(provider.displayName) setup in Settings if needed, then retry the saved session."
+        case .credits:
+            return "Add credits to your \(provider.displayName) account if needed, then retry the saved session."
+        case .retry:
+            return "Retry the saved session when the connection is back."
+        }
     }
 
     private var pendingTranscriptionSummary: String {

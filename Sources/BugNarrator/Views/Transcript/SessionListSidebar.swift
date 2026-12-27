@@ -190,10 +190,12 @@ struct SessionListSidebar: View {
         if transcriptStore.pendingTranscriptionSessionCount > 0 {
             PendingTranscriptionBanner(
                 count: transcriptStore.pendingTranscriptionSessionCount,
-                // The saved reason decides, not whether a key is in the
-                // keychain right now (#1504).
+                // The saved reason says what the failure was, and the
+                // credential available right now says whether a retry can
+                // work at all (#1504).
                 failureReasons: transcriptStore.pendingTranscriptionSessions
                     .compactMap(\.pendingTranscription?.failureReason),
+                keyMissingNow: appState.needsAPIKeySetup,
                 provider: appState.settingsStore.aiProvider,
                 openLatest: viewModel.openLatestPendingTranscriptionSession,
                 openSettings: { appState.openSettings(onSection: .aiEngines) }
