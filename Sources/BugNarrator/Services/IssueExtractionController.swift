@@ -76,6 +76,7 @@ final class IssueExtractionController: ObservableObject {
 
         var updatedSession = session
         updatedSession.issueExtraction = extraction
+        updatedSession.issueExtractionFailure = nil
         try sessionLibrary.persistUpdatedSession(updatedSession)
 
         logger.info(
@@ -87,6 +88,20 @@ final class IssueExtractionController: ObservableObject {
             ]
         )
         return extraction
+    }
+
+    /// Keeps the failure with the session, so it still shows after the status message is gone.
+    func recordFailure(_ error: Error, for sessionID: UUID) {
+        let failure = IssueExtractionFailure(reason: IssueExtractionFailureReason(error), failedAt: Date())
+        do {
+            try sessionLibrary.recordIssueExtractionFailure(failure, for: sessionID)
+        } catch {
+            logger.error(
+                "issue_extraction_failure_not_saved",
+                "The failed issue extraction could not be noted in the saved session.",
+                metadata: ["session_id": sessionID.uuidString]
+            )
+        }
     }
 
     @discardableResult

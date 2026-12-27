@@ -23,6 +23,12 @@ final class TranscriptSessionSchemaTests: XCTestCase {
         XCTAssertEqual(decoded, session)
     }
 
+    func testAnUnknownExtractionFailureReasonDoesNotMakeTheSessionUnreadable() throws {
+        let json = Data(#"{"reason":"addedLater","failedAt":0}"#.utf8)
+
+        XCTAssertEqual(try JSONDecoder().decode(IssueExtractionFailure.self, from: json).reason, .other)
+    }
+
     func testLegacyJSONWithoutSchemaVersionDecodesAsLegacyVersion() throws {
         // A session file written before the schemaVersion field existed.
         let legacyJSON = """
@@ -43,5 +49,6 @@ final class TranscriptSessionSchemaTests: XCTestCase {
         let decoded = try JSONDecoder().decode(TranscriptSession.self, from: Data(legacyJSON.utf8))
         XCTAssertEqual(decoded.schemaVersion, TranscriptSession.legacySchemaVersion)
         XCTAssertEqual(decoded.transcript, "legacy session")
+        XCTAssertNil(decoded.issueExtractionFailure)
     }
 }

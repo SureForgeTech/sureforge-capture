@@ -837,6 +837,7 @@ final class AppState: ObservableObject {
                 manualIssueExtractionStatusPresenter.presentCompletion(issueCount: extraction.issues.count)
             } catch {
                 recordingSessionController.endActivity()
+                issueExtractionController.recordFailure(error, for: transcriptSession.id)
                 manualIssueExtractionStatusPresenter.presentFailure(error)
             }
 

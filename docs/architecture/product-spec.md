@@ -237,6 +237,8 @@ If the AI provider configuration is missing, invalid, or revoked when a session 
 - the library must expose that the session needs transcription retry
 - the user must be able to restore or replace the key and retry transcription later
 
+On macOS, if issue extraction fails after the transcript is ready, the saved session must show that the transcript is ready and extraction failed, and offer a retry, until an extraction succeeds. Only the kind of failure is saved, never the provider's error text.
+
 On macOS, a recording that was interrupted or could not be finished or saved must not be lost:
 
 - if the app stops during a recording, or stopping or combining the audio fails, the audio, screenshots and markers stay on this Mac and the session library lists them as an unfinished recording

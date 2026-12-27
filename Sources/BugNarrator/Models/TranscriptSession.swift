@@ -68,6 +68,9 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
     let screenshots: [SessionScreenshot]
     let sections: [TranscriptSection]
     var issueExtraction: IssueExtractionResult?
+    /// Set when extraction failed after the transcript was ready. `nil` in files written
+    /// before this field existed, and once an extraction succeeds.
+    var issueExtractionFailure: IssueExtractionFailure?
     var pendingTranscription: PendingTranscription?
     var transcriptQualityFindings: [TranscriptQualityFinding]
     var recoveredSourceFileName: String?
@@ -100,6 +103,7 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
         screenshots: [SessionScreenshot] = [],
         sections: [TranscriptSection] = [],
         issueExtraction: IssueExtractionResult? = nil,
+        issueExtractionFailure: IssueExtractionFailure? = nil,
         pendingTranscription: PendingTranscription? = nil,
         transcriptQualityFindings: [TranscriptQualityFinding] = [],
         recoveredSourceFileName: String? = nil,
@@ -121,6 +125,7 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
         self.screenshots = screenshots
         self.sections = sections
         self.issueExtraction = issueExtraction
+        self.issueExtractionFailure = issueExtractionFailure
         self.pendingTranscription = pendingTranscription
         self.transcriptQualityFindings = transcriptQualityFindings
         self.recoveredSourceFileName = recoveredSourceFileName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
@@ -145,6 +150,10 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
         self.screenshots = try container.decodeIfPresent([SessionScreenshot].self, forKey: .screenshots) ?? []
         self.sections = try container.decodeIfPresent([TranscriptSection].self, forKey: .sections) ?? []
         self.issueExtraction = try container.decodeIfPresent(IssueExtractionResult.self, forKey: .issueExtraction)
+        self.issueExtractionFailure = try container.decodeIfPresent(
+            IssueExtractionFailure.self,
+            forKey: .issueExtractionFailure
+        )
         self.pendingTranscription = try container.decodeIfPresent(PendingTranscription.self, forKey: .pendingTranscription)
         self.transcriptQualityFindings = try container.decodeIfPresent(
             [TranscriptQualityFinding].self,
@@ -170,6 +179,7 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
         try container.encode(screenshots, forKey: .screenshots)
         try container.encode(sections, forKey: .sections)
         try container.encodeIfPresent(issueExtraction, forKey: .issueExtraction)
+        try container.encodeIfPresent(issueExtractionFailure, forKey: .issueExtractionFailure)
         try container.encodeIfPresent(pendingTranscription, forKey: .pendingTranscription)
         try container.encode(transcriptQualityFindings, forKey: .transcriptQualityFindings)
         try container.encodeIfPresent(recoveredSourceFileName, forKey: .recoveredSourceFileName)
@@ -190,6 +200,7 @@ struct TranscriptSession: SessionLibraryItem, Codable, Equatable {
         case screenshots
         case sections
         case issueExtraction
+        case issueExtractionFailure
         case isSampleSession
         case pendingTranscription
         case transcriptQualityFindings

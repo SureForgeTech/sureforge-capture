@@ -177,6 +177,7 @@ final class PostTranscriptionPipelineControllerTests: XCTestCase {
         }
         XCTAssertEqual(error as? AppError, .issueExtractionFailure("Extraction failed."))
         XCTAssertNil(harness.transcriptStore.session(with: session.id)?.issueExtraction)
+        XCTAssertEqual(harness.transcriptStore.session(with: session.id)?.issueExtractionFailure?.reason, .other)
         XCTAssertEqual(harness.presentationState.status.detail, "Step 3 of 3: Extracting reviewable issues...")
     }
 }

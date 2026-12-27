@@ -53,6 +53,7 @@ final class PostTranscriptionPipelineController {
             session = try await extractIssuesAfterTranscription(for: session, apiKey: apiKey)
             return .success(session)
         } catch {
+            issueExtractionController.recordFailure(error, for: session.id)
             return .postTranscriptionFailure(error)
         }
     }
