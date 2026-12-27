@@ -681,15 +681,10 @@ extension ProviderFailureGuidance.Failure {
 
     /// The second button: what else the person can do.
     ///
-    /// A retry needs a credential. A refused request keeps its retry even
-    /// without one, because the person may fix the setup and try again
-    /// (#1504).
+    /// A retry needs a credential: without one nothing can be transcribed or
+    /// extracted, so the person is sent to Settings instead (#1504).
     func secondAction(facts: ProviderFailureGuidance.Facts) -> ProviderFailureGuidance.Action? {
         if facts.credentialSavedNow {
-            return .retry
-        }
-
-        if case .refusal = self {
             return .retry
         }
 

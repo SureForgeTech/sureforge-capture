@@ -159,8 +159,8 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testARefusedCredentialWithNoCredentialSavedNowStillLeadsToSettings() {
         XCTAssertEqual(
             IssueExtractionFailureNotice.actions(for: .providerSetup, keyMissingNow: true),
-            [.openSettings, .retryIssueExtraction],
-            "The refusal is a setup problem, so Settings comes first and the retry stays."
+            [.openSettings],
+            "Without a credential a retry cannot work, so Settings is the only way out."
         )
     }
 
