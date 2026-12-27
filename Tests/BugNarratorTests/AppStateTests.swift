@@ -947,6 +947,32 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    func testSourceTracksStayWhenTheCombinedFileHoldsNoAudio() async throws {
+        // The first error ends the session as unfinished, the second one would normally
+        // keep the combined file for a retry.
+        for error in [AppError.recordingFailure("Unreadable."), .networkTimeout] {
+            for combinedFileExists in [true, false] {
+                let harness = AppStateHarness()
+                defer { harness.cleanup() }
+                let source = try harness.makeRecordedAudio(fileName: "source")
+                var mixed = try harness.makeRecordedAudio(fileName: "mixed", contents: "")
+                mixed.replacedFileURLs = [source.fileURL]
+                if !combinedFileExists { try FileManager.default.removeItem(at: mixed.fileURL) }
+                harness.audioRecorder.activeRecordingFileURLs = [source.fileURL]
+                harness.audioRecorder.stopResults = [.success(mixed)]
+                await harness.transcriptionClient.enqueue(.failure(error))
+                await harness.appState.startSession()
+                harness.artifactsService.onSaveDraft = { throw CocoaError(.fileWriteOutOfSpace) }
+
+                await harness.appState.stopSession()
+
+                XCTAssertTrue(FileManager.default.fileExists(atPath: source.fileURL.path), "\(error)")
+                XCTAssertEqual(harness.appState.recoveredRecordingDrafts.first?.audioFileURLs, [source.fileURL])
+                XCTAssertTrue(harness.appState.status.detail?.hasPrefix("The recording was kept.") == true)
+            }
+        }
+    }
+
     func testAudioThatCouldNotBeMovedToItsSessionIsDeletedWithIt() async throws {
         let harness = AppStateHarness()
         defer { harness.cleanup() }

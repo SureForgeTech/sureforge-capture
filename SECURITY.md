@@ -123,7 +123,7 @@ BugNarrator stores these items locally on your Mac:
 - exported transcript bundles
 - temporary audio files until cleanup
 
-Temporary audio files are removed after a transcript is saved or a recording is discarded, unless `Debug Mode` is enabled. When a recording cannot be finished, transcribed or saved, its audio stays on this Mac, unencrypted, so that you can retry it. It is deleted when you delete the session or the unfinished recording, or, for a saved session that was waiting for transcription, once a retry succeeds. In every other case kept audio stays with its session until you delete that session.
+Temporary audio files are removed after a transcript is saved or a recording is discarded, unless `Debug Mode` is enabled or one of the cases below applies. When a recording cannot be finished, transcribed or saved, its audio stays on this Mac, unencrypted, so that you can retry it. It is also kept when the finished transcript looks unreliable, unless automatic issue extraction then fails. Kept audio is deleted when you delete the session or the unfinished recording. For a session that was waiting for transcription, it is also deleted once a retry succeeds and its transcript is in the history, unless that transcript looks unreliable too. In every other case kept audio stays with its session until you delete that session.
 
 Release artifacts created locally by the packaging script are written to `dist/` by default and should not be committed to the repository.
 
