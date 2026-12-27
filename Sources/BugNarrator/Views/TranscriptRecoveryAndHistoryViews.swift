@@ -69,15 +69,17 @@ struct IssueExtractionFailureNotice: View {
 
                 Spacer()
 
-                if appState.needsAPIKeySetup {
+                // A saved key can still be one the provider rejects.
+                if appState.needsAPIKeySetup || failure.reason == .providerSetup {
                     Button("Open Settings") {
                         appState.openSettings()
                     }
-                } else {
+                }
+                if !appState.needsAPIKeySetup {
                     Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
                         appState.selectedTranscriptID = session.id
                         Task {
-                            await appState.extractIssuesForDisplayedTranscript()
+                            await appState.extractIssuesForDisplayedTranscript(expecting: session.id)
                         }
                     }
                     .disabled(isExtracting)

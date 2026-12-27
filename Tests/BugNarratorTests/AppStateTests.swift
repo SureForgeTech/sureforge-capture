@@ -1862,6 +1862,61 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(kept.issueExtractionFailure)
     }
 
+    func testIssuesThatCouldNotBeSavedAreNotReplacedByAFailure() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        let session = TranscriptSession(
+            createdAt: Date(),
+            transcript: "The submit button clips.",
+            duration: 6,
+            model: "whisper-1",
+            languageHint: nil,
+            prompt: nil
+        )
+        try harness.transcriptStore.add(session)
+        harness.appState.selectedTranscriptID = session.id
+        await harness.issueExtractionService.setResult(IssueExtractionResult(summary: "One issue.", issues: []))
+
+        // The session file can be written, the index cannot.
+        let indexURL = harness.rootDirectoryURL.appendingPathComponent("sessions.index.json")
+        let index = try Data(contentsOf: indexURL)
+        _ = try blockHistory(harness)
+        await harness.appState.extractIssuesForDisplayedTranscript(expecting: session.id)
+        try FileManager.default.removeItem(at: indexURL)
+        try index.write(to: indexURL)
+
+        XCTAssertEqual(harness.appState.status.phase, .error)
+        XCTAssertEqual(harness.appState.displayedTranscript?.issueExtraction?.summary, "One issue.")
+        XCTAssertNil(harness.appState.displayedTranscript?.issueExtractionFailure)
+        let reopened = try reopenedSession(harness, id: session.id)
+        XCTAssertEqual(reopened.issueExtraction?.summary, "One issue.")
+        XCTAssertNil(reopened.issueExtractionFailure)
+    }
+
+    func testExtractionIsNotSentWhenAnotherSessionWasOpenedMeanwhile() async throws {
+        let harness = AppStateHarness()
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        let session = TranscriptSession(
+            createdAt: Date(),
+            transcript: "Another session.",
+            duration: 6,
+            model: "whisper-1",
+            languageHint: nil,
+            prompt: nil
+        )
+        try harness.transcriptStore.add(session)
+        harness.appState.selectedTranscriptID = session.id
+        await harness.issueExtractionService.setResult(IssueExtractionResult(summary: "Unwanted.", issues: []))
+
+        await harness.appState.extractIssuesForDisplayedTranscript(expecting: UUID())
+        XCTAssertNil(harness.appState.displayedTranscript?.issueExtraction)
+
+        await harness.appState.extractIssuesForDisplayedTranscript(expecting: session.id)
+        XCTAssertEqual(harness.appState.displayedTranscript?.issueExtraction?.summary, "Unwanted.")
+    }
+
     func testAFailedTranscriptionStillShowsItsKeptAudioAfterReopeningUntilARetrySucceeds() async throws {
         let harness = AppStateHarness(autoExtractIssues: true)
         defer { harness.cleanup() }
