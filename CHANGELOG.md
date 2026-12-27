@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- [FIX] One table decides what every provider failure says: a refused request keeps the provider's reason on the menu bar, the recording panel, the notice, the session list and the session library, never says that the provider is configured now, and opens Settings on the AI Engines pane (#1504).
+- [FIX] The welcome tour cannot change the provider while a recording, a transcription or an issue extraction is in progress, so a recording cannot be sent to another service than the one it was started with (#1504).
+
 
 - [FEATURE] Each extracted issue shows whether its export to GitHub or Jira is confirmed, not confirmed or refused, or that you marked it as a duplicate afterwards, with a link to the tracker issue or what to do next, also after the app is reopened (#1482).
 - [FIX] An issue that was already sent is also recognized when the repository's or project's ID became known only later, so sending it again does not create a second one. When earlier exports of an issue are still open, each of them is looked for in the tracker first (#1482).

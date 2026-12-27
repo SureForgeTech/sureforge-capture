@@ -206,6 +206,13 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
 
+        if appState.providerSettingsControlsDisabled {
+            Text("The provider cannot be changed while a recording, a transcription or an issue extraction is in progress.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
         VStack(alignment: .leading, spacing: 10) {
             ForEach(OnboardingProviderChoice.allCases) { choice in
                 providerChoiceButton(choice)
@@ -242,6 +249,7 @@ struct WelcomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.bordered)
+        .disabled(appState.providerSettingsControlsDisabled)
         .accessibilityLabel(choice.accessibilityLabel)
         .accessibilityHint(choice.accessibilityHint)
     }
@@ -421,7 +429,13 @@ struct WelcomeView: View {
     /// Nothing is downloaded and nothing is sent from here — the download and
     /// the key field are in the pane this opens.
     private func choose(_ choice: OnboardingProviderChoice) {
-        settingsStore.aiProvider = choice.provider
+        // The mutation itself is guarded, not only the button that starts it:
+        // a recording that is running must go to the provider it was started
+        // with (#1504).
+        guard appState.selectAIProvider(choice.provider) else {
+            return
+        }
+
         openAIEnginesSettings()
     }
 

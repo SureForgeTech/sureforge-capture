@@ -29,6 +29,8 @@ final class AppErrorPresenter {
 
     func setStatus(_ status: AppStatus, error: AppError? = nil) {
         presentationState.setStatus(status, error: error)
+        // The provider failure decides the pane Settings opens on (#1504).
+        presentationState.requestedSettingsSection = error.flatMap { settingsPane(for: $0) }
     }
 
     func presentError(
@@ -67,7 +69,7 @@ final class AppErrorPresenter {
         )
         return AppErrorPresentationResult(
             appError: appError,
-            shouldOpenSettingsWindow: appError.suggestsProviderSettings(for: currentProvider)
+            shouldOpenSettingsWindow: ProviderFailureGuidance.failure(for: appError)?.needsProviderSetup == true
         )
     }
 
@@ -161,11 +163,23 @@ final class AppErrorPresenter {
 
     private func shouldOpenSettingsWindowAfterPresenting(_ error: AppError) -> Bool {
         switch error {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest, .exportConfigurationMissing, .exportConfigurationIncompatible:
+        case .exportConfigurationMissing, .exportConfigurationIncompatible:
             return true
         default:
-            return false
+            break
         }
+
+        return ProviderFailureGuidance.failure(for: error)?.needsProviderSetup == true
+    }
+
+    /// The pane Settings must open on for this failure, when it must open at
+    /// all (#1504).
+    ///
+    /// A refused request opens the AI Engines pane, where the model, the
+    /// credential and the endpoint are. The landing pane holds none of them,
+    /// so a refusal must never land there.
+    private func settingsPane(for error: AppError) -> SettingsPaneRequest? {
+        ProviderFailureGuidance.settingsPane(for: ProviderFailureGuidance.failure(for: error))
     }
 
     private func telemetryErrorType(for error: AppError) -> String {

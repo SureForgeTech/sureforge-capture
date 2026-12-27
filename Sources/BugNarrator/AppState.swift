@@ -23,7 +23,10 @@ final class AppState: ObservableObject {
     /// an install is configured, so the request is explicit. It is cleared as
     /// soon as the Settings window has applied it, so a later open of
     /// Settings keeps its usual landing pane.
-    @Published var requestedSettingsSection: SettingsPaneRequest?
+    var requestedSettingsSection: SettingsPaneRequest? {
+        get { presentationState.requestedSettingsSection }
+        set { presentationState.requestedSettingsSection = newValue }
+    }
     @Published var isPresentingSystemAudioExplainer = false
     private var systemAudioExplainerAcknowledged = false
     private var isStartingRecording = false

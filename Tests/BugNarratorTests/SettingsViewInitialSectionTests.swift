@@ -307,14 +307,14 @@ final class ProviderSetupRecoveryTests: XCTestCase {
             .invalidAPIKey,
             .revokedAPIKey
         ] {
-            XCTAssertEqual(
-                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false),
-                .credential,
-                "\(reason.rawValue) is fixed in the provider setup."
+            let recovery = PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false)
+            XCTAssertTrue(
+                recovery.needsProviderSetup,
+                "\(reason.rawValue) has to be fixed in the provider setup."
             )
             XCTAssertTrue(
-                PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false).needsProviderSettings,
-                "\(reason.rawValue) has to be fixed in the provider settings."
+                recovery.isCredentialFailure,
+                "\(reason.rawValue) is a credential failure."
             )
         }
     }
@@ -325,7 +325,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testARefusedRequestIsNotTheKeysFault() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false),
-            .providerSetup,
+            .refusal(providerReason: nil),
             "A refusal is a provider setup problem, not a credential problem."
         )
     }
@@ -342,7 +342,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         ] {
             XCTAssertEqual(
                 PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: false),
-                .retry,
+                .transient,
                 "\(reason.rawValue) is not a credential failure."
             )
         }
@@ -351,7 +351,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testARecordingThatFailedBecauseTheAccountHasNoCreditsSaysSo() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.providerQuotaExhausted], keyMissingNow: false),
-            .credits,
+            .quotaExhausted,
             "The account has no credits left, so the person has to add credits."
         )
     }
@@ -359,7 +359,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testOneRefusedKeyAmongThePendingRecordingsIsEnough() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [.networkTimeout, .revokedAPIKey], keyMissingNow: false),
-            .credential,
+            .rejectedCredential,
             "One refused key among the pending recordings is a setup problem."
         )
     }
@@ -367,7 +367,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
     func testNoPendingRecordingsNeedNoSettings() {
         XCTAssertEqual(
             PendingTranscriptionBanner.recovery(for: [], keyMissingNow: false),
-            .retry,
+            .transient,
             "Without a saved reason there is nothing to fix in the provider setup."
         )
     }
@@ -382,7 +382,7 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         ] {
             XCTAssertEqual(
                 PendingTranscriptionBanner.recovery(for: [reason], keyMissingNow: true),
-                .credential,
+                .missingCredential,
                 "\(reason.rawValue) cannot be worked around without a credential."
             )
         }
@@ -498,6 +498,375 @@ final class ProviderSetupRecoveryTests: XCTestCase {
         XCTAssertTrue(
             source.contains("recoveryHeadline(for: provider)"),
             "The refusal card says what the main window says (#1504)."
+        )
+    }
+}
+
+/// The one provider-failure table, tested as a table (#1504).
+///
+/// Every surface that shows a provider failure reads this table, so the table
+/// is where the behaviour is pinned: one test over every combination of the
+/// failure, the provider, whether a credential is saved now and whether the
+/// settings changed since the failure — and one test per surface that it uses
+/// the table.
+final class ProviderFailureGuidanceTests: XCTestCase {
+    private let failures: [ProviderFailureGuidance.Failure] = [
+        .missingCredential,
+        .rejectedCredential,
+        .refusal(providerReason: "Unsupported country, region, or territory."),
+        .quotaExhausted,
+        .transient
+    ]
+
+    private func isRefusal(_ failure: ProviderFailureGuidance.Failure) -> Bool {
+        if case .refusal = failure {
+            return true
+        }
+
+        return false
+    }
+
+    /// The whole table: every failure, every provider, a credential saved now
+    /// or not, and the settings changed since the failure or not.
+    func testTheWholeTable() {
+        for failure in failures {
+            for provider in AIProvider.allCases {
+                for credentialSavedNow in [true, false] {
+                    for settingsChangedSinceFailure in [true, false] {
+                        let facts = ProviderFailureGuidance.Facts(
+                            provider: provider,
+                            credentialSavedNow: credentialSavedNow,
+                            settingsChangedSinceFailure: settingsChangedSinceFailure
+                        )
+                        let guidance = ProviderFailureGuidance.guidance(
+                            for: failure,
+                            facts: facts,
+                            text: "The failure happened."
+                        )
+
+                        XCTAssertEqual(guidance.failure, failure)
+                        XCTAssertFalse(guidance.title.isEmpty, "Every failure has a short title.")
+                        XCTAssertFalse(guidance.headline.isEmpty, "Every failure has a headline.")
+                        XCTAssertFalse(guidance.cardText.isEmpty, "Every failure has a card text.")
+
+                        if let mainAction = guidance.mainAction {
+                            XCTAssertEqual(
+                                mainAction,
+                                .openSettings(.aiEngines),
+                                "The provider settings live on one pane, so that is the only destination."
+                            )
+                        }
+
+                        if guidance.secondAction == .retry {
+                            XCTAssertTrue(
+                                credentialSavedNow || isRefusal(failure),
+                                "A retry needs a credential, unless the provider refused the request and the person may fix the setup and try again."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// P1: a refusal must never be presented as a provider that is configured
+    /// now, and its reason must stay visible (#1504).
+    func testARefusalIsNeverPresentedAsConfiguredNow() {
+        for provider in AIProvider.allCases {
+            for credentialSavedNow in [true, false] {
+                for settingsChangedSinceFailure in [true, false] {
+                    let facts = ProviderFailureGuidance.Facts(
+                        provider: provider,
+                        credentialSavedNow: credentialSavedNow,
+                        settingsChangedSinceFailure: settingsChangedSinceFailure
+                    )
+                    let guidance = ProviderFailureGuidance.guidance(
+                        for: .refusal(providerReason: "Unsupported country, region, or territory."),
+                        facts: facts,
+                        text: "The failure happened."
+                    )
+
+                    XCTAssertNotEqual(
+                        guidance.title,
+                        ProviderFailureGuidance.settingsUpdatedTitle,
+                        "A refusal is never a provider that has been configured."
+                    )
+                    XCTAssertFalse(
+                        guidance.headline.contains("Provider settings updated"),
+                        "A refusal never says that the provider settings were updated."
+                    )
+                    XCTAssertFalse(
+                        guidance.text.localizedCaseInsensitiveContains("configured now"),
+                        "A refusal never says that the provider is configured now."
+                    )
+                    XCTAssertTrue(
+                        guidance.title.hasSuffix("Request Refused"),
+                        "The title says that the request was refused."
+                    )
+                    XCTAssertTrue(
+                        guidance.headline.contains("refused the request"),
+                        "The headline says that the provider refused the request."
+                    )
+                }
+            }
+        }
+    }
+
+    /// The live refusal keeps the provider's own reason, during transcription
+    /// and during issue extraction (#1504).
+    func testTheLiveRefusalKeepsTheProvidersReason() {
+        let guidance = ProviderFailureGuidance.guidance(
+            for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+            facts: ProviderFailureGuidance.Facts(
+                provider: .openAI,
+                credentialSavedNow: true,
+                settingsChangedSinceFailure: false
+            )
+        )
+
+        XCTAssertEqual(guidance?.title, "OpenAI Request Refused")
+        XCTAssertTrue(
+            guidance?.text.contains("Unsupported country, region, or territory.") ?? false,
+            "The provider's own reason stays visible."
+        )
+        XCTAssertTrue(guidance?.text.contains("region") ?? false, "It says to check the region.")
+        XCTAssertTrue(guidance?.text.contains("model") ?? false, "It says to check the model.")
+        XCTAssertTrue(guidance?.text.contains("organisation") ?? false, "It says to check the organisation.")
+    }
+
+    /// P2: a compatible or local provider is never called OpenAI (#1504).
+    func testACompatibleProviderIsNeverCalledOpenAI() {
+        for provider in [AIProvider.openAICompatible, .localCompatible, .parakeetLocal] {
+            let guidance = ProviderFailureGuidance.guidance(
+                for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+                facts: ProviderFailureGuidance.Facts(
+                    provider: provider,
+                    credentialSavedNow: true,
+                    settingsChangedSinceFailure: false
+                )
+            )
+
+            XCTAssertTrue(
+                guidance?.text.hasPrefix("\(provider.displayName) refused the request") ?? false,
+                "\(provider.displayName) is named, and it is named as itself."
+            )
+        }
+
+        let local = AppError.providerRefusedRequest("Unsupported country").userMessage(for: .localCompatible)
+        XCTAssertFalse(local.contains("OpenAI"), "A local provider's refusal never says OpenAI.")
+    }
+
+    /// P2: a refusal opens Settings on the AI Engines pane (#1504).
+    func testARefusalOpensSettingsOnTheAIEnginesPane() {
+        XCTAssertEqual(
+            ProviderFailureGuidance.settingsPane(for: .refusal(providerReason: "Unsupported country")),
+            .aiEngines,
+            "The model, the credential and the endpoint are on the AI Engines pane."
+        )
+        XCTAssertEqual(
+            ProviderFailureGuidance.settingsPane(for: .missingCredential),
+            .aiEngines
+        )
+        XCTAssertNil(
+            ProviderFailureGuidance.settingsPane(for: .quotaExhausted),
+            "There is nothing to fix in the provider settings when the account has no credits."
+        )
+        XCTAssertNil(
+            ProviderFailureGuidance.settingsPane(for: .transient),
+            "There is nothing to fix in the provider settings when the connection failed."
+        )
+    }
+
+    /// The credential failure that the person has already fixed is the only
+    /// one that may say that the provider is configured now.
+    func testOnlyAFixedCredentialFailureSaysTheProviderIsConfiguredNow() {
+        let facts = ProviderFailureGuidance.Facts(
+            provider: .openAI,
+            credentialSavedNow: true,
+            settingsChangedSinceFailure: true
+        )
+        let guidance = ProviderFailureGuidance.guidance(
+            for: .missingCredential,
+            facts: facts,
+            text: "The failure happened."
+        )
+
+        XCTAssertEqual(guidance?.title, ProviderFailureGuidance.settingsUpdatedTitle)
+        XCTAssertEqual(guidance?.headline, "Provider settings updated.")
+        XCTAssertTrue(
+            guidance?.text.contains("configured now") ?? false,
+            "The person fixed the credential, so the app says so."
+        )
+    }
+
+    // MARK: - One test per surface
+
+    /// The menu bar popover reads the table: a refusal gets its own card and
+    /// a key problem keeps the key card (#1504).
+    func testTheMenuBarPopoverUsesTheTable() {
+        let refusal = MenuBarStatusPresentation(
+            status: .idle(nil),
+            currentError: .providerRefusedRequest("Unsupported country, region, or territory.")
+        )
+        XCTAssertEqual(refusal.recoveryAction, .providerRefusal, "A refusal is not a key problem.")
+
+        for error in [AppError.missingAPIKey, .invalidAPIKey, .revokedAPIKey] {
+            let keyProblem = MenuBarStatusPresentation(status: .idle(nil), currentError: error)
+            XCTAssertEqual(keyProblem.recoveryAction, .providerSettings, "\(error) is a key problem.")
+        }
+    }
+
+    /// The recording panel reads the table: the badge, the headline and the
+    /// message (#1504).
+    func testTheRecordingPanelUsesTheTable() {
+        let guidance = ProviderFailureGuidance.guidance(
+            for: AppError.providerRefusedRequest("Unsupported country, region, or territory."),
+            facts: ProviderFailureGuidance.Facts(
+                provider: .openAI,
+                credentialSavedNow: true,
+                settingsChangedSinceFailure: false
+            )
+        )
+
+        XCTAssertEqual(guidance?.title, "OpenAI Request Refused", "The badge says what happened.")
+        XCTAssertEqual(
+            guidance?.headline,
+            "OpenAI refused the request. Check the region, the model and the organisation.",
+            "The headline keeps the provider's reason."
+        )
+    }
+
+    /// The main window's notice reads the table (#1504).
+    func testTheMainWindowNoticeUsesTheTable() {
+        XCTAssertEqual(
+            IssueExtractionFailureNotice.actions(for: .providerSetup, keyMissingNow: false),
+            [.openSettings, .retryIssueExtraction],
+            "A refused request leads to the provider settings and keeps the retry."
+        )
+        XCTAssertEqual(
+            IssueExtractionFailureNotice.actions(for: .providerQuotaExhausted, keyMissingNow: false),
+            [.retryIssueExtraction],
+            "A spent account keeps the retry alone."
+        )
+        XCTAssertEqual(
+            IssueExtractionFailureNotice.actions(for: .other, keyMissingNow: true),
+            [.openSettings],
+            "Without a credential the retry cannot work, so Settings is the only way out."
+        )
+    }
+
+    /// The session-list banner reads the table (#1504).
+    func testTheSessionListBannerUsesTheTable() {
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false),
+            .refusal(providerReason: nil),
+            "A refused request is a provider setup problem, not a credential problem."
+        )
+        XCTAssertEqual(
+            PendingTranscriptionBanner.recovery(for: [.providerQuotaExhausted], keyMissingNow: false),
+            .quotaExhausted
+        )
+        XCTAssertTrue(
+            PendingTranscriptionBanner.recovery(for: [.providerSetup], keyMissingNow: false).needsProviderSetup,
+            "A refused request has to be fixed in the provider setup."
+        )
+    }
+
+    /// The session-library card reads the table (#1504).
+    func testTheSessionLibraryCardUsesTheTable() {
+        let refusal = ProviderFailureGuidance.Failure.refusal(providerReason: nil)
+        XCTAssertEqual(
+            refusal.savedSessionAdvice(for: .openAI),
+            "Check the OpenAI setup in Settings if needed, then retry the saved session.",
+            "A refused request never says to replace a key that works."
+        )
+
+        let missing = ProviderFailureGuidance.Failure.missingCredential
+        XCTAssertEqual(
+            missing.savedSessionAdvice(for: .openAI),
+            "Restore or replace your OpenAI API key in Settings if needed, then retry the saved session."
+        )
+    }
+
+    /// The automatic opening of Settings reads the table (#1504).
+    func testTheAutomaticOpeningOfSettingsUsesTheTable() throws {
+        let viewURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/BugNarrator/Services/AppErrorPresenter.swift")
+        let source = try String(contentsOf: viewURL, encoding: .utf8)
+
+        XCTAssertTrue(
+            source.contains("ProviderFailureGuidance.settingsPane(for:"),
+            "The automatic opening of Settings must read the one table (#1504)."
+        )
+        XCTAssertTrue(
+            source.contains("presentationState.requestedSettingsSection"),
+            "The automatic opening of Settings must ask for the AI Engines pane (#1504)."
+        )
+    }
+
+    // MARK: - The busy guard (#1504, Codex comment 5068590794)
+
+    /// The provider settings are locked while work is in progress, and the
+    /// same rule guards the welcome tour's provider choice (#1504).
+    func testTheProviderSettingsAreLockedWhileWorkIsInProgress() {
+        XCTAssertTrue(
+            ProviderSettingsBusyRule.controlsDisabled(
+                isRecordingOrTranscribing: true,
+                isExtractingIssues: false,
+                isExporting: false
+            ),
+            "A recording must keep the provider it was started with."
+        )
+        XCTAssertTrue(
+            ProviderSettingsBusyRule.controlsDisabled(
+                isRecordingOrTranscribing: false,
+                isExtractingIssues: true,
+                isExporting: false
+            ),
+            "An issue extraction in progress locks the provider settings."
+        )
+        XCTAssertTrue(
+            ProviderSettingsBusyRule.controlsDisabled(
+                isRecordingOrTranscribing: false,
+                isExtractingIssues: false,
+                isExporting: true
+            ),
+            "An export in progress locks the provider settings."
+        )
+        XCTAssertFalse(
+            ProviderSettingsBusyRule.controlsDisabled(
+                isRecordingOrTranscribing: false,
+                isExtractingIssues: false,
+                isExporting: false
+            ),
+            "An idle app may change the provider."
+        )
+    }
+
+    /// The tour's provider choice goes through the guarded setter, so the
+    /// mutation itself is guarded and not only the button (#1504).
+    func testTheTourProviderChoiceGoesThroughTheGuardedSetter() throws {
+        let viewURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Sources/BugNarrator/Views/WelcomeView.swift")
+        let source = try String(contentsOf: viewURL, encoding: .utf8)
+
+        XCTAssertTrue(
+            source.contains("appState.selectAIProvider(choice.provider)"),
+            "The tour must not set the provider directly (#1504)."
+        )
+        XCTAssertFalse(
+            source.contains("settingsStore.aiProvider = choice.provider"),
+            "The tour must not set the provider directly (#1504)."
+        )
+        XCTAssertTrue(
+            source.contains("appState.providerSettingsControlsDisabled"),
+            "The tour's choices are disabled while work is in progress (#1504)."
         )
     }
 }

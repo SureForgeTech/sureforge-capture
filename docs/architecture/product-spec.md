@@ -251,14 +251,26 @@ On macOS, if issue extraction fails after the transcript is ready, the saved ses
 
 When that saved kind of failure is the provider refusing the request — an
 invalid or revoked key, or a refusal for another reason such as the region,
-the model or the organisation — or no credential at all, the notice must offer
-the AI provider settings first and keep the retry as its second button; every
-other failure keeps the retry alone. The decision comes from the saved kind of
-failure, not from whether a credential is present now: a revoked key is still
-saved. A refusal that is not about the credential must not tell the person that
-the credential is wrong: the message says that the provider refused the request
-and what to check. A recording whose transcription failed for that reason is
-decided the same way.
+the model or the organisation — the notice must offer the AI provider settings
+first and keep the retry as its second button; every other failure keeps the
+retry alone. When no credential is saved at all, the notice offers the AI
+provider settings alone, because a retry without a credential cannot work. The
+decision comes from the saved kind of failure together with whether a
+credential is saved now, never from whether a credential was present when the
+failure happened: a revoked key is still saved. A refusal that is not about the
+credential must not tell the person that the credential is wrong, and must
+never be presented as a provider that is configured now: the message says that
+the provider refused the request and what to check. A recording whose
+transcription failed for that reason is decided the same way.
+
+Every surface that shows a provider failure — the menu bar popover, the
+recording panel, the notice, the session-list banner, the session-library card
+and the automatic opening of Settings — must read one table of provider
+failures, so that the same failure cannot be described one way on one surface
+and another way on another. A refused request must keep the provider's reason
+visible on every surface, during transcription and during issue extraction, and
+must open Settings on the AI Engines pane, where the credential, the model and
+the endpoint are.
 
 On macOS, a recording that was interrupted or could not be finished or saved must not be lost:
 

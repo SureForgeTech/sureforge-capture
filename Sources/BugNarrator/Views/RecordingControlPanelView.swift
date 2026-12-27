@@ -22,10 +22,10 @@ struct RecordingControlPanelView: View {
                             .lineLimit(1)
                     } else if let error = appState.currentError {
                         HStack {
-                            Text(error.userMessage)
+                            Text(error.userMessage(for: appState.settingsStore.aiProvider))
                                 .font(.caption)
                                 .lineLimit(2)
-                                .help(error.userMessage)
+                                .help(error.userMessage(for: appState.settingsStore.aiProvider))
                             if showsRecoveryButton {
                                 recoveryButton
                             }
@@ -335,9 +335,11 @@ struct RecordingControlPanelView: View {
                !appState.needsAPIKeySetup {
                 return "Recording saved. Ready to retry transcription."
             }
-            if appState.currentError?.suggestsProviderSettings(for: appState.settingsStore.aiProvider) == true,
-               !appState.needsAPIKeySetup {
-                return "Provider settings updated."
+            if let guidance = appState.currentProviderFailureGuidance {
+                // The one table decides the words (#1504). A refused request
+                // keeps the provider's reason here; it never says that the
+                // provider is configured now.
+                return guidance.headline
             }
             if let currentError = appState.currentError {
                 return currentError.recoveryHeadline(for: appState.settingsStore.aiProvider) ?? "Action needed before you continue."
@@ -387,7 +389,7 @@ struct RecordingControlPanelView: View {
         case let error? where error.suggestsSystemAudioSettings || error.suggestsSystemAudioPrivacySettings:
             return true
         case let error?:
-            return error.suggestsProviderSettings(for: appState.settingsStore.aiProvider)
+            return appState.currentProviderFailureGuidance?.mainAction != nil
         case nil:
             return false
         }
@@ -438,9 +440,9 @@ struct RecordingControlPanelView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            case let error? where error.suggestsProviderSettings(for: appState.settingsStore.aiProvider):
+            case let error? where appState.providerFailureSettingsPane != nil:
                 Button("Open Settings") {
-                    appState.openSettings(onSection: .aiEngines)
+                    appState.openSettings(onSection: appState.providerFailureSettingsPane ?? .aiEngines)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -471,9 +473,8 @@ struct RecordingControlPanelView: View {
                !appState.needsAPIKeySetup {
                 return "Ready to Retry"
             }
-            if currentError.suggestsProviderSettings(for: appState.settingsStore.aiProvider),
-               !appState.needsAPIKeySetup {
-                return "Settings Updated"
+            if let guidance = appState.currentProviderFailureGuidance {
+                return guidance.title
             }
             return currentError.statusTitle(for: appState.settingsStore.aiProvider)
         }

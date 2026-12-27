@@ -50,6 +50,12 @@ final class AppPresentationState: ObservableObject {
     @Published private(set) var status: AppStatus
     @Published private(set) var currentError: AppError?
     @Published private(set) var transientToast: TransientToast?
+    /// A Settings pane the app was asked to open on (#1504).
+    ///
+    /// The provider failure decides the pane: a refused request opens the AI
+    /// Engines pane, where the credential, the model and the endpoint are,
+    /// and never the landing pane, which holds none of them.
+    @Published var requestedSettingsSection: SettingsPaneRequest?
 
     init(
         status: AppStatus = .idle(),

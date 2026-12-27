@@ -4,30 +4,13 @@ import SwiftUI
 /// again, and whether the person has to go to the provider settings for it
 /// (#1504).
 ///
-/// The saved reason says what the failure *was*. A refusal is not always the
-/// key's fault — the region may be unsupported, the organisation may not have
-/// access to the model, or the organisation may forbid the request — so a
-/// refusal has its own case and never says that the key is wrong.
-enum PendingTranscriptionRecovery: Equatable {
-    /// The credential is missing, invalid or revoked.
-    case credential
-    /// The provider refused the request, or the setup is wrong in another way.
-    case providerSetup
-    /// The account has no credits left.
-    case credits
-    /// A connection problem or a rate limit: trying again can work.
-    case retry
-
-    /// Whether the person has to open the provider settings to fix this.
-    var needsProviderSettings: Bool {
-        switch self {
-        case .credential, .providerSetup:
-            return true
-        case .credits, .retry:
-            return false
-        }
-    }
-}
+/// The kind comes from the one provider-failure table, so this surface and the
+/// menu bar, the recording panel and the notice cannot disagree about it.
+/// A refusal is not always the key's fault — the region may be unsupported,
+/// the organisation may not have access to the model, or the organisation may
+/// forbid the request — so it has its own kind and never says that the key is
+/// wrong.
+typealias PendingTranscriptionRecovery = ProviderFailureGuidance.Failure
 
 struct PendingTranscriptionBanner: View {
     let count: Int
@@ -56,27 +39,13 @@ struct PendingTranscriptionBanner: View {
         keyMissingNow: Bool
     ) -> PendingTranscriptionRecovery {
         if keyMissingNow {
-            return .credential
+            // Without a credential nothing can be transcribed, so the
+            // credential is what has to be fixed first.
+            return .missingCredential
         }
 
-        if reasons.contains(.providerSetup) {
-            // The provider refused the request. That is not always the key's
-            // fault, so the person is sent to the provider setup and is never
-            // told to replace a key that works.
-            return .providerSetup
-        }
-
-        if reasons.contains(.missingAPIKey)
-            || reasons.contains(.invalidAPIKey)
-            || reasons.contains(.revokedAPIKey) {
-            return .credential
-        }
-
-        if reasons.contains(.providerQuotaExhausted) {
-            return .credits
-        }
-
-        return .retry
+        let failures = reasons.compactMap { ProviderFailureGuidance.failure(for: $0) }
+        return ProviderFailureGuidance.mostImportant(among: failures) ?? .transient
     }
 
     private var recovery: PendingTranscriptionRecovery {
@@ -99,7 +68,7 @@ struct PendingTranscriptionBanner: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                if recovery.needsProviderSettings {
+                if recovery.needsProviderSetup {
                     Button("Open Settings") {
                         openSettings()
                     }
@@ -124,23 +93,7 @@ struct PendingTranscriptionBanner: View {
     private var message: String {
         let lead = "These sessions were recorded successfully and kept in the library because transcription could not finish. "
 
-        switch recovery {
-        case .credential:
-            if provider.requiresAPIKey {
-                return lead + "Open the latest one to retry after fixing your \(provider.displayName) API key."
-            }
-
-            return lead + "Open the latest one to retry after fixing the \(provider.displayName) setup."
-        case .providerSetup:
-            // A refusal is not the key's fault: the region, the model or the
-            // organisation may be. The message says to check the setup, never
-            // that the key is wrong.
-            return lead + "Open the latest one to retry after checking the \(provider.displayName) setup."
-        case .credits:
-            return lead + "Open the latest one to retry after adding credits to your \(provider.displayName) account."
-        case .retry:
-            return lead + "Open the latest one to retry."
-        }
+        return lead + recovery.retryAdvice(for: provider)
     }
 }
 
@@ -179,17 +132,27 @@ struct IssueExtractionFailureNotice: View {
         for reason: IssueExtractionFailureReason,
         keyMissingNow: Bool
     ) -> [IssueExtractionFailureAction] {
-        if reason == .providerSetup {
-            return [.openSettings, .retryIssueExtraction]
-        }
+        let facts = ProviderFailureGuidance.Facts(
+            provider: .openAI,
+            credentialSavedNow: !keyMissingNow,
+            settingsChangedSinceFailure: false
+        )
 
-        if keyMissingNow {
+        guard let guidance = ProviderFailureGuidance.guidance(for: reason, facts: facts) else {
             // Nothing can be extracted without a credential, so the retry
             // cannot work. The person still has to find a way to Settings.
-            return [.openSettings]
+            return keyMissingNow ? [.openSettings] : [.retryIssueExtraction]
         }
 
-        return [.retryIssueExtraction]
+        var actions: [IssueExtractionFailureAction] = []
+        if guidance.mainAction == .openSettings(.aiEngines) {
+            actions.append(.openSettings)
+        }
+        if guidance.secondAction == .retry {
+            actions.append(.retryIssueExtraction)
+        }
+
+        return actions.isEmpty ? [.retryIssueExtraction] : actions
     }
 
     var body: some View {

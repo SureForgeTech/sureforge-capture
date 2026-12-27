@@ -110,11 +110,11 @@ extension MenuBarView {
 
     var providerSettingsRecoverySection: some View {
         let provider = appState.settingsStore.aiProvider
+        let cardText = appState.currentProviderFailureGuidance?.cardText
+            ?? ProviderFailureGuidance.Failure.missingCredential.cardText(for: provider)
+
         return VStack(alignment: .leading, spacing: 8) {
-            Text(provider.requiresAPIKey
-                ? "Open Settings to add or replace your \(provider.displayName) API key. SureForge Capture stores it in your macOS Keychain when available."
-                : "Open Settings to confirm the \(provider.displayName) server and base URL. SureForge Capture keeps this local provider setup on this Mac."
-            )
+            Text(cardText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -137,7 +137,7 @@ extension MenuBarView {
     /// landing pane, which holds neither.
     var providerRefusalRecoverySection: some View {
         let provider = appState.settingsStore.aiProvider
-        let headline = appState.currentError?.recoveryHeadline(for: provider)
+        let headline = appState.currentProviderFailureGuidance?.headline
             ?? "\(provider.displayName) refused the request. Check the region, the model and the organisation."
 
         return VStack(alignment: .leading, spacing: 8) {

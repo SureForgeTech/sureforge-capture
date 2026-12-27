@@ -16,7 +16,7 @@ struct AISetupSectionsView: View {
                 sectionIntro(settingsStore.aiProvider.setupDescription)
 
                 labeledField(title: "AI Provider") {
-                    Picker("AI provider", selection: $settingsStore.aiProvider) {
+                    Picker("AI provider", selection: providerSelection) {
                         ForEach(AIProvider.allCases) { provider in
                             Text(provider.displayName)
                                 .tag(provider)
@@ -304,6 +304,17 @@ struct AISetupSectionsView: View {
     }
 
     @ViewBuilder
+    /// The provider picker writes through the guarded setter, so the provider
+    /// cannot change while work is in progress (#1504).
+    private var providerSelection: Binding<AIProvider> {
+        Binding(
+            get: { settingsStore.aiProvider },
+            set: { newValue in
+                _ = appState.selectAIProvider(newValue)
+            }
+        )
+    }
+
     private var costEstimate: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let estimate = costEstimateSentence {

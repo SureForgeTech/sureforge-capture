@@ -32,7 +32,7 @@ struct MenuSessionLibraryCardView: View {
                         .foregroundStyle(.secondary)
 
                     HStack(spacing: 10) {
-                        if pendingRecovery.needsProviderSettings {
+                        if pendingRecovery.needsProviderSetup {
                             Button("Open Settings") {
                                 appState.openSettings(onSection: .aiEngines)
                             }
@@ -90,20 +90,7 @@ struct MenuSessionLibraryCardView: View {
     }
 
     private var pendingTranscriptionAdvice: String {
-        let provider = appState.settingsStore.aiProvider
-
-        switch pendingRecovery {
-        case .credential:
-            return provider.requiresAPIKey
-                ? "Restore or replace your \(provider.displayName) API key in Settings if needed, then retry the saved session."
-                : "Confirm the \(provider.displayName) setup in Settings if needed, then retry the saved session."
-        case .providerSetup:
-            return "Check the \(provider.displayName) setup in Settings if needed, then retry the saved session."
-        case .credits:
-            return "Add credits to your \(provider.displayName) account if needed, then retry the saved session."
-        case .retry:
-            return "Retry the saved session when the connection is back."
-        }
+        pendingRecovery.savedSessionAdvice(for: appState.settingsStore.aiProvider)
     }
 
     private var pendingTranscriptionSummary: String {

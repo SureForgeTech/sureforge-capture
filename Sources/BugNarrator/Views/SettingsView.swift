@@ -305,9 +305,7 @@ struct SettingsView: View {
     }
 
     private var secureControlsDisabled: Bool {
-        appState.localServerControlsDisabled ||
-            appState.issueExtractionController.issueExtractionSessionID != nil ||
-            appState.exportDestinationInProgress != nil
+        appState.providerSettingsControlsDisabled
     }
 
     private var openAIReadiness: SettingsReadinessStatus {
