@@ -303,7 +303,6 @@ struct AISetupSectionsView: View {
         }
     }
 
-    @ViewBuilder
     /// The provider picker writes through the guarded setter, so the provider
     /// cannot change while work is in progress (#1504).
     private var providerSelection: Binding<AIProvider> {
@@ -315,6 +314,7 @@ struct AISetupSectionsView: View {
         )
     }
 
+    @ViewBuilder
     private var costEstimate: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let estimate = costEstimateSentence {
