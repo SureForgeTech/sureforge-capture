@@ -2721,6 +2721,22 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "settings.githubRepositoryID"), "")
     }
 
+    func testSelectingATrackerTargetKeepsItsID() {
+        let suiteName = "BugNarrator-TrackerSelectionTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = makeIsolatedSettingsStore(defaults: defaults, keychainService: MockKeychainService())
+
+        store.selectGitHubRepository(GitHubRepositoryOption(repositoryID: "repo-1", owner: "acme", name: "app", description: nil))
+        store.selectJiraProject(JiraProjectOption(projectID: "10000", key: "FM", name: "FileMaker"))
+        store.selectJiraIssueType(JiraIssueTypeOption(id: "10001", name: "Task"))
+
+        XCTAssertEqual(store.githubRepositoryID, "repo-1")
+        XCTAssertEqual(store.jiraProjectID, "10000")
+        XCTAssertEqual(store.jiraIssueTypeID, "10001")
+    }
+
     func testJiraProjectKeyAndIssueTypeChangesCascadeToClearIDs() {
         let suiteName = "BugNarrator-JiraTrackerCascadeTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

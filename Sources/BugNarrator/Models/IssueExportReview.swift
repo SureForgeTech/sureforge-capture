@@ -56,6 +56,8 @@ struct IssueExportReviewItem: Identifiable, Equatable {
     var matches: [SimilarIssueMatch]
     var resolution: SimilarIssueResolution
     var selectedMatchID: String?
+    /// Where the matches were looked up. The settings can change while the review is open.
+    var target: TrackerExportTarget?
 
     init(
         issue: ExtractedIssue,
@@ -84,6 +86,12 @@ struct IssueExportReviewItem: Identifiable, Equatable {
 
     var hasMatches: Bool {
         !matches.isEmpty
+    }
+
+    func withTarget(_ target: TrackerExportTarget) -> IssueExportReviewItem {
+        var item = self
+        item.target = target
+        return item
     }
 
     mutating func setResolution(_ resolution: SimilarIssueResolution) {

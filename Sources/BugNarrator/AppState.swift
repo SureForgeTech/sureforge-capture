@@ -912,6 +912,8 @@ final class AppState: ObservableObject {
         } catch {
             recordingSessionController.endActivity()
             issueExportPresentationController.presentFailure(error)
+            // Issues before the failed one may have been created.
+            await refreshExportHistory()
         }
     }
 

@@ -386,4 +386,6 @@ private actor FailingExportHistoryService: IssueExporting {
     func exportHistory() async throws -> [ExportReceipt] {
         throw NSError(domain: "SupportDataControllerTests", code: 1)
     }
+
+    func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {}
 }
