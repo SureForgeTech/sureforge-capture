@@ -226,6 +226,43 @@ final class ExportReceiptStoreTests: XCTestCase {
             GitHubExportConfiguration(token: "fixture-github-token", owner: "acme", repository: "app-2", labels: []).exportTarget
         )
         XCTAssertEqual(inAnotherRepository, [])
+        let onAnotherServer = try await found(
+            JiraExportConfiguration(
+                baseURL: URL(string: "https://other.atlassian.net")!, email: "you@example.com", apiToken: "fixture-jira-token",
+                projectKey: "FM", issueType: "Task"
+            ).exportTarget
+        )
+        XCTAssertEqual(onAnotherServer, [], "Another Jira server can have a project with the same key.")
+    }
+
+    func testAnIssueSentToOneJiraServerIsNotTakenAsSentToAnother() async throws {
+        let dir = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ExportReceiptStore(storageURL: dir.appendingPathComponent("export-receipts.json"))
+        func jira(_ host: String, withIDs: Bool) -> TrackerExportTarget {
+            JiraExportConfiguration(
+                baseURL: URL(string: "https://\(host)")!, email: "you@example.com", apiToken: "fixture-jira-token",
+                projectID: withIDs ? "10000" : nil, projectKey: "FM", issueTypeID: withIDs ? "10001" : "", issueTypeName: "Task"
+            ).exportTarget
+        }
+        for (fingerprint, target) in [
+            ("by-id", jira("old.example.com", withIDs: true)), ("by-name", jira("old.example.com", withIDs: false))
+        ] {
+            let issueID = UUID()
+            try await store.markPending(
+                fingerprint: fingerprint, sourceIssueID: issueID, destination: .jira,
+                targetIdentity: target.identity, targetName: target.name
+            )
+            try await store.markSucceeded(
+                fingerprint: fingerprint, sourceIssueID: issueID, destination: .jira, targetIdentity: target.identity,
+                remoteIdentifier: "FM-5", remoteURL: URL(string: "https://old.example.com/browse/FM-5")
+            )
+            // The settings now hold the other form, so the receipt is found by its name.
+            for (host, expected) in [("Old.example.com", [fingerprint]), ("new.example.com", [])] {
+                let found = try await store.savedReceipts(for: issueID, target: jira(host, withIDs: fingerprint == "by-name"))
+                XCTAssertEqual(found.map(\.fingerprint), expected, host)
+            }
+        }
     }
 
     func testEveryOpenExportOfAnIssueIsLookedForBeforeItIsCreated() async throws {

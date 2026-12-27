@@ -60,7 +60,8 @@ struct JiraExportConfiguration: Equatable {
             knownIdentities: Set(projects.flatMap { project in issueTypes.map { "\(project)::\($0)" } }),
             name: displayedIssueType.isEmpty ? projectKey : "\(projectKey) (\(displayedIssueType))",
             container: projectKey,
-            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil
+            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil,
+            serverHost: baseURL.host
         )
     }
 
