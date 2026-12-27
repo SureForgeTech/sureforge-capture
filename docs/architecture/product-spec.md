@@ -166,6 +166,8 @@ If issue extraction returns no draft issues, the review flow must fall back to `
 Settings owns:
 
 - AI provider credential and endpoint setup
+- a getting-started guide for the OpenAI key, shown only for the OpenAI provider and only while no key is saved: a link to OpenAI's key page, the three steps to a pasted key, and the note that a ChatGPT subscription does not include API use. The link is a fixed OpenAI address and never carries anything of the user
+- a cost estimate for the selected transcription model, for a 10-minute recording, read from that model's own OpenAI page, with the date the price was read, a sentence that finding issues costs extra, and a link to OpenAI's pricing. A model whose page states no per-minute price, and an endpoint of the user's own, show no number
 - transcription defaults
 - issue-extraction defaults
 - workflow defaults
@@ -305,6 +307,7 @@ Extracted issues are drafts:
 - they remain editable before export
 - they preserve transcript evidence and timestamp context when available
 - selection state for export must persist while the user refines them
+- on macOS, each exported issue shows whether its export is confirmed (with a link), not confirmed or refused, and what to do next, or that the user marked it as a duplicate afterwards (with a link to the match); exporting again stays an explicit choice and looks for the issue in the tracker before it creates one
 
 The session library is an archive of review sessions, not only a transcript list.
 

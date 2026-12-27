@@ -67,6 +67,13 @@ struct GitHubRepositoryPermissions: Decodable {
 
 struct GitHubSearchResponse: Decodable {
     let items: [GitHubSearchItem]
+    /// GitHub ran out of time, so a missing item can still exist.
+    let incompleteResults: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case items
+        case incompleteResults = "incomplete_results"
+    }
 }
 
 struct GitHubSearchItem: Decodable {

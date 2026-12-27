@@ -12,4 +12,8 @@ extension AppState {
     var exportHistory: [ExportReceipt] {
         exportHistoryController.exportHistory
     }
+
+    var exportHistoryErrorMessage: String? {
+        exportHistoryController.errorMessage
+    }
 }

@@ -1208,6 +1208,24 @@ final class SettingsStore: ObservableObject {
     }
 
 
+    // The IDs are set last: a changed owner, name, project key or issue type clears its ID.
+
+    func selectGitHubRepository(_ repository: GitHubRepositoryOption) {
+        githubRepositoryOwner = repository.owner
+        githubRepositoryName = repository.name
+        githubRepositoryID = repository.repositoryID
+    }
+
+    func selectJiraProject(_ project: JiraProjectOption) {
+        jiraProjectKey = project.key
+        jiraProjectID = project.projectID
+    }
+
+    func selectJiraIssueType(_ issueType: JiraIssueTypeOption) {
+        jiraIssueType = issueType.name
+        jiraIssueTypeID = issueType.id
+    }
+
     var githubExportConfiguration: GitHubExportConfiguration? {
         let configuration = GitHubExportConfiguration(
             token: trimmedGitHubToken,

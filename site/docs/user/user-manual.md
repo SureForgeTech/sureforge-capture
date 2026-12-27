@@ -47,6 +47,8 @@ System Settings lists the app as BugNarrator (in Privacy & Security and Login It
 4. Enter the required API key or base URL, or leave the key blank for `Local (Parakeet)`.
 5. Optionally validate the key or connection.
 
+When `OpenAI` is selected and no key is saved yet, the key field shows a **Get an OpenAI key** link that opens OpenAI's key page in your browser, plus three steps: sign in, add credit to the account, create a key and paste it here. A ChatGPT subscription does not include API use; API use is billed by OpenAI separately. The link is a fixed OpenAI address and never carries your key or anything else of yours. The key field also shows what a 10-minute recording costs with the selected transcription model, using the price published on that model's own OpenAI page, the day that price was read, and a link to [OpenAI API pricing](https://openai.com/api/pricing/). Finding issues in a transcript costs extra, because issue extraction uses a separate model.
+
 SureForge Capture does not ship with built-in AI access or credits. `OpenAI` remains the hosted default provider and requires your own API key. `OpenAI-Compatible` and `Local-Compatible` endpoints can also be configured when they expose the APIs SureForge Capture needs. `Local (Parakeet)` transcribes on this Mac through `http://127.0.0.1:8422`, does not use an API key, and does not upload audio. SureForge Capture and that local server share a private access token, so no process that cannot read the user's own token file can drive the model or receive the recording. When an older managed local server needs the authenticated protocol, SureForge Capture updates it before launch, preserving downloaded models and the shared token. Settings also offers Update local helper. A compatible download and verification must succeed before replacement; only verified, same-user managed helper processes are stopped. If the previous helper does not stop, the update leaves the installed server unchanged. Open Activity Monitor, find `bugnarrator-transcription`, stop it (Force Quit if needed), then retry **Update local helper** in Settings. If another program occupies the server port, stop that program yourself. If you run this repository's `server.py` by hand, update the source and restart it.
 
 `Local (Parakeet)` is transcription-only. Review summary and issue extraction still require an OpenAI-compatible chat provider.
@@ -89,6 +91,15 @@ Current export options:
   `summary.md` (review summary and extracted issues) when issue extraction has run
 - `Export to GitHub (Experimental)`
 - `Export to Jira (Experimental)`
+
+Under each extracted issue you sent to GitHub or Jira, the review shows the result, also after a relaunch:
+
+- exported, with a link to the issue in the tracker
+- not confirmed: no clear reply came, so the issue may already be there. Send it again with the target named there; SureForge Capture looks for it first
+- refused: check the target and your access to it, then send it again
+- marked as duplicate, with a link to the issue you matched it to: shown when an export was refused or not confirmed and you then chose Mark as Duplicate. You can still send it again and choose Export as New
+
+No result under an issue means that it was not sent. An issue you only marked as a duplicate shows none either, unless you had sent it before. Deleting the local data clears all results. If the saved results cannot be read, a note above the issues says so.
 
 ## Accessibility
 
