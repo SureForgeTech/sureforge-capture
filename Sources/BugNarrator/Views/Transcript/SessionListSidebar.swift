@@ -190,10 +190,13 @@ struct SessionListSidebar: View {
         if transcriptStore.pendingTranscriptionSessionCount > 0 {
             PendingTranscriptionBanner(
                 count: transcriptStore.pendingTranscriptionSessionCount,
-                requiresProviderSetup: appState.needsAPIKeySetup,
+                // The saved reason decides, not whether a key is in the
+                // keychain right now (#1504).
+                failureReasons: transcriptStore.pendingTranscriptionSessions
+                    .compactMap(\.pendingTranscription?.failureReason),
                 provider: appState.settingsStore.aiProvider,
                 openLatest: viewModel.openLatestPendingTranscriptionSession,
-                openSettings: appState.openSettings
+                openSettings: { appState.openSettings(onSection: .aiEngines) }
             )
         }
     }

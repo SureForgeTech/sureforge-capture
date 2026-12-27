@@ -194,6 +194,14 @@ A new install is not left to discover the setup contract on its own.
   is skippable at every step, reopenable from Help, and never shown to someone
   who already has recorded sessions. Skipping is durable and does not fabricate
   readiness — the finish-setup banner still reflects real state.
+- The welcome sheet's provider step offers two choices before it links to the
+  full settings: `Free, on this Mac` (Local Parakeet — no key, nothing is
+  uploaded, about 2.5 GB of model files to download) and `Use my OpenAI key`
+  (the audio goes to OpenAI, and OpenAI bills the user). A choice selects that
+  provider and opens the AI Engines pane, where the download or the key field
+  is; nothing is downloaded and nothing is sent without a further click there.
+  A choice never deletes a saved credential, and someone who already has a
+  working provider is told which one is in use.
 - A bundled sample session is reachable from the menu bar while the library is
   empty, and from the session library's empty state. It is a text-only fixture
   and is labelled `Sample` wherever it appears, so it can never be mistaken for
@@ -238,6 +246,14 @@ If the AI provider configuration is missing, invalid, or revoked when a session 
 - the user must be able to restore or replace the key and retry transcription later
 
 On macOS, if issue extraction fails after the transcript is ready, the saved session must show that the transcript is ready and extraction failed, and offer a retry, until an extraction succeeds. Only the kind of failure is saved, never the provider's error text.
+
+When that saved kind of failure is the provider refusing the credential — an
+invalid, revoked, or not-permitted key — or no credential at all, the notice
+must offer the AI provider settings first and keep the retry as its second
+button; every other failure keeps the retry alone. The decision comes from the
+saved kind of failure, not from whether a credential is present now: a revoked
+key is still saved. A recording whose transcription failed for that reason is
+decided the same way.
 
 On macOS, a recording that was interrupted or could not be finished or saved must not be lost:
 

@@ -2,10 +2,34 @@ import SwiftUI
 
 struct PendingTranscriptionBanner: View {
     let count: Int
-    let requiresProviderSetup: Bool
+    let failureReasons: [PendingTranscriptionFailureReason]
     let provider: AIProvider
     let openLatest: () -> Void
     let openSettings: () -> Void
+
+    /// Whether these recordings failed for a reason only the provider setup can
+    /// fix (#1504).
+    ///
+    /// Decided from the saved failure reasons, not from whether a key happens
+    /// to be in the keychain right now. A refused key is still saved, so the
+    /// old rule hid the Settings button exactly when it was needed; and a
+    /// recording that failed for another reason must not send the user to
+    /// Settings just because they have no key.
+    static func needsProviderSetup(for reasons: [PendingTranscriptionFailureReason]) -> Bool {
+        reasons.contains { reason in
+            switch reason {
+            case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerSetup:
+                return true
+            case .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted,
+                 .providerRejected, .transcriptionFailure, .emptyTranscript, .crashRecovery:
+                return false
+            }
+        }
+    }
+
+    private var requiresProviderSetup: Bool {
+        Self.needsProviderSetup(for: failureReasons)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -54,10 +78,42 @@ struct PendingTranscriptionBanner: View {
     }
 }
 
+/// The buttons the issue-extraction failure notice offers, in the order it
+/// shows them (#1504).
+enum IssueExtractionFailureAction: String, CaseIterable, Equatable, Hashable {
+    /// Opens the AI Engines pane, where the provider credential is.
+    case openSettings
+    /// Runs issue extraction for this session again.
+    case retryIssueExtraction
+}
+
 /// Shown at the top of a session whose transcript is ready while its issue extraction failed (#1481).
 struct IssueExtractionFailureNotice: View {
     let session: TranscriptSession
     @ObservedObject var appState: AppState
+
+    /// The buttons the notice offers, decided from the saved failure reason
+    /// (#1504).
+    ///
+    /// The reason says what the failure *was*. A provider that refused the
+    /// credential — an invalid, revoked, or not-permitted key — or no
+    /// credential at all cannot be fixed by running the same request again, so
+    /// those failures lead to the AI Engines pane first and keep the retry as
+    /// the second button. Every other failure keeps the retry alone.
+    ///
+    /// The decision deliberately does not look at whether a key happens to be
+    /// in the keychain now: a revoked key is still saved, so the old rule hid
+    /// the Settings button exactly when it was needed, and a session that
+    /// failed for another reason was sent to Settings merely because the user
+    /// had no key.
+    static func actions(for reason: IssueExtractionFailureReason) -> [IssueExtractionFailureAction] {
+        switch reason {
+        case .providerSetup:
+            return [.openSettings, .retryIssueExtraction]
+        case .providerQuotaExhausted, .rateLimited, .connection, .other:
+            return [.retryIssueExtraction]
+        }
+    }
 
     var body: some View {
         if !session.requiresTranscriptionRetry, let failure = session.issueExtractionFailure {
@@ -69,18 +125,22 @@ struct IssueExtractionFailureNotice: View {
 
                 Spacer()
 
-                if appState.needsAPIKeySetup {
-                    Button("Open Settings") {
-                        appState.openSettings()
-                    }
-                } else {
-                    Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
-                        appState.selectedTranscriptID = session.id
-                        Task {
-                            await appState.extractIssuesForDisplayedTranscript()
+                ForEach(Self.actions(for: failure.reason), id: \.self) { action in
+                    switch action {
+                    case .openSettings:
+                        Button("Open Settings") {
+                            appState.openSettings(onSection: .aiEngines)
                         }
+                        .accessibilityHint("Opens the AI Engines pane, where the provider key is.")
+                    case .retryIssueExtraction:
+                        Button(isExtracting ? "Extracting Issues..." : "Retry Issue Extraction") {
+                            appState.selectedTranscriptID = session.id
+                            Task {
+                                await appState.extractIssuesForDisplayedTranscript()
+                            }
+                        }
+                        .disabled(isExtracting)
                     }
-                    .disabled(isExtracting)
                 }
             }
             .buttonStyle(.bordered)

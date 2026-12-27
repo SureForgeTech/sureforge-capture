@@ -4,6 +4,16 @@ import Foundation
 @MainActor
 final class AppState: ObservableObject {
     @Published var showDiscardConfirmation = false
+
+    /// A Settings pane another window asked for (#1504).
+    ///
+    /// The welcome tour sends the user to AI Engines after they pick a
+    /// provider, and the failed-issue notice sends them there to replace a
+    /// refused key. The Settings landing rule does not choose that pane once
+    /// an install is configured, so the request is explicit. It is cleared as
+    /// soon as the Settings window has applied it, so a later open of
+    /// Settings keeps its usual landing pane.
+    @Published var requestedSettingsSection: SettingsView.SettingsSection?
     @Published var isPresentingSystemAudioExplainer = false
     private var systemAudioExplainerAcknowledged = false
     private var isStartingRecording = false

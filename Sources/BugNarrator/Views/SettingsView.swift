@@ -111,6 +111,10 @@ struct SettingsView: View {
                 hasUsableAIProviderCredential: settingsStore.hasUsableAIProviderCredential,
                 hasProviderCompatibilityIssue: settingsStore.aiProviderCompatibilityIssue != nil
             )
+            applyRequestedSection()
+        }
+        .onChange(of: appState.requestedSettingsSection) { _, _ in
+            applyRequestedSection()
         }
         .alert("Delete all local SureForge Capture data?", isPresented: $showDeleteAllLocalDataConfirmation) {
             Button("Delete All Data", role: .destructive) {
@@ -136,6 +140,27 @@ struct SettingsView: View {
                 secureControlsDisabled: secureControlsDisabled
             )
         }
+    }
+
+    /// Applies a pane another window asked for (#1504) and clears the
+    /// request.
+    ///
+    /// The welcome tour's provider choice and the failed-issue notice both
+    /// send the user to AI Engines, because that is where the provider
+    /// credential and the local transcription download are. The request is
+    /// applied once: a later open of Settings keeps the landing pane the
+    /// rules below choose.
+    private func applyRequestedSection() {
+        guard let requested = appState.requestedSettingsSection else {
+            return
+        }
+
+        switch requested {
+        case .aiEngines:
+            selectedSection = .aiEngines
+        }
+
+        appState.requestedSettingsSection = nil
     }
 
     private var aiEnginesTab: some View {

@@ -42,6 +42,13 @@ System Settings lists the app as BugNarrator (in Privacy & Security and Login It
 4. Enter the required API key or base URL, or leave the key blank for `Local (Parakeet)`.
 5. Optionally validate the key or connection.
 
+The welcome tour walks the same setup. Its provider step offers two choices before the link to the full settings:
+
+- **Free, on this Mac** — Local Parakeet: no key, nothing is uploaded, about 2.5 GB download.
+- **Use my OpenAI key** — the audio goes to OpenAI, and OpenAI bills you.
+
+A choice selects that provider and opens `Settings` on the `AI Engines` pane, where the download or the key field is. Nothing is downloaded and nothing is sent until you click it there. A choice never deletes a key you already saved, and the tour says which provider is in use when you already have a working one. `Other providers` links to the same pane for every other provider.
+
 SureForge Capture does not ship with built-in AI access or credits. `OpenAI` remains the hosted default provider and requires your own API key. `OpenAI-Compatible` and `Local-Compatible` endpoints can also be configured when they expose the APIs SureForge Capture needs. `Local (Parakeet)` transcribes on this Mac through `http://127.0.0.1:8422`, does not use an API key, and does not upload audio. SureForge Capture and that local server share a private access token, so no process that cannot read the user's own token file can drive the model or receive the recording. When an older managed local server needs the authenticated protocol, SureForge Capture updates it before launch, preserving downloaded models and the shared token. Settings also offers Update local helper. A compatible download and verification must succeed before replacement; only verified, same-user managed helper processes are stopped. If the previous helper does not stop, the update leaves the installed server unchanged. Open Activity Monitor, find `bugnarrator-transcription`, stop it (Force Quit if needed), then retry **Update local helper** in Settings. If another program occupies the server port, stop that program yourself. If you run this repository's `server.py` by hand, update the source and restart it.
 
 `Local (Parakeet)` is transcription-only. Review summary and issue extraction still require an OpenAI-compatible chat provider.
@@ -64,7 +71,7 @@ If the app stops during a recording, or a recording cannot be finished, the sess
 
 Finished sessions waiting for transcription retry are surfaced in the menu bar window and at the top of the session-library list after relaunch.
 
-If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. Choose `Retry Issue Extraction` to try again.
+If the transcript is ready but issue extraction failed, the session says so at the top, also after a relaunch. Choose `Retry Issue Extraction` to try again. When the provider refused your key — it was invalid, revoked, or not permitted — or no key was set, the notice shows **Open Settings** first, which opens `Settings` on the `AI Engines` pane, and keeps **Retry Issue Extraction** as the second button. Other failures keep the retry alone.
 
 ## Review Workflow
 

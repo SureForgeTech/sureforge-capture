@@ -96,6 +96,26 @@ struct WelcomeView: View {
         steps[min(max(stepIndex, 0), steps.count - 1)]
     }
 
+    /// Whether a working provider is already in use, or the choice has to be
+    /// offered (#1504). The decision lives in OnboardingFlow; this view only
+    /// renders it.
+    private var providerStepState: OnboardingFlow.ProviderStepState {
+        OnboardingFlow.providerStepState(
+            in: snapshot,
+            providerName: settingsStore.aiProvider.displayName
+        )
+    }
+
+    /// The name of the provider already in use, when there is one.
+    private var inUseProviderName: String? {
+        switch providerStepState {
+        case .inUse(let providerName):
+            return providerName
+        case .chooseProvider:
+            return nil
+        }
+    }
+
     // MARK: - Header
 
     private var header: some View {
@@ -168,10 +188,17 @@ struct WelcomeView: View {
     @ViewBuilder
     private var providerStep: some View {
         stepBody(
-            detail: "Choose a provider for transcription. Local Parakeet transcribes on this Mac and needs no API key. AI Engines shows the model size and setup progress. You can set it up here or return to Settings later.",
+            detail: "Choose a provider for transcription. Each choice below selects that provider and opens the AI Engines pane, where the download or the key field is. Nothing is downloaded and nothing is sent until you click it there.",
             isComplete: OnboardingFlow.isComplete(.provider, in: snapshot),
             completeMessage: "Provider ready."
         )
+
+        if let providerName = inUseProviderName {
+            Label("You are using \(providerName).", systemImage: "checkmark.circle.fill")
+                .font(.footnote)
+                .foregroundStyle(.green)
+                .fixedSize(horizontal: false, vertical: true)
+        }
 
         if let compatibilityIssue = settingsStore.aiProviderCompatibilityIssue {
             Label(compatibilityIssue, systemImage: "exclamationmark.triangle.fill")
@@ -180,15 +207,44 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
 
-        Button("Open AI Engines Settings") {
-            appState.openSettings()
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(OnboardingProviderChoice.allCases) { choice in
+                providerChoiceButton(choice)
+            }
         }
-        .help("Settings opens on the AI Engines pane while a provider still needs configuring.")
+
+        Button("Other providers") {
+            openAIEnginesSettings()
+        }
+        .buttonStyle(.link)
+        .help("Opens the AI Engines pane, where every provider is listed.")
+        .accessibilityHint("Opens Settings on the AI Engines pane, where the other providers are listed.")
 
         Text("This is the only step that gates transcription. The other two make SureForge Capture nicer to use, and you can skip them here — recording still needs microphone access when its audio source uses the microphone, and hotkeys are optional.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// One provider choice, with its price in the same control so the cost is
+    /// never only visual.
+    private func providerChoiceButton(_ choice: OnboardingProviderChoice) -> some View {
+        Button {
+            choose(choice)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(choice.title)
+                    .font(.headline)
+                Text(choice.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(choice.accessibilityLabel)
+        .accessibilityHint(choice.accessibilityHint)
     }
 
     @ViewBuilder
@@ -354,6 +410,25 @@ struct WelcomeView: View {
         }
 
         stepIndex = index
+    }
+
+    /// Selects the provider and sends the user to the pane where the rest of
+    /// the setup is (#1504).
+    ///
+    /// Choosing never deletes a saved key: the provider is set with the
+    /// existing setter, which leaves the stored credential alone, so a person
+    /// who picks the other provider can come back to the one they had.
+    ///
+    /// Nothing is downloaded and nothing is sent from here — the download and
+    /// the key field are in the pane this opens.
+    private func choose(_ choice: OnboardingProviderChoice) {
+        settingsStore.aiProvider = choice.provider
+        openAIEnginesSettings()
+    }
+
+    /// Opens Settings on the AI Engines pane, where the provider setup is.
+    private func openAIEnginesSettings() {
+        appState.openSettings(onSection: .aiEngines)
     }
 
     private func refreshMicrophoneStatus() {

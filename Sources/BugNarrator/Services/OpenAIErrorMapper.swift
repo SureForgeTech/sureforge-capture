@@ -53,9 +53,19 @@ enum OpenAIErrorMapper {
             return .invalidAPIKey
         }
 
-        if statusCode == 403,
-           normalizedMessage.contains("revoked") || normalizedMessage.contains("deactivated") {
-            return .revokedAPIKey
+        if statusCode == 403 {
+            if normalizedMessage.contains("revoked") || normalizedMessage.contains("deactivated") {
+                return .revokedAPIKey
+            }
+
+            // A 403 that is not a revocation means the credential was refused:
+            // the key is not allowed to do this. The fix belongs in Settings —
+            // another key, or a model the key may use — so it has to be
+            // reported as a refused credential and not as a generic request
+            // rejection (#1504). Reported as a request rejection, the failed
+            // extraction offered only a retry, and retrying with the same key
+            // could never succeed.
+            return .invalidAPIKey
         }
 
         // Before the generic 429 path: a spent account also answers 429, but
