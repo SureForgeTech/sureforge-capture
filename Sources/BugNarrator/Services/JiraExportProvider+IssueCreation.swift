@@ -27,18 +27,12 @@ extension JiraExportProvider {
 
         for issue in issues {
             let receipts = try await receiptStore.savedReceipts(for: issue.id, target: target)
-            let elsewhere = receipts.filter(configuration.isUnderAnotherAddress).map(\.fingerprint)
-            let here = receipts.map(\.fingerprint).filter { !elsewhere.contains($0) }
+            let here = receipts.filter { !target.isElsewhere($0) }.map(\.fingerprint)
+            let elsewhere = receipts.filter(target.isElsewhere).map(\.fingerprint)
             let earlier = here + elsewhere
-            // An earlier receipt keeps its key: the issue in the tracker carries it. The receipt of
-            // an issue on another server is kept as well, so a new issue here gets its own key.
-            let fingerprint = here.first ?? TrackerExportFingerprint.make(
-                destination: .jira,
-                targetIdentity: elsewhere.isEmpty
-                    ? configuration.targetIdentity
-                    : "\(configuration.baseURL.absoluteString)|\(configuration.targetIdentity)",
-                sessionID: reviewSession.id,
-                issueID: issue.id
+            // An earlier receipt keeps its key: the issue in the tracker carries it.
+            let fingerprint = here.first ?? newFingerprint(
+                issueID: issue.id, sessionID: reviewSession.id, configuration: configuration, taken: elsewhere
             )
 
             if let existingResult = try await existingExportResult(
@@ -64,7 +58,8 @@ extension JiraExportProvider {
                 sourceIssueID: issue.id,
                 destination: .jira,
                 targetIdentity: configuration.targetIdentity,
-                targetName: target.name
+                targetName: target.name,
+                server: target.server
             )
 
             let result = try await createWithRetry(
@@ -88,6 +83,25 @@ extension JiraExportProvider {
             ]
         )
         return results
+    }
+
+    /// The receipt of an issue on another server is kept, so a new issue here gets its own key.
+    private func newFingerprint(
+        issueID: UUID,
+        sessionID: UUID,
+        configuration: JiraExportConfiguration,
+        taken: [String]
+    ) -> String {
+        var identity = configuration.targetIdentity
+        while true {
+            let fingerprint = TrackerExportFingerprint.make(
+                destination: .jira, targetIdentity: identity, sessionID: sessionID, issueID: issueID
+            )
+            guard taken.contains(fingerprint) else {
+                return fingerprint
+            }
+            identity = "\(TrackerExportTarget.address(of: configuration.baseURL))|\(identity)"
+        }
     }
 
     func makeURLRequest(
