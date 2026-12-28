@@ -414,6 +414,23 @@ if [[ ! -d "$APP_PATH" ]]; then
     exit 1
 fi
 
+# The built bundle has to say what the version sources say it is, on every
+# build and not only on a public one. project.pbxproj is generated from
+# project.yml, and the xcodegen run above only happens when project.yml has
+# the newer file date — a fresh clone does not guarantee that — so a stale
+# project file builds an app that calls itself the previous release and would
+# be signed and notarized as such. Read the bundle itself, straight after the
+# build and before anything is signed, and stop here when it disagrees.
+INFO_PLIST="$APP_PATH/Contents/Info.plist"
+EXPECTED_VERSION="$(tr -d '[:space:]' <"$ROOT_DIR/VERSION")"
+EXPECTED_BUILD_NUMBER="$(awk -F': *' '/^[[:space:]]*CURRENT_PROJECT_VERSION:/ {print $2; exit}' "$ROOT_DIR/project.yml" | tr -d '[:space:]')"
+BUILT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")"
+BUILT_BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INFO_PLIST")"
+if ! "$ROOT_DIR/scripts/check_built_app_version.sh" \
+    "$BUILT_VERSION" "$EXPECTED_VERSION" "$BUILT_BUILD_NUMBER" "$EXPECTED_BUILD_NUMBER"; then
+    exit 1
+fi
+
 SIGNING_AUTHORITY=""
 if [[ "$CODE_SIGNING_ALLOWED" == "YES" ]]; then
     if [[ "$MANUAL_DISTRIBUTION_SIGNING" == "YES" ]]; then
@@ -472,8 +489,6 @@ if [[ "$CODE_SIGNING_ALLOWED" == "YES" ]]; then
         exit 1
     fi
 fi
-
-INFO_PLIST="$APP_PATH/Contents/Info.plist"
 
 # The app pins the publisher of the transcription server it downloads, and
 # that pin travels in the bundle: the build injects the team into
