@@ -437,3 +437,34 @@ final class FakeTracker: @unchecked Sendable {
         return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
     }
 }
+
+/// Jira servers that are told apart by host and port. Each keeps its own issues, and finds one by
+/// the marker it was created with.
+final class FakeJiraServers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var markers: [String: [String]] = [:]
+
+    init() {
+        MockURLProtocol.requestHandler = { request in try self.answer(request) }
+    }
+
+    var createCounts: [String: Int] { lock.withLock { markers.mapValues(\.count) } }
+
+    private func answer(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        let url = request.url!
+        let server = "\(url.host ?? "")\(url.port.map { ":\($0)" } ?? "")"
+        let sent = String(decoding: try requestBodyData(from: request), as: UTF8.self)
+        let marker = sent.range(of: "bnexp-[0-9a-f]{16}", options: .regularExpression).map { String(sent[$0]) } ?? ""
+        let body: String = lock.withLock {
+            if url.path.contains("/search/") {
+                guard let index = markers[server]?.firstIndex(of: marker) else {
+                    return #"{"issues":[]}"#
+                }
+                return #"{"issues":[{"key":"FM-\#(index + 1)","fields":{"summary":"Sent before"}}]}"#
+            }
+            markers[server, default: []].append(marker)
+            return #"{"id":"1","key":"FM-\#(markers[server]?.count ?? 0)"}"#
+        }
+        return (HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+    }
+}

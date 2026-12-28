@@ -96,19 +96,9 @@ struct TrackerExportTarget: Equatable, Sendable {
     let container: String
     /// Without them, an earlier receipt can hold an ID that is not known now. Then the name decides.
     let hasTrackerIDs: Bool
-    /// The person's own Jira server. Two servers can use the same project key.
-    var serverHost: String? = nil
 
     func matches(_ receipt: ExportReceipt) -> Bool {
         guard receipt.destination == destination else {
-            return false
-        }
-        if receipt.targetIdentity == identity {
-            return true
-        }
-        // Only a created issue has an address. An open receipt is looked up on the current server.
-        if let serverHost, let receiptHost = receipt.remoteURL?.host,
-           receiptHost.caseInsensitiveCompare(serverHost) != .orderedSame {
             return false
         }
         if knownIdentities.contains(receipt.targetIdentity) {

@@ -50,6 +50,20 @@ struct JiraExportConfiguration: Equatable {
         "\(normalizedProjectID ?? projectKey.uppercased())::\(normalizedIssueTypeID ?? normalizedIssueTypeName)"
     }
 
+    /// The page of an issue on this server.
+    func issueURL(for key: String) -> URL {
+        baseURL.appending(path: "browse/\(key)")
+    }
+
+    /// The issue was created under another address. That can be another server with a project of
+    /// the same key, or this one under a new address, so only a lookup tells whether it is here.
+    func isUnderAnotherAddress(_ receipt: ExportReceipt) -> Bool {
+        guard receipt.state == .succeeded, let key = receipt.remoteIdentifier, let url = receipt.remoteURL else {
+            return false
+        }
+        return url.absoluteString.caseInsensitiveCompare(issueURL(for: key).absoluteString) != .orderedSame
+    }
+
     var exportTarget: TrackerExportTarget {
         let projects = [normalizedProjectID, projectKey.uppercased()].compactMap { $0 }
         let issueTypes = [normalizedIssueTypeID, normalizedIssueTypeName].compactMap { $0 }
@@ -60,8 +74,7 @@ struct JiraExportConfiguration: Equatable {
             knownIdentities: Set(projects.flatMap { project in issueTypes.map { "\(project)::\($0)" } }),
             name: displayedIssueType.isEmpty ? projectKey : "\(projectKey) (\(displayedIssueType))",
             container: projectKey,
-            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil,
-            serverHost: baseURL.host
+            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil
         )
     }
 

@@ -26,11 +26,17 @@ extension JiraExportProvider {
         var results: [ExportResult] = []
 
         for issue in issues {
-            // An earlier receipt keeps its key: the issue in the tracker carries it.
-            let earlier = try await receiptStore.savedReceipts(for: issue.id, target: target).map(\.fingerprint)
-            let fingerprint = earlier.first ?? TrackerExportFingerprint.make(
+            let receipts = try await receiptStore.savedReceipts(for: issue.id, target: target)
+            let elsewhere = receipts.filter(configuration.isUnderAnotherAddress).map(\.fingerprint)
+            let here = receipts.map(\.fingerprint).filter { !elsewhere.contains($0) }
+            let earlier = here + elsewhere
+            // An earlier receipt keeps its key: the issue in the tracker carries it. The receipt of
+            // an issue on another server is kept as well, so a new issue here gets its own key.
+            let fingerprint = here.first ?? TrackerExportFingerprint.make(
                 destination: .jira,
-                targetIdentity: configuration.targetIdentity,
+                targetIdentity: elsewhere.isEmpty
+                    ? configuration.targetIdentity
+                    : "\(configuration.baseURL.absoluteString)|\(configuration.targetIdentity)",
                 sessionID: reviewSession.id,
                 issueID: issue.id
             )
@@ -182,7 +188,7 @@ extension JiraExportProvider {
 
             do {
                 let payload = try JSONDecoder().decode(JiraIssueResponse.self, from: data)
-                let remoteURL = configuration.baseURL.appending(path: "browse/\(payload.key)")
+                let remoteURL = configuration.issueURL(for: payload.key)
                 return .success(remoteIdentifier: payload.key, remoteURL: remoteURL)
             } catch {
                 // A 2xx whose body we cannot read is a created-but-unacknowledged
