@@ -17,7 +17,7 @@ extension AppState {
         if status.phase == .error || status.phase == .idle,
            let pendingSession = transcriptStore.latestPendingTranscriptionSession {
             let provider = settingsStore.aiProvider
-            if providerFailureStillStands, status.phase == .error {
+            if status.phase == .error, providerFailureStillStands || !currentErrorIsAboutTranscription {
                 return status.detail
             }
             if needsAPIKeySetup {
