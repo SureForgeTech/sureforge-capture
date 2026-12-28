@@ -1459,6 +1459,13 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(harness.appState.pendingRecordingIsReadyToRetry)
         XCTAssertFalse(harness.appState.userFacingStatusMessage?.contains("is ready") ?? true)
         XCTAssertNil(harness.appState.providerFailureSettingsPane)
+
+        // An unrelated failure keeps its own badge; a lost connection may be
+        // retried.
+        harness.appState.presentationState.setStatus(.error("Not saved."), error: .storageFailure("Disk full"))
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Local Save Failed")
+        harness.appState.presentationState.setStatus(.error("No connection."), error: .networkFailure)
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Ready to Retry")
     }
 
     func testStopSessionWithParakeetUsesLocalProviderRequest() async throws {

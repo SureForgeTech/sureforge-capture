@@ -56,6 +56,19 @@ extension AppState {
         transcriptStore.latestPendingTranscriptionSession != nil
             && !needsAPIKeySetup
             && !providerFailureStillStands
+            && currentErrorIsAboutTranscription
+    }
+
+    /// Another failure, such as a failed save or a missing permission, must
+    /// not hide behind a recording that waits for a retry (#1504).
+    private var currentErrorIsAboutTranscription: Bool {
+        guard let currentError else { return true }
+        switch currentError {
+        case .transcriptionFailure, .openAIRequestRejected, .emptyTranscript:
+            return true
+        default:
+            return ProviderFailureGuidance.failure(forError: currentError) != nil
+        }
     }
 
     /// The badge of the recording panel and of the menu bar: one text for one

@@ -263,9 +263,9 @@ never be presented as a provider that is configured now: the message says that
 the provider refused the request and what to check. A recording whose
 transcription failed for that reason is decided the same way.
 
-A rejected key stays a rejected key while it is saved. The app says that the
-provider is configured now only after the provider, its key or its base URL has
-changed since the failure (#1504).
+A saved key that was rejected is not enough to call the provider configured.
+The app says that the provider is configured now only after the provider, its
+key or its base URL has changed since the failure (#1504).
 
 Every surface that shows a provider failure — the menu bar popover, the
 recording panel, the notice, the session-list banner, the session-library card
