@@ -93,7 +93,7 @@ struct IssueReviewWorkspaceView: View {
                     Button(appState.isExtractingIssues(for: session) ? "Extracting Issues..." : "Extract Issues") {
                         appState.selectedTranscriptID = session.id
                         Task {
-                            await appState.extractIssuesForDisplayedTranscript()
+                            await appState.extractIssuesForDisplayedTranscript(expecting: session.id)
                         }
                     }
                     .disabled(appState.isExtractingIssues(for: session))

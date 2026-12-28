@@ -1,0 +1,17 @@
+{
+  "name": "domutils",
+  "version": "4.1.0",
+  "description": "Compatibility wrapper for domutils 4.1.0; re-exports isTag for legacy consumers.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    }
+  },
+  "license": "BSD-2-Clause",
+  "dependencies": {
+    "domutils-upstream": "npm:domutils@4.1.0",
+    "domhandler": "^6.0.1"
+  }
+}

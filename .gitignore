@@ -46,3 +46,5 @@ logs/
 # (#923).
 artifacts/
 .migrate.log
+
+site/vendor/domutils-compat/node_modules/
