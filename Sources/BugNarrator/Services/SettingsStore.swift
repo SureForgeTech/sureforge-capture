@@ -37,11 +37,20 @@ final class SettingsStore: ObservableObject {
     struct ProviderSettingsFingerprint: Equatable {
         let provider: AIProvider
         let baseURL: String
-        let keyHash: Int
+        let keyHash: Int?
     }
 
+    /// The hash of the key that was last saved or read. The field is emptied
+    /// once a key is in the Keychain, so the field alone cannot tell which key
+    /// is saved. In memory only.
+    private var savedProviderKeyHash: Int?
+
     var providerSettingsFingerprint: ProviderSettingsFingerprint {
-        ProviderSettingsFingerprint(provider: aiProvider, baseURL: openAIBaseURL, keyHash: trimmedAPIKey.hashValue)
+        ProviderSettingsFingerprint(
+            provider: aiProvider,
+            baseURL: openAIBaseURL,
+            keyHash: trimmedAPIKey.isEmpty ? savedProviderKeyHash : trimmedAPIKey.hashValue
+        )
     }
 
     var apiKey: String = "" {
@@ -1577,7 +1586,9 @@ final class SettingsStore: ObservableObject {
         )
         setPersistenceState(secret.state, for: .openAI)
 
-        return secret.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let key = secret.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        savedProviderKeyHash = key?.hashValue
+        return key
     }
 
     func refreshExportSecretsForUserInitiatedAccess() {
@@ -1852,7 +1863,10 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     private func persistSecret(_ value: String, for slot: SecretSlot) -> APIKeyPersistenceState {
-        secretCoordinator.persist(value, for: slot, aiProvider: aiProvider)
+        if slot == .openAI {
+            savedProviderKeyHash = value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty?.hashValue
+        }
+        return secretCoordinator.persist(value, for: slot, aiProvider: aiProvider)
     }
 
     private func loadSecret(

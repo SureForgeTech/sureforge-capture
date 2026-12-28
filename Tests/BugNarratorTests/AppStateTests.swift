@@ -85,6 +85,42 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    /// The field is emptied once a key is in the Keychain. A replaced key must
+    /// stay a replaced key after it is saved, and the old one a rejected one.
+    func testAReplacedKeyStaysReplacedAfterItIsSaved() {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key")
+        XCTAssertEqual(harness.settingsStore.apiKey, "", "The saved key is not kept in the field.")
+
+        harness.appState.presentationState.setStatus(.error("The key was rejected."), error: .invalidAPIKey)
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key")
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+
+        harness.settingsStore.apiKey = "fixture-openai-key-2"
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key-2")
+        XCTAssertEqual(harness.settingsStore.apiKey, "")
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+    }
+
+    /// The setter itself is guarded, not only the buttons (#1504).
+    func testTheProviderCannotChangeWhileARecordingIsRunning() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        await harness.appState.startSession()
+        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertFalse(harness.appState.selectAIProvider(.parakeetLocal))
+        XCTAssertEqual(harness.settingsStore.aiProvider, .openAI)
+
+        await harness.appState.cancelSession()
+        XCTAssertTrue(harness.appState.selectAIProvider(.parakeetLocal))
+        XCTAssertEqual(harness.settingsStore.aiProvider, .parakeetLocal)
+    }
+
     /// A missing key is fixed as soon as one is saved, and a refusal is never
     /// answered by a change of the settings (#1504).
     func testAMissingKeyIsAnsweredByASavedOneAndARefusalIsNot() {
