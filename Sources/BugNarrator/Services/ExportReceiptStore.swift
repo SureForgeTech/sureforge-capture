@@ -35,7 +35,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
         sourceIssueID: UUID,
         destination: ExportDestination,
         targetIdentity: String,
-        targetName: String? = nil
+        targetName: String? = nil,
+        server: String? = nil
     ) async throws {
         var receipts = try await loadCacheIfNeeded()
         receipts[fingerprint] = ExportReceipt(
@@ -47,7 +48,8 @@ actor ExportReceiptStore: ExportReceiptStoring {
             remoteIdentifier: nil,
             remoteURL: nil,
             updatedAt: Date(),
-            targetName: targetName
+            targetName: targetName,
+            server: server
         )
         try await persist(receipts)
     }

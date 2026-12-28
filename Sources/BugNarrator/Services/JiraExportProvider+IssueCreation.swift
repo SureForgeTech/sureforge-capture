@@ -26,13 +26,13 @@ extension JiraExportProvider {
         var results: [ExportResult] = []
 
         for issue in issues {
+            let receipts = try await receiptStore.savedReceipts(for: issue.id, target: target)
+            let here = receipts.filter { !target.isElsewhere($0) }.map(\.fingerprint)
+            let elsewhere = receipts.filter(target.isElsewhere).map(\.fingerprint)
+            let earlier = here + elsewhere
             // An earlier receipt keeps its key: the issue in the tracker carries it.
-            let earlier = try await receiptStore.savedReceipts(for: issue.id, target: target).map(\.fingerprint)
-            let fingerprint = earlier.first ?? TrackerExportFingerprint.make(
-                destination: .jira,
-                targetIdentity: configuration.targetIdentity,
-                sessionID: reviewSession.id,
-                issueID: issue.id
+            let fingerprint = here.first ?? newFingerprint(
+                issueID: issue.id, sessionID: reviewSession.id, configuration: configuration, taken: elsewhere
             )
 
             if let existingResult = try await existingExportResult(
@@ -58,7 +58,8 @@ extension JiraExportProvider {
                 sourceIssueID: issue.id,
                 destination: .jira,
                 targetIdentity: configuration.targetIdentity,
-                targetName: target.name
+                targetName: target.name,
+                server: target.server
             )
 
             let result = try await createWithRetry(
@@ -82,6 +83,25 @@ extension JiraExportProvider {
             ]
         )
         return results
+    }
+
+    /// The receipt of an issue on another server is kept, so a new issue here gets its own key.
+    private func newFingerprint(
+        issueID: UUID,
+        sessionID: UUID,
+        configuration: JiraExportConfiguration,
+        taken: [String]
+    ) -> String {
+        var identity = configuration.targetIdentity
+        while true {
+            let fingerprint = TrackerExportFingerprint.make(
+                destination: .jira, targetIdentity: identity, sessionID: sessionID, issueID: issueID
+            )
+            guard taken.contains(fingerprint) else {
+                return fingerprint
+            }
+            identity = "\(TrackerExportTarget.address(of: configuration.baseURL))|\(identity)"
+        }
     }
 
     func makeURLRequest(
@@ -182,7 +202,7 @@ extension JiraExportProvider {
 
             do {
                 let payload = try JSONDecoder().decode(JiraIssueResponse.self, from: data)
-                let remoteURL = configuration.baseURL.appending(path: "browse/\(payload.key)")
+                let remoteURL = configuration.issueURL(for: payload.key)
                 return .success(remoteIdentifier: payload.key, remoteURL: remoteURL)
             } catch {
                 // A 2xx whose body we cannot read is a created-but-unacknowledged

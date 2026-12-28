@@ -50,6 +50,11 @@ struct JiraExportConfiguration: Equatable {
         "\(normalizedProjectID ?? projectKey.uppercased())::\(normalizedIssueTypeID ?? normalizedIssueTypeName)"
     }
 
+    /// The page of an issue on this server.
+    func issueURL(for key: String) -> URL {
+        baseURL.appending(path: "browse/\(key)")
+    }
+
     var exportTarget: TrackerExportTarget {
         let projects = [normalizedProjectID, projectKey.uppercased()].compactMap { $0 }
         let issueTypes = [normalizedIssueTypeID, normalizedIssueTypeName].compactMap { $0 }
@@ -60,7 +65,8 @@ struct JiraExportConfiguration: Equatable {
             knownIdentities: Set(projects.flatMap { project in issueTypes.map { "\(project)::\($0)" } }),
             name: displayedIssueType.isEmpty ? projectKey : "\(projectKey) (\(displayedIssueType))",
             container: projectKey,
-            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil
+            hasTrackerIDs: normalizedProjectID != nil && normalizedIssueTypeID != nil,
+            server: TrackerExportTarget.address(of: baseURL)
         )
     }
 

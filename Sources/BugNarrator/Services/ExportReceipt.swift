@@ -21,6 +21,9 @@ struct ExportReceipt: Codable, Equatable {
     var wasRefused: Bool? = nil
     /// Readable, for example the repository. Receipts of earlier versions have none.
     var targetName: String? = nil
+    /// The Jira server this was sent to. A confirmed receipt has the address of its issue instead,
+    /// and receipts of earlier versions have none.
+    var server: String? = nil
     /// The tracker issue that the user marked this one as a duplicate of. This issue was not
     /// created there, so the state stays `pending` and the user can still export it as new.
     var matchedIdentifier: String? = nil
@@ -96,6 +99,37 @@ struct TrackerExportTarget: Equatable, Sendable {
     let container: String
     /// Without them, an earlier receipt can hold an ID that is not known now. Then the name decides.
     let hasTrackerIDs: Bool
+    /// The Jira server that is set now. Two servers can have a project with the same key and IDs.
+    var server: String? = nil
+
+    /// The receipt belongs to another server, or to this one under an earlier address. Only a
+    /// lookup tells which, so it neither counts as sent here nor lends its key to a new issue.
+    func isElsewhere(_ receipt: ExportReceipt) -> Bool {
+        guard let server else {
+            return false
+        }
+        switch receipt.state {
+        case .pending:
+            return receipt.server.map { $0 != server } ?? false
+        case .succeeded:
+            guard let key = receipt.remoteIdentifier, let remoteURL = receipt.remoteURL else {
+                return false
+            }
+            return Self.address(of: remoteURL) != "\(server)/browse/\(key)".lowercased()
+        }
+    }
+
+    /// Written in one way, so that an added default port or a last slash is not another server.
+    static func address(of url: URL) -> String {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        if parts?.port == (parts?.scheme?.lowercased() == "http" ? 80 : 443) {
+            parts?.port = nil
+        }
+        while parts?.path.hasSuffix("/") == true {
+            parts?.path.removeLast()
+        }
+        return (parts?.string ?? url.absoluteString).lowercased()
+    }
 
     func matches(_ receipt: ExportReceipt) -> Bool {
         guard receipt.destination == destination else {
@@ -123,7 +157,8 @@ protocol ExportReceiptStoring: Sendable {
         sourceIssueID: UUID,
         destination: ExportDestination,
         targetIdentity: String,
-        targetName: String?
+        targetName: String?,
+        server: String?
     ) async throws
     func markSucceeded(
         fingerprint: String,
@@ -149,9 +184,14 @@ extension ExportReceiptStoring {
             + receipts.filter { $0.state == .pending && !$0.mayHaveCreatedIssue }
     }
 
+    /// Leaves out what was sent to another server: nothing that happens here settles that.
+    func openReceipts(for issueID: UUID, target: TrackerExportTarget) async throws -> [ExportReceipt] {
+        try await savedReceipts(for: issueID, target: target).filter { $0.state == .pending && !target.isElsewhere($0) }
+    }
+
     /// Settles every open receipt of an issue that is now known to be in the tracker.
     func confirmOpenReceipts(as result: ExportResult, target: TrackerExportTarget) async throws {
-        for receipt in try await savedReceipts(for: result.sourceIssueID, target: target) where receipt.state == .pending {
+        for receipt in try await openReceipts(for: result.sourceIssueID, target: target) {
             try await markSucceeded(
                 fingerprint: receipt.fingerprint,
                 sourceIssueID: receipt.sourceIssueID,

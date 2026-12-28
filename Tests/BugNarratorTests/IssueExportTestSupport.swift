@@ -342,7 +342,8 @@ actor StubExportReceiptStore: ExportReceiptStoring {
         sourceIssueID: UUID,
         destination: ExportDestination,
         targetIdentity: String,
-        targetName: String?
+        targetName: String?,
+        server: String?
     ) async throws {
         receipts[fingerprint] = ExportReceipt(
             fingerprint: fingerprint,
@@ -353,7 +354,8 @@ actor StubExportReceiptStore: ExportReceiptStoring {
             remoteIdentifier: nil,
             remoteURL: nil,
             updatedAt: Date(timeIntervalSince1970: 0),
-            targetName: targetName
+            targetName: targetName,
+            server: server
         )
     }
 
@@ -433,6 +435,47 @@ final class FakeTracker: @unchecked Sendable {
             lock.withLock { created += 1 }
             status = 201
             body = #"{"id":"1","number":88,"html_url":"https://github.com/acme/app/issues/88","key":"FM-88"}"#
+        }
+        return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+    }
+}
+
+/// Jira servers that are told apart by host and port. Each keeps its own issues, and finds one by
+/// the marker it was created with.
+final class FakeJiraServers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var markers: [String: [String]] = [:]
+    private var searches = 0
+    private var silentServer: String?
+
+    init() {
+        MockURLProtocol.requestHandler = { request in try self.answer(request) }
+    }
+
+    var createCounts: [String: Int] { lock.withLock { markers.mapValues(\.count) } }
+    var searchCount: Int { lock.withLock { searches } }
+
+    /// This server still creates the issue, but gives no clear reply and cannot be searched.
+    func setSilentServer(_ server: String?) {
+        lock.withLock { silentServer = server }
+    }
+
+    private func answer(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+        let url = request.url!
+        let server = "\(url.host ?? "")\(url.port.map { ":\($0)" } ?? "")"
+        let sent = String(decoding: try requestBodyData(from: request), as: UTF8.self)
+        let marker = sent.range(of: "bnexp-[0-9a-f]{16}", options: .regularExpression).map { String(sent[$0]) } ?? ""
+        let status = lock.withLock { silentServer == server ? 503 : 200 }
+        let body: String = lock.withLock {
+            if url.path.contains("/search/") {
+                searches += 1
+                guard let index = markers[server]?.firstIndex(of: marker) else {
+                    return #"{"issues":[]}"#
+                }
+                return #"{"issues":[{"key":"FM-\#(index + 1)","fields":{"summary":"Sent before"}}]}"#
+            }
+            markers[server, default: []].append(marker)
+            return #"{"id":"1","key":"FM-\#(markers[server]?.count ?? 0)"}"#
         }
         return (HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
     }

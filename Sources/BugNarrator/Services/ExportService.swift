@@ -113,8 +113,7 @@ actor ExportService: IssueExporting {
     }
 
     func markOpenExports(asDuplicateOf match: ExportResult, target: TrackerExportTarget) async throws {
-        for receipt in try await receiptStore.savedReceipts(for: match.sourceIssueID, target: target)
-        where receipt.state == .pending {
+        for receipt in try await receiptStore.openReceipts(for: match.sourceIssueID, target: target) {
             try await receiptStore.markDuplicate(for: receipt.fingerprint, of: match)
         }
     }

@@ -28,7 +28,7 @@ extension JiraExportProvider {
                 remoteIdentifier: issue.key,
                 title: issue.fields.summary,
                 summary: issue.fields.description?.plainText ?? "",
-                remoteURL: configuration.baseURL.appending(path: "browse/\(issue.key)")
+                remoteURL: configuration.issueURL(for: issue.key)
             )
         }
     }
@@ -77,7 +77,8 @@ extension JiraExportProvider {
         return request
     }
 
-    /// The first of these exports that is in the tracker. An open one is looked up there by its marker.
+    /// The first of these exports that is in the tracker. An open one, and one that was sent
+    /// to another address, is looked up there by its marker.
     func existingExportResult(
         fingerprints: [String],
         sourceIssueID: UUID,
@@ -87,7 +88,7 @@ extension JiraExportProvider {
             guard let receipt = try await receiptStore.receipt(for: fingerprint) else {
                 continue
             }
-            if let exportResult = receipt.asExportResult() {
+            if !configuration.exportTarget.isElsewhere(receipt), let exportResult = receipt.asExportResult() {
                 return exportResult
             }
             if let exportResult = try await reconcilePendingExport(
@@ -157,7 +158,7 @@ extension JiraExportProvider {
             remoteIdentifier: issue.key,
             title: issue.fields.summary,
             summary: issue.fields.description?.plainText ?? "",
-            remoteURL: configuration.baseURL.appending(path: "browse/\(issue.key)")
+            remoteURL: configuration.issueURL(for: issue.key)
         )
     }
 

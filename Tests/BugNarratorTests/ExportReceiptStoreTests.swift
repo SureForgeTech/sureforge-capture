@@ -228,6 +228,120 @@ final class ExportReceiptStoreTests: XCTestCase {
         XCTAssertEqual(inAnotherRepository, [])
     }
 
+    func testAnIssueSentToOneJiraServerIsNotTakenAsSentToAnother() async throws {
+        let trackerSession = makeMockURLSession()
+        let dir = makeTempDir()
+        defer {
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let service = ExportService(
+            receiptStorageURL: dir.appendingPathComponent("export-receipts.json"), trackerSession: trackerSession
+        )
+        let session = makeExportSession(issues: [makeExportIssue("Sent to all")])
+        let jira = FakeJiraServers()
+
+        // Changing the address in Settings keeps the saved IDs, so nothing else differs.
+        let addresses = ["https://old.example.com", "https://new.example.com", "https://new.example.com:8443"]
+        for address in addresses {
+            let link = try await sendToJira(session, address: address, with: service)
+            XCTAssertEqual(link, "\(address)/browse/FM-1")
+        }
+        XCTAssertEqual(jira.createCounts, ["old.example.com": 1, "new.example.com": 1, "new.example.com:8443": 1])
+
+        let searchesBefore = jira.searchCount
+        for address in addresses {
+            for withIDs in [true, false] {
+                let link = try await sendToJira(session, address: address, withIDs: withIDs, with: service)
+                XCTAssertEqual(link, "\(address)/browse/FM-1")
+            }
+        }
+        let withDefaultPort = try await sendToJira(session, address: "https://old.example.com:443/", with: service)
+        XCTAssertEqual(withDefaultPort, "https://old.example.com/browse/FM-1")
+        XCTAssertEqual(jira.searchCount, searchesBefore, "A confirmed issue on this server needs no lookup.")
+        XCTAssertEqual(jira.createCounts.values.reduce(0, +), 3, "Each server gets the issue once.")
+        let links = try await service.exportHistory().compactMap(\.remoteURL?.host)
+        XCTAssertEqual(links.sorted(), ["new.example.com", "new.example.com", "old.example.com"])
+    }
+
+    func testAnUnclearExportToOneJiraServerIsKeptWhenAnotherServerGetsTheIssue() async throws {
+        let trackerSession = makeMockURLSession()
+        let dir = makeTempDir()
+        defer {
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let service = ExportService(
+            receiptStorageURL: dir.appendingPathComponent("export-receipts.json"), trackerSession: trackerSession
+        )
+        let session = makeExportSession(issues: [makeExportIssue("Unclear on one")])
+        let jira = FakeJiraServers()
+        jira.setSilentServer("old.example.com")
+        do {
+            _ = try await sendToJira(session, address: "https://old.example.com", with: service)
+            XCTFail("The export has to fail.")
+        } catch is AppError {}
+
+        for _ in 1...2 {
+            let link = try await sendToJira(session, address: "https://new.example.com", with: service)
+            XCTAssertEqual(link, "https://new.example.com/browse/FM-1")
+            let outcomes = try await service.exportHistory().map(\.outcome)
+            XCTAssertEqual(outcomes.count, 2)
+            XCTAssertTrue(outcomes.contains(.uncertain), "The old server can still have the issue.")
+        }
+
+        jira.setSilentServer(nil)
+        let onTheFirstServer = try await sendToJira(session, address: "https://old.example.com", with: service)
+        XCTAssertEqual(onTheFirstServer, "https://old.example.com/browse/FM-1")
+        XCTAssertEqual(jira.createCounts, ["old.example.com": 1, "new.example.com": 1])
+        let links = try await service.exportHistory().compactMap(\.remoteURL?.host)
+        XCTAssertEqual(links.sorted(), ["new.example.com", "old.example.com"])
+    }
+
+    /// The link of the session's first issue after sending it.
+    private func sendToJira(
+        _ session: TranscriptSession, address: String, withIDs: Bool = true, with service: ExportService
+    ) async throws -> String? {
+        let results = try await service.exportToJira(
+            issues: session.issueExtraction?.issues ?? [], session: session,
+            configuration: JiraExportConfiguration(
+                baseURL: URL(string: address)!, email: "you@example.com", apiToken: "fixture-jira-token",
+                projectID: withIDs ? "10000" : nil, projectKey: "FM", issueTypeID: withIDs ? "10001" : "", issueTypeName: "Task"
+            )
+        )
+        return results.first?.remoteURL?.absoluteString
+    }
+
+    func testAnIssueIsFoundAgainAfterItsJiraServerGotANewAddress() async throws {
+        let dir = makeTempDir()
+        let trackerSession = makeMockURLSession()
+        defer {
+            MockURLProtocol.requestHandler = nil
+            trackerSession.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let issue = makeExportIssue("Sent before")
+        let session = makeExportSession(issues: [issue])
+        let storageURL = dir.appendingPathComponent("export-receipts.json")
+        let store = ExportReceiptStore(storageURL: storageURL)
+        try await store.markSucceeded(
+            fingerprint: "bnexp-before", sourceIssueID: issue.id, destination: .jira,
+            targetIdentity: jiraConfiguration.targetIdentity, remoteIdentifier: "FM-77",
+            remoteURL: URL(string: "https://former-name.atlassian.net/browse/FM-77")
+        )
+        let tracker = FakeTracker(existingFingerprint: "bnexp-before")
+        let service = ExportService(receiptStorageURL: storageURL, trackerSession: trackerSession)
+
+        let results = try await service.exportToJira(issues: [issue], session: session, configuration: jiraConfiguration)
+
+        XCTAssertEqual(results.first?.remoteURL?.absoluteString, "https://acme.atlassian.net/browse/FM-77")
+        XCTAssertEqual(tracker.createdCount, 0)
+        let links = try await service.exportHistory().map(\.remoteURL?.host)
+        XCTAssertEqual(links, ["acme.atlassian.net"], "The saved link has to follow the server.")
+    }
+
     func testEveryOpenExportOfAnIssueIsLookedForBeforeItIsCreated() async throws {
         let dir = makeTempDir()
         let trackerSession = makeMockURLSession()

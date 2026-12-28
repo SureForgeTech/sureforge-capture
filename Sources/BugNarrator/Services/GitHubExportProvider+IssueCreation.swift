@@ -58,7 +58,8 @@ extension GitHubExportProvider {
                 sourceIssueID: issue.id,
                 destination: .github,
                 targetIdentity: configuration.targetIdentity,
-                targetName: target.name
+                targetName: target.name,
+                server: nil
             )
 
             let result = try await createWithRetry(
