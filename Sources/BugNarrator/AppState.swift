@@ -1,9 +1,32 @@
 import Combine
 import Foundation
 
+/// A Settings pane another window asked for (#1504).
+///
+/// Plain values, so the request travels without dragging a view type into
+/// the app state.
+enum SettingsPaneRequest: String, Hashable {
+    /// The AI Engines pane, where the provider credential and the local
+    /// transcription download are.
+    case aiEngines
+}
+
 @MainActor
 final class AppState: ObservableObject {
     @Published var showDiscardConfirmation = false
+
+    /// A Settings pane another window asked for (#1504).
+    ///
+    /// The welcome tour sends the user to AI Engines after they pick a
+    /// provider, and the failed-issue notice sends them there to replace a
+    /// refused key. The Settings landing rule does not choose that pane once
+    /// an install is configured, so the request is explicit. It is cleared as
+    /// soon as the Settings window has applied it, so a later open of
+    /// Settings keeps its usual landing pane.
+    var requestedSettingsSection: SettingsPaneRequest? {
+        get { presentationState.requestedSettingsSection }
+        set { presentationState.requestedSettingsSection = newValue }
+    }
     @Published var isPresentingSystemAudioExplainer = false
     private var systemAudioExplainerAcknowledged = false
     private var isStartingRecording = false
@@ -962,7 +985,8 @@ final class AppState: ObservableObject {
                 from: recordingSession,
                 recordedAudio: recordedAudio,
                 request: request,
-                failureReason: failureReason
+                failureReason: failureReason,
+                error: error
             )
             return
         }
@@ -1036,13 +1060,16 @@ final class AppState: ObservableObject {
         from recordingSession: RecordingSessionDraft,
         recordedAudio: RecordedAudio,
         request: TranscriptionRequest,
-        failureReason: PendingTranscriptionFailureReason
+        failureReason: PendingTranscriptionFailureReason,
+        error: Error? = nil
     ) {
+        let liveError = failureReason.liveAppError(for: error)
         switch transcriptionRecovery.preserveRetryableSession(
             from: recordingSession,
             recordedAudio: recordedAudio,
             request: request,
-            failureReason: failureReason
+            failureReason: failureReason,
+            error: error
         ) {
         case .preserved(let retryableSession, let appError):
             recordingSessionController.clearActiveRecordingSession()
@@ -1057,7 +1084,7 @@ final class AppState: ObservableObject {
             retryableSessionPreservationPresenter.presentPersistenceFailure(
                 error,
                 retryableSession: retryableSession,
-                recoveryAppError: failureReason.appError
+                recoveryAppError: liveError
             )
 
         case .preservationFailure(let error):

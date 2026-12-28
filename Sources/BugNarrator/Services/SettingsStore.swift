@@ -30,6 +30,37 @@ final class SettingsStore: ObservableObject {
 
     private let logger = DiagnosticsLogger(category: .settings)
 
+    /// The provider, its key and its base URL at one moment. A failure keeps
+    /// the ones it happened with, so the app can tell a key that was replaced
+    /// since from the rejected one that is still saved, also after a change
+    /// that was undone. The key itself is not kept, only its hash (#1504).
+    struct ProviderSettingsFingerprint: Equatable {
+        let provider: AIProvider
+        let baseURL: String
+        let keyHash: Int?
+    }
+
+    /// The hash of the last key that was saved or read. The field is emptied
+    /// once a key is in the Keychain, so the field alone cannot tell which key
+    /// is saved. In memory only.
+    private var savedProviderKeyHash: Int?
+
+    /// A read or a removal that yields no key forgets nothing: after a
+    /// cancelled Keychain prompt the rejected key is still the saved one.
+    private func rememberProviderKey(_ value: String) {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        savedProviderKeyHash = key.hashValue
+    }
+
+    var providerSettingsFingerprint: ProviderSettingsFingerprint {
+        ProviderSettingsFingerprint(
+            provider: aiProvider,
+            baseURL: openAIBaseURL,
+            keyHash: trimmedAPIKey.isEmpty ? savedProviderKeyHash : trimmedAPIKey.hashValue
+        )
+    }
+
     var apiKey: String = "" {
         willSet {
             guard hasLoaded, apiKey != newValue else { return }
@@ -1563,6 +1594,7 @@ final class SettingsStore: ObservableObject {
         )
         setPersistenceState(secret.state, for: .openAI)
 
+        rememberProviderKey(secret.value)
         return secret.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 
@@ -1838,7 +1870,10 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     private func persistSecret(_ value: String, for slot: SecretSlot) -> APIKeyPersistenceState {
-        secretCoordinator.persist(value, for: slot, aiProvider: aiProvider)
+        if slot == .openAI {
+            rememberProviderKey(value)
+        }
+        return secretCoordinator.persist(value, for: slot, aiProvider: aiProvider)
     }
 
     private func loadSecret(

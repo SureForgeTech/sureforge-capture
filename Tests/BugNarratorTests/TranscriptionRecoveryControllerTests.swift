@@ -175,6 +175,7 @@ final class TranscriptionRecoveryControllerTests: XCTestCase {
         XCTAssertEqual(presentationState.currentError, appError)
         XCTAssertEqual(showTranscriptCallCount, 1)
         XCTAssertEqual(showSettingsCallCount, 1)
+        XCTAssertEqual(presentationState.requestedSettingsSection, .aiEngines)
 
         let telemetry = try XCTUnwrap(
             telemetryRecorder.recordedEvents.last { $0.name == TelemetryEvent.appError.rawValue }
@@ -183,6 +184,17 @@ final class TranscriptionRecoveryControllerTests: XCTestCase {
         XCTAssertEqual(telemetry.metadata["operation"], "session_library")
         XCTAssertEqual(telemetry.metadata["error_type"], "storage_failure")
         XCTAssertEqual(telemetry.metadata["underlying_error"], "<redacted>")
+
+        // A refusal keeps its reason, also when the saving fails (#1504).
+        presenter.presentPersistenceFailure(
+            underlyingError,
+            retryableSession: session,
+            recoveryAppError: .providerRefusedRequest("Unsupported country, region, or territory.")
+        )
+        XCTAssertTrue(
+            presentationState.status.detail?.contains("Unsupported country, region, or territory.") == true
+        )
+        XCTAssertEqual(presentationState.requestedSettingsSection, .aiEngines)
     }
 
     func testPreserveRetryableSessionCopiesAudioAndStoresPendingSession() throws {

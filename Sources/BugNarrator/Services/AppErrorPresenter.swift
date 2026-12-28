@@ -29,6 +29,15 @@ final class AppErrorPresenter {
 
     func setStatus(_ status: AppStatus, error: AppError? = nil) {
         presentationState.setStatus(status, error: error)
+        // The provider failure decides the pane Settings opens on (#1504).
+        presentationState.requestedSettingsSection = error.flatMap { settingsPane(for: $0) }
+    }
+
+    /// Opens Settings on the pane of a failure that is not the current error:
+    /// the recording could not be saved either, but the provider still has to
+    /// be fixed (#1504).
+    func requestSettingsPane(for error: AppError) {
+        presentationState.requestedSettingsSection = settingsPane(for: error)
     }
 
     func presentError(
@@ -67,7 +76,7 @@ final class AppErrorPresenter {
         )
         return AppErrorPresentationResult(
             appError: appError,
-            shouldOpenSettingsWindow: appError.suggestsProviderSettings(for: currentProvider)
+            shouldOpenSettingsWindow: ProviderFailureGuidance.failure(forError: appError)?.needsProviderSetup == true
         )
     }
 
@@ -127,7 +136,7 @@ final class AppErrorPresenter {
             settingsLogger.warning(.appError, message, metadata: metadata)
         case .recordingFailure:
             recordingLogger.error(.appError, message, metadata: metadata)
-        case .transcriptionFailure, .openAIRequestRejected, .issueExtractionFailure, .emptyTranscript, .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted:
+        case .transcriptionFailure, .openAIRequestRejected, .providerRefusedRequest, .issueExtractionFailure, .emptyTranscript, .networkTimeout, .networkFailure, .rateLimited, .providerQuotaExhausted:
             transcriptionLogger.error(.appError, message, metadata: metadata)
         case .screenshotCaptureFailure:
             screenshotLogger.error(.appError, message, metadata: metadata)
@@ -161,11 +170,23 @@ final class AppErrorPresenter {
 
     private func shouldOpenSettingsWindowAfterPresenting(_ error: AppError) -> Bool {
         switch error {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .exportConfigurationMissing, .exportConfigurationIncompatible:
+        case .exportConfigurationMissing, .exportConfigurationIncompatible:
             return true
         default:
-            return false
+            break
         }
+
+        return ProviderFailureGuidance.failure(forError: error)?.needsProviderSetup == true
+    }
+
+    /// The pane Settings must open on for this failure, when it must open at
+    /// all (#1504).
+    ///
+    /// A refused request opens the AI Engines pane, where the model, the
+    /// credential and the endpoint are. The landing pane holds none of them,
+    /// so a refusal must never land there.
+    private func settingsPane(for error: AppError) -> SettingsPaneRequest? {
+        ProviderFailureGuidance.settingsPane(forFailure: ProviderFailureGuidance.failure(forError: error))
     }
 
     private func telemetryErrorType(for error: AppError) -> String {
@@ -196,6 +217,8 @@ final class AppErrorPresenter {
             return "transcription_failure"
         case .openAIRequestRejected:
             return "openai_request_rejected"
+        case .providerRefusedRequest:
+            return "provider_refused_request"
         case .issueExtractionFailure:
             return "issue_extraction_failure"
         case .emptyTranscript:

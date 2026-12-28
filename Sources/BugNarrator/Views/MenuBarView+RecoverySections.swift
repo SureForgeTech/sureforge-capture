@@ -51,6 +51,8 @@ extension MenuBarView {
             systemAudioRecoverySection
         case .providerSettings:
             providerSettingsRecoverySection
+        case .providerRefusal:
+            providerRefusalRecoverySection
         case .exportConfiguration:
             exportConfigurationRecoverySection
         case .storage:
@@ -108,20 +110,48 @@ extension MenuBarView {
 
     var providerSettingsRecoverySection: some View {
         let provider = appState.settingsStore.aiProvider
+        let cardText = appState.currentProviderFailureGuidance?.cardText
+            ?? ProviderFailureGuidance.Failure.missingCredential.cardText(for: provider)
+
         return VStack(alignment: .leading, spacing: 8) {
-            Text(provider.requiresAPIKey
-                ? "Open Settings to add or replace your \(provider.displayName) API key. SureForge Capture stores it in your macOS Keychain when available."
-                : "Open Settings to confirm the \(provider.displayName) server and base URL. SureForge Capture keeps this local provider setup on this Mac."
-            )
+            Text(cardText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Button("Open Settings") {
-                appState.openSettings()
+                appState.openSettings(onSection: .aiEngines)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
+            .accessibilityHint("Opens the AI Engines pane, where the provider key is.")
+        }
+    }
+
+    /// The card for a refused request (#1504).
+    ///
+    /// A refusal is often not the key's fault: the region may be unsupported,
+    /// the organisation may not have access to the model, or the organisation
+    /// may forbid the request. So the card says what the main window says and
+    /// opens the AI Engines pane, where the model and the key are — never the
+    /// landing pane, which holds neither.
+    var providerRefusalRecoverySection: some View {
+        let provider = appState.settingsStore.aiProvider
+        let headline = appState.currentProviderFailureGuidance?.headline
+            ?? "\(provider.displayName) refused the request. Check the region, the model and the organisation."
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(headline)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button("Open Settings") {
+                appState.openSettings(onSection: .aiEngines)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .accessibilityHint("Opens the AI Engines pane, where the provider model and key are.")
         }
     }
 

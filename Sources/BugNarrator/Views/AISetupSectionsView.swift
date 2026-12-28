@@ -16,7 +16,7 @@ struct AISetupSectionsView: View {
                 sectionIntro(settingsStore.aiProvider.setupDescription)
 
                 labeledField(title: "AI Provider") {
-                    Picker("AI provider", selection: $settingsStore.aiProvider) {
+                    Picker("AI provider", selection: providerSelection) {
                         ForEach(AIProvider.allCases) { provider in
                             Text(provider.displayName)
                                 .tag(provider)
@@ -24,6 +24,7 @@ struct AISetupSectionsView: View {
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
+                    .disabled(secureControlsDisabled)
                     .accessibilityIdentifier("AI provider")
                     .help("OpenAI uses cloud transcription. Local (Parakeet) transcribes on this Mac with no API key or upload required.")
                 }
@@ -303,6 +304,17 @@ struct AISetupSectionsView: View {
         }
     }
 
+    /// The provider picker writes through the guarded setter, so the provider
+    /// cannot change while work is in progress (#1504).
+    private var providerSelection: Binding<AIProvider> {
+        Binding(
+            get: { settingsStore.aiProvider },
+            set: { newValue in
+                _ = appState.selectAIProvider(newValue)
+            }
+        )
+    }
+
     @ViewBuilder
     private var costEstimate: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -316,15 +328,17 @@ struct AISetupSectionsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(generalCostSentence)
+            } else if let notice = AITranscriptionCostTable.costNotice(for: settingsStore.aiProvider) {
+                Text(notice)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Link("OpenAI API pricing →", destination: BugNarratorLinks.openAIAPIPricing)
-                .font(.footnote)
+            if AITranscriptionCostTable.showsOpenAIPricingLink(for: settingsStore.aiProvider) {
+                Link("OpenAI API pricing →", destination: BugNarratorLinks.openAIAPIPricing)
+                    .font(.footnote)
+            }
         }
     }
 
@@ -341,14 +355,6 @@ struct AISetupSectionsView: View {
             modelName: modelName,
             minutes: AITranscriptionCostTable.referenceRecordingMinutes
         )
-    }
-
-    /// The sentence used when no price is quoted. An endpoint of the user's own
-    /// is priced by its owner, so it gets its own wording.
-    private var generalCostSentence: String {
-        settingsStore.aiProvider == .openAI
-            ? AITranscriptionCostTable.generalCostSentence
-            : AITranscriptionCostTable.ownEndpointCostSentence
     }
 
     /// The key guide is shown next to the OpenAI key field, and only while no
@@ -555,7 +561,7 @@ struct AISetupSectionsView: View {
                 Text("The local server requires an Apple silicon Mac. Choose OpenAI or another compatible provider on this Mac.")
                     .font(.footnote)
             }
-            Button("Use OpenAI instead") { settingsStore.aiProvider = .openAI }
+            Button("Use OpenAI instead") { appState.selectAIProvider(.openAI) }
                 .disabled(secureControlsDisabled)
         }
         .task {

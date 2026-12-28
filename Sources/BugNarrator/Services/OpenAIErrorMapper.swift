@@ -53,9 +53,32 @@ enum OpenAIErrorMapper {
             return .invalidAPIKey
         }
 
-        if statusCode == 403,
-           normalizedMessage.contains("revoked") || normalizedMessage.contains("deactivated") {
-            return .revokedAPIKey
+        if statusCode == 403 {
+            if normalizedMessage.contains("revoked") || normalizedMessage.contains("deactivated") {
+                return .revokedAPIKey
+            }
+
+            // A 403 is the provider refusing the request, and the reason is
+            // often not the key: the region may be unsupported, the
+            // organisation may not have access to the model, or the
+            // organisation may forbid the request. So the app must not tell
+            // the person that the key is wrong — it says that OpenAI refused
+            // the request and what to check (#1504). Reported as a rejected
+            // key, the failed extraction also sent the user off to replace a
+            // key that was perfectly fine.
+            //
+            // A spent account answers 403 as well, and it is not a refusal
+            // of the request: the account has no credits left, so the app
+            // must keep saying "add credits" instead of "check the region,
+            // the model and the organisation" (#1504).
+            if indicatesExhaustedQuota(payload: payload, normalizedMessage: normalizedMessage) {
+                return .providerQuotaExhausted
+            }
+
+            // It is still not a request that can be retried as it is, so it
+            // reaches the same saved reason as a refused credential and leads
+            // to the provider settings.
+            return .providerRefusedRequest(message)
         }
 
         // Before the generic 429 path: a spent account also answers 429, but

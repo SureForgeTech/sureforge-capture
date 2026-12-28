@@ -24,6 +24,7 @@ final class StopFailurePreservationTests: XCTestCase {
             ("rate limited", .rateLimited(retryAfter: nil)),
             ("spent account", .providerQuotaExhausted),
             ("provider rejected the request", .openAIRequestRejected("bad request")),
+            ("provider refused the request", .providerRefusedRequest("the region is not supported")),
             ("empty transcript", .emptyTranscript)
         ]
 

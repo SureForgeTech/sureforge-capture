@@ -22,10 +22,10 @@ struct RecordingControlPanelView: View {
                             .lineLimit(1)
                     } else if let error = appState.currentError {
                         HStack {
-                            Text(error.userMessage)
+                            Text(error.userMessage(for: appState.settingsStore.aiProvider))
                                 .font(.caption)
                                 .lineLimit(2)
-                                .help(error.userMessage)
+                                .help(error.userMessage(for: appState.settingsStore.aiProvider))
                             if showsRecoveryButton {
                                 recoveryButton
                             }
@@ -331,18 +331,7 @@ struct RecordingControlPanelView: View {
         case .success:
             return "Latest session ready."
         case .error:
-            if appState.transcriptStore.latestPendingTranscriptionSession != nil,
-               !appState.needsAPIKeySetup {
-                return "Recording saved. Ready to retry transcription."
-            }
-            if appState.currentError?.suggestsProviderSettings(for: appState.settingsStore.aiProvider) == true,
-               !appState.needsAPIKeySetup {
-                return "Provider settings updated."
-            }
-            if let currentError = appState.currentError {
-                return currentError.recoveryHeadline(for: appState.settingsStore.aiProvider) ?? "Action needed before you continue."
-            }
-            return "Action needed before you continue."
+            return appState.errorHeadline
         }
     }
 
@@ -386,23 +375,25 @@ struct RecordingControlPanelView: View {
             return true
         case let error? where error.suggestsSystemAudioSettings || error.suggestsSystemAudioPrivacySettings:
             return true
-        case let error?:
-            return error.suggestsProviderSettings(for: appState.settingsStore.aiProvider)
         case nil:
             return false
+        default:
+            return appState.currentProviderFailureGuidance?.mainAction != nil
         }
     }
 
     @ViewBuilder
     private var recoveryButton: some View {
         if let pendingSession = appState.transcriptStore.latestPendingTranscriptionSession {
-            if appState.needsAPIKeySetup {
+            if appState.needsAPIKeySetup
+                || (appState.providerFailureStillStands && appState.providerFailureSettingsPane != nil) {
                 Button("Open Settings") {
-                    appState.openSettings()
+                    appState.openSettings(onSection: .aiEngines)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            } else {
+            }
+            if !appState.needsAPIKeySetup {
                 Button(appState.retryingSessionID == pendingSession.id ? "Retrying Transcription…" : "Retry Transcription") {
                     Task {
                         await appState.retryPendingTranscription(for: pendingSession.id)
@@ -438,14 +429,14 @@ struct RecordingControlPanelView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-            case let error? where error.suggestsProviderSettings(for: appState.settingsStore.aiProvider):
-                Button("Open Settings") {
-                    appState.openSettings()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             default:
-                EmptyView()
+                if appState.providerFailureSettingsPane != nil {
+                    Button("Open Settings") {
+                        appState.openSettings(onSection: appState.providerFailureSettingsPane ?? .aiEngines)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
         }
     }
@@ -466,19 +457,7 @@ struct RecordingControlPanelView: View {
     }
 
     private var statusBadgeTitle: String {
-        if appState.status.phase == .error, let currentError = appState.currentError {
-            if appState.transcriptStore.latestPendingTranscriptionSession != nil,
-               !appState.needsAPIKeySetup {
-                return "Ready to Retry"
-            }
-            if currentError.suggestsProviderSettings(for: appState.settingsStore.aiProvider),
-               !appState.needsAPIKeySetup {
-                return "Settings Updated"
-            }
-            return currentError.statusTitle(for: appState.settingsStore.aiProvider)
-        }
-
-        return appState.status.title
+        appState.statusBadgeTitle
     }
 
     @ViewBuilder

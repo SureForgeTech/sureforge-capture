@@ -157,7 +157,7 @@ enum IssueExtractionFailureReason: String, Codable {
 
     init(_ error: Error) {
         switch error as? AppError {
-        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey:
+        case .missingAPIKey, .invalidAPIKey, .revokedAPIKey, .providerRefusedRequest:
             self = .providerSetup
         case .providerQuotaExhausted:
             self = .providerQuotaExhausted
@@ -167,6 +167,29 @@ enum IssueExtractionFailureReason: String, Codable {
             self = .connection
         default:
             self = .other
+        }
+    }
+
+    /// What the notice says about this failure.
+    ///
+    /// The words live here, on the reason, so every surface that shows the
+    /// failure says the same thing (#1504).
+    var statusMessage: String {
+        "The transcript is ready, but issue extraction failed. " + nextStep
+    }
+
+    private var nextStep: String {
+        switch self {
+        case .providerSetup:
+            return "Check the AI provider in Settings, then retry."
+        case .providerQuotaExhausted:
+            return "The AI provider account has no credits left. Add credits, then retry."
+        case .rateLimited:
+            return "The AI provider limited the request. Wait a moment, then retry."
+        case .connection:
+            return "The AI provider could not be reached. Check the connection, then retry."
+        case .other:
+            return "You can retry it."
         }
     }
 
@@ -182,21 +205,6 @@ struct IssueExtractionFailure: Codable, Equatable {
     let failedAt: Date
 
     var statusMessage: String {
-        "The transcript is ready, but issue extraction failed. " + nextStep
-    }
-
-    private var nextStep: String {
-        switch reason {
-        case .providerSetup:
-            return "Check the AI provider in Settings, then retry."
-        case .providerQuotaExhausted:
-            return "The AI provider account has no credits left. Add credits, then retry."
-        case .rateLimited:
-            return "The AI provider limited the request. Wait a moment, then retry."
-        case .connection:
-            return "The AI provider could not be reached. Check the connection, then retry."
-        case .other:
-            return "You can retry it."
-        }
+        reason.statusMessage
     }
 }

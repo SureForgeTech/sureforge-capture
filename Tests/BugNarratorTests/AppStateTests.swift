@@ -48,6 +48,110 @@ final class AppStateTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(appStateChangeCount, 1)
     }
 
+    /// A rejected key is still saved, so a saved key alone must not make the
+    /// app say that the provider is configured now (#1504).
+    func testARejectedKeyIsNotCalledConfiguredUntilTheSettingsChange() {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        for error in [AppError.invalidAPIKey, .revokedAPIKey] {
+            harness.appState.presentationState.setStatus(.error("The key was rejected."), error: error)
+
+            XCTAssertFalse(harness.appState.needsAPIKeySetup)
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(harness.appState.userFacingStatusMessage, "The key was rejected.")
+
+            // Writing the same key again is not a change.
+            let sameKey = harness.settingsStore.apiKey
+            harness.settingsStore.apiKey = sameKey
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+
+            // Neither is a change that was undone.
+            harness.settingsStore.aiProvider = .parakeetLocal
+            harness.settingsStore.aiProvider = .openAI
+            harness.settingsStore.apiKey = sameKey + "-typo"
+            harness.settingsStore.apiKey = sameKey
+            XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(harness.appState.statusBadgeTitle, "OpenAI Key Rejected")
+
+            harness.settingsStore.apiKey = sameKey + "-new"
+            XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+            XCTAssertEqual(
+                harness.appState.currentProviderFailureGuidance?.title,
+                ProviderFailureGuidance.settingsUpdatedTitle
+            )
+            XCTAssertEqual(harness.appState.statusBadgeTitle, ProviderFailureGuidance.settingsUpdatedTitle)
+        }
+    }
+
+    /// The field is emptied once a key is in the Keychain. A replaced key must
+    /// stay a replaced key after it is saved, and the old one a rejected one.
+    func testAReplacedKeyStaysReplacedAfterItIsSaved() {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key")
+        XCTAssertEqual(harness.settingsStore.apiKey, "", "The saved key is not kept in the field.")
+
+        harness.appState.presentationState.setStatus(.error("The key was rejected."), error: .invalidAPIKey)
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key")
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+
+        // A cancelled Keychain prompt changes nothing: the rejected key is
+        // still the saved one.
+        harness.keychainService.promptIsCancelled = true
+        XCTAssertNil(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess())
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+        XCTAssertNotEqual(
+            harness.appState.currentProviderFailureGuidance?.title,
+            ProviderFailureGuidance.settingsUpdatedTitle
+        )
+        harness.keychainService.promptIsCancelled = false
+
+        harness.settingsStore.apiKey = "fixture-openai-key-2"
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+        XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key-2")
+        XCTAssertEqual(harness.settingsStore.apiKey, "")
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+    }
+
+    /// The setter itself is guarded, not only the buttons (#1504).
+    func testTheProviderCannotChangeWhileARecordingIsRunning() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        await harness.appState.startSession()
+        XCTAssertEqual(harness.appState.status.phase, .recording)
+        XCTAssertFalse(harness.appState.selectAIProvider(.parakeetLocal))
+        XCTAssertEqual(harness.settingsStore.aiProvider, .openAI)
+
+        await harness.appState.cancelSession()
+        XCTAssertTrue(harness.appState.selectAIProvider(.parakeetLocal))
+        XCTAssertEqual(harness.settingsStore.aiProvider, .parakeetLocal)
+    }
+
+    /// A missing key is fixed as soon as one is saved, and a refusal is never
+    /// answered by a change of the settings (#1504).
+    func testAMissingKeyIsAnsweredByASavedOneAndARefusalIsNot() {
+        let harness = AppStateHarness(apiKey: "")
+        defer { harness.cleanup() }
+        harness.settingsStore.aiProvider = .openAI
+
+        harness.appState.presentationState.setStatus(.error("No key."), error: .missingAPIKey)
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+        harness.settingsStore.apiKey = "fixture-openai-key"
+        XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
+
+        harness.appState.presentationState.setStatus(
+            .error("Refused."),
+            error: .providerRefusedRequest("Unsupported country, region, or territory.")
+        )
+        harness.settingsStore.apiKey = "fixture-openai-key-2"
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+    }
+
     func testRecordingControlsStartFlowShowsPanelAndStartsSession() async {
         let harness = AppStateHarness()
         defer { harness.cleanup() }
@@ -1291,6 +1395,80 @@ final class AppStateTests: XCTestCase {
         )
         XCTAssertTrue(harness.appState.needsAPIKeySetup)
         XCTAssertEqual(harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason, .providerSetup)
+    }
+
+    /// The provider's reason must survive the saving of the recording, on the
+    /// first failure and on a retry; only the kind of failure is saved (#1504).
+    func testARefusedTranscriptionKeepsTheReasonOnTheLiveSurfacesAndOpensSettings() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+
+        var settingsWindowCount = 0
+        harness.appState.showSettingsWindow = {
+            settingsWindowCount += 1
+        }
+        let refusal = AppError.providerRefusedRequest("Unsupported country, region, or territory.")
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "refused-on-stop")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
+        harness.settingsStore.aiProvider = .openAI
+        await harness.transcriptionClient.enqueue(.failure(refusal))
+        await harness.transcriptionClient.enqueue(.failure(refusal))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        func assertTheRefusalIsShown(_ moment: String) {
+            XCTAssertEqual(harness.appState.currentError, refusal, moment)
+            let message = harness.appState.userFacingStatusMessage ?? ""
+            XCTAssertTrue(message.contains("Unsupported country, region, or territory."), "\(moment): \(message)")
+            XCTAssertTrue(message.contains("Recording saved locally."), "\(moment): \(message)")
+            XCTAssertFalse(message.contains("is ready"), "\(moment): \(message)")
+            XCTAssertEqual(harness.appState.providerFailureSettingsPane, .aiEngines, moment)
+            XCTAssertEqual(harness.appState.statusBadgeTitle, "OpenAI Request Refused", moment)
+            XCTAssertTrue(harness.appState.errorHeadline.hasPrefix("OpenAI refused the request."), moment)
+            XCTAssertFalse(harness.appState.pendingRecordingIsReadyToRetry, moment)
+        }
+
+        assertTheRefusalIsShown("After the stop")
+        XCTAssertEqual(settingsWindowCount, 1)
+        let session = try XCTUnwrap(harness.transcriptStore.sessions.first)
+        XCTAssertEqual(session.pendingTranscription?.failureReason, .providerSetup)
+
+        await harness.appState.retryPendingTranscription(for: session.id)
+
+        assertTheRefusalIsShown("After the retry")
+        XCTAssertEqual(settingsWindowCount, 2)
+    }
+
+    /// An account without credits is not ready to retry, and Settings cannot
+    /// fix it (#1504).
+    func testASpentAccountIsNotCalledReadyToRetry() async throws {
+        let harness = AppStateHarness(apiKey: "fixture-openai-key")
+        defer { harness.cleanup() }
+
+        let recordedAudio = try harness.makeRecordedAudio(fileName: "spent-account")
+        harness.audioRecorder.stopResults = [.success(recordedAudio)]
+        harness.settingsStore.aiProvider = .openAI
+        await harness.transcriptionClient.enqueue(.failure(AppError.providerQuotaExhausted))
+
+        await harness.appState.startSession()
+        await harness.appState.stopSession()
+
+        XCTAssertEqual(harness.transcriptStore.sessions.first?.pendingTranscription?.failureReason, .providerQuotaExhausted)
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Account Out of Credits")
+        XCTAssertFalse(harness.appState.pendingRecordingIsReadyToRetry)
+        XCTAssertFalse(harness.appState.userFacingStatusMessage?.contains("is ready") ?? true)
+        XCTAssertNil(harness.appState.providerFailureSettingsPane)
+
+        // An unrelated failure keeps its own badge; a lost connection may be
+        // retried.
+        harness.appState.presentationState.setStatus(.error("Not saved."), error: .storageFailure("Disk full"))
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Local Save Failed")
+        XCTAssertEqual(harness.appState.userFacingStatusMessage, "Not saved.")
+        XCTAssertFalse(harness.appState.errorHeadline.contains("Ready to retry"))
+        harness.appState.presentationState.setStatus(.error("No connection."), error: .networkFailure)
+        XCTAssertEqual(harness.appState.statusBadgeTitle, "Ready to Retry")
+        XCTAssertTrue(harness.appState.userFacingStatusMessage?.contains("is ready; retry") == true)
     }
 
     func testStopSessionWithParakeetUsesLocalProviderRequest() async throws {

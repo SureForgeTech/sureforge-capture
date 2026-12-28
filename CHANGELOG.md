@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- [FIX] One table decides what every provider failure says: a refused request keeps the provider's reason on the menu bar, the recording panel, the notice, the session list and the session library, never says that the provider is configured now, and opens Settings on the AI Engines pane (#1504).
+- [FIX] A rejected key that is still saved is no longer called "configured now": the app says so only after the provider, its key or its address changed (#1504).
+- [FIX] When the provider refuses a transcription, its reason stays visible after the recording is saved and after a retry, instead of "is ready; retry" (#1504).
+- [FIX] The welcome tour cannot change the provider while a recording, a transcription or an issue extraction is in progress, so a recording cannot be sent to another service than the one it was started with (#1504).
+
 
 - [SECURITY] The docs site dependency lockfile now resolves `domutils` 4.1.0 through a local compatibility wrapper that restores the legacy `isTag` helper for older Cheerio/RenderKid consumers, and `parse5` 8.1.1, to clear the open Dependabot alerts (#1508).
 - [FEATURE] Each extracted issue shows whether its export to GitHub or Jira is confirmed, not confirmed or refused, or that you marked it as a duplicate afterwards, with a link to the tracker issue or what to do next, also after the app is reopened (#1482).
@@ -10,3 +15,8 @@
 - [FIX] When a transcript is ready but issue extraction failed, the session says so at the top, with a retry, and a way to Settings when the AI provider rejected the key. It still says so after the app is reopened. The note goes away once an extraction succeeds (#1481).
 - [INTERNAL] A unit test takes a synthetic session from recording through review, an edited draft issue and export, and `docs/testing/review-rehearsal.md` walks a maintainer through the same steps without an AI provider or issue tracker (#1483).
 - [FEATURE] The OpenAI key field now links to OpenAI's key page with the three steps to a key and the note that a ChatGPT subscription is not API use, and it shows what a 10-minute recording costs with the selected transcription model, read from that model's own OpenAI page (#1504).
+- [FIX] The welcome tour's provider step now offers "Free, on this Mac" and "Use my OpenAI key" before the link to the settings, and a failed issue extraction caused by a refused key leads to the AI provider settings instead of only a retry (#1504).
+- [FIX] The AI provider setup no longer tells a Local-Compatible endpoint that it charges the account and no longer shows OpenAI's prices for another provider, and a provider that refuses a request is reported as a refusal with what to check instead of as a wrong key (#1504).
+- [FIX] The failed-issue notice and the pending-transcription banner now decide from the saved failure reason and from the credential that is available right now: a session that failed for another reason with no key saved still leads to the AI Engines pane instead of a retry that cannot work, and a refusal never says the key is wrong (#1504).
+- [FIX] The menu bar's recovery card for a refused request now says what the main window says and opens the AI Engines pane, instead of telling the person to add or replace a key that works; the card for a missing, invalid or revoked key keeps the key text and opens the same pane (#1504).
+- [FIX] A 403 that says the quota is used up is reported as an exhausted quota again, and a refusal while the issues are being extracted is no longer titled "Transcription Failed" (#1504).

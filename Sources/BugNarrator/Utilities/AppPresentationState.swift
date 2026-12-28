@@ -50,6 +50,16 @@ final class AppPresentationState: ObservableObject {
     @Published private(set) var status: AppStatus
     @Published private(set) var currentError: AppError?
     @Published private(set) var transientToast: TransientToast?
+    /// The provider settings the current error happened with.
+    private(set) var providerSettingsAtError: SettingsStore.ProviderSettingsFingerprint?
+    /// Reads the settings of now; the runtime graph connects it to the store.
+    var currentProviderSettings: () -> SettingsStore.ProviderSettingsFingerprint? = { nil }
+    /// A Settings pane the app was asked to open on (#1504).
+    ///
+    /// The provider failure decides the pane: a refused request opens the AI
+    /// Engines pane, where the credential, the model and the endpoint are,
+    /// and never the landing pane, which holds none of them.
+    @Published var requestedSettingsSection: SettingsPaneRequest?
 
     init(
         status: AppStatus = .idle(),
@@ -62,6 +72,7 @@ final class AppPresentationState: ObservableObject {
     }
 
     func setStatus(_ status: AppStatus, error: AppError? = nil) {
+        providerSettingsAtError = error == nil ? nil : currentProviderSettings()
         self.status = status
         currentError = error
     }

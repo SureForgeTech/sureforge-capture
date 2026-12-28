@@ -196,6 +196,14 @@ A new install is not left to discover the setup contract on its own.
   is skippable at every step, reopenable from Help, and never shown to someone
   who already has recorded sessions. Skipping is durable and does not fabricate
   readiness — the finish-setup banner still reflects real state.
+- The welcome sheet's provider step offers two choices before it links to the
+  full settings: `Free, on this Mac` (Local Parakeet — no key, nothing is
+  uploaded, about 2.5 GB of model files to download) and `Use my OpenAI key`
+  (the audio goes to OpenAI, and OpenAI bills the user). A choice selects that
+  provider and opens the AI Engines pane, where the download or the key field
+  is; nothing is downloaded and nothing is sent without a further click there.
+  A choice never deletes a saved credential, and someone who already has a
+  working provider is told which one is in use.
 - A bundled sample session is reachable from the menu bar while the library is
   empty, and from the session library's empty state. It is a text-only fixture
   and is labelled `Sample` wherever it appears, so it can never be mistaken for
@@ -240,6 +248,33 @@ If the AI provider configuration is missing, invalid, or revoked when a session 
 - the user must be able to restore or replace the key and retry transcription later
 
 On macOS, if issue extraction fails after the transcript is ready, the saved session must show that the transcript is ready and extraction failed, and offer a retry, until an extraction succeeds. Only the kind of failure is saved, never the provider's error text.
+
+When that saved kind of failure is the provider refusing the request — an
+invalid or revoked key, or a refusal for another reason such as the region,
+the model or the organisation — the notice must offer the AI provider settings
+first and keep the retry as its second button; every other failure keeps the
+retry alone. When no credential is saved at all, the notice offers the AI
+provider settings alone, because a retry without a credential cannot work. The
+decision comes from the saved kind of failure together with whether a
+credential is saved now, never from whether a credential was present when the
+failure happened: a revoked key is still saved. A refusal that is not about the
+credential must not tell the person that the credential is wrong, and must
+never be presented as a provider that is configured now: the message says that
+the provider refused the request and what to check. A recording whose
+transcription failed for that reason is decided the same way.
+
+A saved key that was rejected is not enough to call the provider configured.
+The app says that the provider is configured now only after the provider, its
+key or its base URL has changed since the failure (#1504).
+
+Every surface that shows a provider failure — the menu bar popover, the
+recording panel, the notice, the session-list banner, the session-library card
+and the automatic opening of Settings — must read one table of provider
+failures, so that the same failure cannot be described one way on one surface
+and another way on another. A refused request must keep the provider's reason
+visible on every surface, during transcription and during issue extraction, and
+must open Settings on the AI Engines pane, where the credential, the model and
+the endpoint are.
 
 On macOS, a recording that was interrupted or could not be finished or saved must not be lost:
 

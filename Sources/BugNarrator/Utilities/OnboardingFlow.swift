@@ -156,4 +156,96 @@ enum OnboardingFlow {
     static func transcriptionBlockingIncompleteSteps(in snapshot: OnboardingSnapshot) -> [OnboardingStep] {
         OnboardingStep.allCases.filter { $0.blocksTranscription && !isComplete($0, in: snapshot) }
     }
+
+    // MARK: - The provider choice (#1504)
+
+    /// What the provider step of the tour shows.
+    ///
+    /// A person who already has a working provider must be able to see which
+    /// one is in use; a person without one must be offered a choice. The two
+    /// are different states, so the state is decided here and the view only
+    /// renders it.
+    enum ProviderStepState: Equatable {
+        /// A working provider is already configured.
+        case inUse(providerName: String)
+        /// Nothing usable is configured yet, so the choice is offered.
+        case chooseProvider
+    }
+
+    /// The provider step's state, decided from the same snapshot every other
+    /// decision in this file reads.
+    ///
+    /// `providerName` is only the display name of the configured provider; it
+    /// never decides the state, so a caller cannot make a configured install
+    /// look unconfigured by passing the wrong name.
+    static func providerStepState(in snapshot: OnboardingSnapshot, providerName: String) -> ProviderStepState {
+        guard isComplete(.provider, in: snapshot) else {
+            return .chooseProvider
+        }
+
+        return .inUse(providerName: providerName)
+    }
+}
+
+/// The two ways a first-run user can get a working provider (#1504).
+///
+/// Both choices are plain provider selections: they set the provider with the
+/// existing setter and open the AI Engines pane, where the download (Local
+/// Parakeet) or the key field (OpenAI) is. Nothing is downloaded and nothing
+/// is sent by choosing one — that needs a further click in the pane.
+enum OnboardingProviderChoice: String, CaseIterable, Identifiable {
+    /// Free transcription on this Mac: no key, nothing uploaded, a model download.
+    case localParakeet
+    /// The user's own OpenAI key: the audio goes to OpenAI, and OpenAI bills them.
+    case openAIKey
+
+    var id: String { rawValue }
+
+    /// The button title.
+    var title: String {
+        switch self {
+        case .localParakeet:
+            return "Free, on this Mac"
+        case .openAIKey:
+            return "Use my OpenAI key"
+        }
+    }
+
+    /// The one-line explanation under the title. It says what the choice costs
+    /// and what happens to the recording, because that is what the tour has to
+    /// answer before anyone picks.
+    var detail: String {
+        switch self {
+        case .localParakeet:
+            return "Local Parakeet: no key, nothing is uploaded, about 2.5 GB download."
+        case .openAIKey:
+            return "Audio goes to OpenAI, and OpenAI bills you."
+        }
+    }
+
+    /// The provider this choice selects.
+    var provider: AIProvider {
+        switch self {
+        case .localParakeet:
+            return .parakeetLocal
+        case .openAIKey:
+            return .openAI
+        }
+    }
+
+    /// What VoiceOver reads for the choice: the title and the cost, in one
+    /// label, so the price of the choice is never only visual.
+    var accessibilityLabel: String {
+        "\(title). \(detail)"
+    }
+
+    /// What VoiceOver says the choice does.
+    var accessibilityHint: String {
+        switch self {
+        case .localParakeet:
+            return "Selects Local Parakeet and opens Settings on the AI Engines pane, where the download is. Nothing is downloaded until you click it there."
+        case .openAIKey:
+            return "Selects OpenAI and opens Settings on the AI Engines pane, where the API key field is. Nothing is sent until you enter a key there."
+        }
+    }
 }

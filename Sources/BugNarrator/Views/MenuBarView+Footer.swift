@@ -109,10 +109,6 @@ extension MenuBarView {
     }
 
     var statusBadgeTitle: String {
-        if appState.status.phase == .error, let currentError = appState.currentError {
-            return currentError.statusTitle(for: appState.settingsStore.aiProvider)
-        }
-
-        return appState.status.title
+        appState.statusBadgeTitle
     }
 }
