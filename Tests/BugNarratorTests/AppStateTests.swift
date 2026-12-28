@@ -98,6 +98,17 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key")
         XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
 
+        // A cancelled Keychain prompt changes nothing: the rejected key is
+        // still the saved one.
+        harness.keychainService.promptIsCancelled = true
+        XCTAssertNil(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess())
+        XCTAssertFalse(harness.appState.providerSettingsChangedSinceFailure)
+        XCTAssertNotEqual(
+            harness.appState.currentProviderFailureGuidance?.title,
+            ProviderFailureGuidance.settingsUpdatedTitle
+        )
+        harness.keychainService.promptIsCancelled = false
+
         harness.settingsStore.apiKey = "fixture-openai-key-2"
         XCTAssertTrue(harness.appState.providerSettingsChangedSinceFailure)
         XCTAssertEqual(harness.settingsStore.openAIAPIKeyForUserInitiatedAccess(), "fixture-openai-key-2")

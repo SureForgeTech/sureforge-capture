@@ -24,6 +24,7 @@ struct AISetupSectionsView: View {
                     }
                     .pickerStyle(.menu)
                     .labelsHidden()
+                    .disabled(secureControlsDisabled)
                     .accessibilityIdentifier("AI provider")
                     .help("OpenAI uses cloud transcription. Local (Parakeet) transcribes on this Mac with no API key or upload required.")
                 }

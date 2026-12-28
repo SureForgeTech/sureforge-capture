@@ -40,10 +40,18 @@ final class SettingsStore: ObservableObject {
         let keyHash: Int?
     }
 
-    /// The hash of the key that was last saved or read. The field is emptied
+    /// The hash of the last key that was saved or read. The field is emptied
     /// once a key is in the Keychain, so the field alone cannot tell which key
     /// is saved. In memory only.
     private var savedProviderKeyHash: Int?
+
+    /// A read or a removal that yields no key forgets nothing: after a
+    /// cancelled Keychain prompt the rejected key is still the saved one.
+    private func rememberProviderKey(_ value: String) {
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        savedProviderKeyHash = key.hashValue
+    }
 
     var providerSettingsFingerprint: ProviderSettingsFingerprint {
         ProviderSettingsFingerprint(
@@ -1586,9 +1594,8 @@ final class SettingsStore: ObservableObject {
         )
         setPersistenceState(secret.state, for: .openAI)
 
-        let key = secret.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        savedProviderKeyHash = key?.hashValue
-        return key
+        rememberProviderKey(secret.value)
+        return secret.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }
 
     func refreshExportSecretsForUserInitiatedAccess() {
@@ -1864,7 +1871,7 @@ final class SettingsStore: ObservableObject {
     @discardableResult
     private func persistSecret(_ value: String, for slot: SecretSlot) -> APIKeyPersistenceState {
         if slot == .openAI {
-            savedProviderKeyHash = value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty?.hashValue
+            rememberProviderKey(value)
         }
         return secretCoordinator.persist(value, for: slot, aiProvider: aiProvider)
     }

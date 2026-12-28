@@ -7,10 +7,16 @@ final class MockKeychainService: KeychainServicing {
     var setError: Error?
     var deleteError: Error?
     var interactionRequiredKeys: Set<String> = []
+    /// The person cancels the prompt: a read fails also when it may ask.
+    var promptIsCancelled = false
     private(set) var readRequests: [(service: String, account: String, allowInteraction: Bool)] = []
 
     func string(forService service: String, account: String, allowInteraction: Bool) throws -> String? {
         readRequests.append((service: service, account: account, allowInteraction: allowInteraction))
+
+        if promptIsCancelled {
+            throw KeychainError.interactionRequired
+        }
 
         let key = key(forService: service, account: account)
         if interactionRequiredKeys.contains(key), !allowInteraction {
