@@ -325,6 +325,19 @@ if ! "$ROOT/scripts/check-version-gate-hardening.sh"; then
   exit 1
 fi
 
+# The built app, not the project file, is what says what version shipped, so
+# the guard that compares them is pinned here: build_dmg.sh has to run the
+# comparison on the bundle after xcodebuild and before signing, or a stale
+# project.pbxproj is signed and notarized as the wrong release. The
+# comparison takes its values as arguments, so the cases run without macOS.
+if [[ ! -x "$ROOT/scripts/check-built-app-version-gate.sh" ]]; then
+  printf 'FAIL: scripts/check-built-app-version-gate.sh is missing or not executable\n' >&2
+  exit 1
+fi
+if ! "$ROOT/scripts/check-built-app-version-gate.sh"; then
+  exit 1
+fi
+
 # The Swift parse gate has to parse the test sources as well as the product
 # sources. It is the fast feedback loop, and a syntax error in a test file
 # used to pass it and was only found by the full build, which is slower and

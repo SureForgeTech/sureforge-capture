@@ -32,6 +32,8 @@ and the app bundle carries the publisher team the app pins the downloaded
 transcription server to. Any of those failing aborts before the artifact is
 written.
 
+Every build, not only a public one, stops before signing when the built app's `CFBundleShortVersionString` and `CFBundleVersion` differ from `VERSION` and from `project.yml`'s `CURRENT_PROJECT_VERSION`: the error names both values and says to run `xcodegen generate`, because `BugNarrator.xcodeproj` is what no longer matches `project.yml`.
+
 Every build — public or not — writes `dist/<dmg>.provenance.txt` recording the
 commit, tag, tree state, signing authority, and whether notarization ran. A
 non-public build says so in its summary line.
