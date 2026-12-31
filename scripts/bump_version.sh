@@ -132,9 +132,12 @@ write_atomically() {
 }
 
 # Validate every changelog precondition before changing any version source.
-python3 <<'PY'
+python3 - "$NEW_VERSION" <<'PY'
+import re
+import sys
 from pathlib import Path
 
+version = sys.argv[1]
 active_path = Path("CHANGELOG.md")
 archive_path = Path("CHANGELOG-archive.md")
 if not active_path.is_file():
@@ -152,6 +155,27 @@ if not body:
     raise SystemExit("error: CHANGELOG.md Unreleased section is empty")
 if body.startswith("## ") or "\n## " in body:
     raise SystemExit("error: CHANGELOG.md contains a released section; move it to CHANGELOG-archive.md")
+
+# The archive holds one section per released version. A version that is
+# already released can be bumped again - a rebuilt release keeps its
+# marketing version and takes the next build number - and that bump adds its
+# entries to the section the version already has. A version that is released
+# but is not the newest one cannot become the current version again, so that
+# bump is refused here, before any file is written.
+released = [
+    match.group(1)
+    for match in (
+        re.match(r"^##\s+(\S+)", line)
+        for line in archive_path.read_text().split("\n")
+        if line.startswith("## ")
+    )
+    if match
+]
+if version in released and released[0] != version:
+    raise SystemExit(
+        f"error: version {version} is already released in CHANGELOG-archive.md "
+        "and is not the newest released version; bump to a new version"
+    )
 PY
 
 # 1. VERSION file.
@@ -168,6 +192,7 @@ write_atomically project.yml /usr/bin/sed \
 #    intentionally contains no released sections so agent reads stay bounded.
 python3 - "$NEW_VERSION" "$TODAY" <<'PY'
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -180,12 +205,65 @@ active = active_path.read_text()
 body = active.split("## Unreleased", 1)[1].strip()
 
 archive = archive_path.read_text().rstrip()
-heading_end = archive.find("\n## ")
-section = f"## {version} - {today}\n\n{body}\n"
-if heading_end == -1:
-    updated_archive = f"{archive}\n\n{section}"
+
+# The archive holds one section per released version, newest first. A section
+# starts at a "## " heading and runs to the next one.
+lines = archive.split("\n")
+heading_indexes = [index for index, line in enumerate(lines) if line.startswith("## ")]
+preamble = "\n".join(lines[: heading_indexes[0]]).rstrip() if heading_indexes else archive
+sections = []
+for position, start in enumerate(heading_indexes):
+    end = heading_indexes[position + 1] if position + 1 < len(heading_indexes) else len(lines)
+    sections.append(lines[start:end])
+
+
+def split_section(section_lines):
+    """Return the heading of a section and its content without blank edges."""
+    heading = section_lines[0]
+    content = list(section_lines[1:])
+    while content and not content[0].strip():
+        content.pop(0)
+    while content and not content[-1].strip():
+        content.pop()
+    return heading, content
+
+
+def render_section(heading, content):
+    """Render one section: its heading, a blank line and its content."""
+    if not content:
+        return heading
+    return "\n".join([heading, ""] + content)
+
+
+new_entries = body.split("\n")
+
+# The version can already have a section: the same version is bumped twice
+# when a release is rebuilt with a higher build number. The archive keeps one
+# section per version, so the new entries join the section that is already
+# there instead of starting a second one for the same release.
+heading_pattern = re.compile(r"^##\s+" + re.escape(version) + r"(?:\s|$)")
+target = None
+for index, section_lines in enumerate(sections):
+    if heading_pattern.match(section_lines[0]):
+        target = index
+        break
+
+if target is None:
+    sections.insert(0, [f"## {version} - {today}", ""] + new_entries)
 else:
-    updated_archive = f"{archive[:heading_end].rstrip()}\n\n{section}\n{archive[heading_end + 1:].lstrip()}"
+    _, content = split_section(sections[target])
+    new_texts = {entry.strip() for entry in new_entries}
+    kept = [entry for entry in content if entry.strip() not in new_texts]
+    sections[target] = [f"## {version} - {today}", ""] + new_entries + kept
+
+updated_archive = preamble
+if sections:
+    updated_archive += ("\n\n" if updated_archive else "") + "\n\n".join(
+        render_section(*split_section(section_lines)) for section_lines in sections
+    )
+if not heading_indexes:
+    # An archive that held no section keeps the trailing newline it had.
+    updated_archive += "\n"
 
 def write_atomically(path: Path, text: str) -> None:
     """Write through a temporary file in the same directory and rename it.
