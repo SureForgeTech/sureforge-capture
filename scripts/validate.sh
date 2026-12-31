@@ -151,6 +151,18 @@ if ! "$ROOT/scripts/check_xcodeproj_sync.sh"; then
   exit 1
 fi
 
+# The sync check has to fail on a real difference only. XcodeGen writes an
+# empty xcshareddata directory into the project it generates, and git cannot
+# hold an empty directory, so the check used to report that directory as a
+# difference and fail on a clone nobody had changed.
+if [[ ! -x "$ROOT/scripts/check-xcodeproj-sync-gate.sh" ]]; then
+  printf 'FAIL: scripts/check-xcodeproj-sync-gate.sh is missing or not executable\n' >&2
+  exit 1
+fi
+if ! "$ROOT/scripts/check-xcodeproj-sync-gate.sh"; then
+  exit 1
+fi
+
 # The release environment gate and the `environment:` key of the release jobs
 # have to name the same environment: a drifted name would check one
 # environment while the release deployed to another. The check is required,

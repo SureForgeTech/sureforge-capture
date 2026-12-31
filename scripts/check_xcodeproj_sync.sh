@@ -22,6 +22,31 @@ fail() {
     exit 1
 }
 
+# Removes the directories that hold no file.
+#
+# Git cannot hold an empty directory, so neither side of a real difference is
+# ever one. XcodeGen writes an empty xcshareddata directory into the project
+# it generates, and a developer who ran XcodeGen has that directory in the
+# working tree as well. The directories are removed from copies of the two
+# projects, so the working tree itself is not touched.
+remove_empty_directories() {
+    local directory="$1"
+    local child
+    local removed
+    # The loop repeats until a pass removes nothing, so a directory that only
+    # holds empty directories goes as well, whatever order the walk finds them
+    # in.
+    while true; do
+        removed=0
+        while IFS= read -r -d '' child; do
+            if rmdir "$child" 2>/dev/null; then
+                removed=1
+            fi
+        done < <(find "$directory" -depth -mindepth 1 -type d -print0)
+        [[ "$removed" == "1" ]] || break
+    done
+}
+
 [[ -f XCODEGEN_VERSION ]] || fail "XCODEGEN_VERSION is missing; the XcodeGen version has to be pinned"
 PINNED_VERSION="$(tr -d '[:space:]' < XCODEGEN_VERSION)"
 
@@ -48,7 +73,25 @@ if ! (cd "$workdir" && xcodegen generate --spec project.yml) >"$workdir/generate
     fail "xcodegen could not generate a project from project.yml"
 fi
 
-if diff -r "$ROOT_DIR/BugNarrator.xcodeproj" "$workdir/BugNarrator.xcodeproj" >"$workdir/diff.txt" 2>&1; then
+# The two projects are compared through copies that carry no empty
+# directory. A plain 'diff -r' of the two projects reports an empty directory
+# that only one of them has as a difference, and XcodeGen creates an empty
+# xcshareddata directory in the project it generates, so the check failed on a
+# clone nobody had changed. An empty directory counts on neither side now; a
+# file that was added, a file that was removed and a file whose content
+# changed still fail the check.
+committed_project="$workdir/committed/BugNarrator.xcodeproj"
+generated_project="$workdir/generated/BugNarrator.xcodeproj"
+if [[ ! -d "$ROOT_DIR/BugNarrator.xcodeproj" ]]; then
+    fail "the committed Xcode project BugNarrator.xcodeproj is missing from the working tree"
+fi
+mkdir -p "$workdir/committed" "$workdir/generated"
+cp -R "$ROOT_DIR/BugNarrator.xcodeproj" "$committed_project"
+cp -R "$workdir/BugNarrator.xcodeproj" "$generated_project"
+remove_empty_directories "$committed_project"
+remove_empty_directories "$generated_project"
+
+if diff -r "$committed_project" "$generated_project" >"$workdir/diff.txt" 2>&1; then
     printf 'PASS: the committed Xcode project matches the one project.yml generates\n'
     exit 0
 fi
