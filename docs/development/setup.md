@@ -9,7 +9,7 @@ macOS development prerequisites:
 - macOS 14 or later
 - Xcode
 - `xcodebuild`
-- `xcodegen`
+- `xcodegen` 2.49.1 (the pinned version, in `XCODEGEN_VERSION`)
 - Python 3.9 or later for the validator and DMG packaging helpers
 
 `scripts/validate.sh` also needs:
@@ -39,7 +39,7 @@ git status
 
 ## macOS App Setup
 
-If `project.yml` changed, regenerate the Xcode project:
+If `project.yml` changed, regenerate the Xcode project with the pinned XcodeGen version:
 
 ```bash
 xcodegen generate
