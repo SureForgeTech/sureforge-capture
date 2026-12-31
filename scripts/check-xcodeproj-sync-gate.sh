@@ -11,6 +11,12 @@
 # working tree as well - while a committed scheme, an added file and a changed
 # file still have to fail the check.
 #
+# The same holds for a file the working tree carries and git does not track:
+# Xcode writes xcuserdata into the project when it opens it, so the check
+# copied it out of the working tree and counted it as a difference, and the
+# check failed on an ordinary checkout. A file that is not tracked counts on
+# neither side, and it does not hide a committed change either.
+#
 # The test runs the real check against a stub XcodeGen, so it exercises the
 # script itself and not a copy of its logic.
 
@@ -156,14 +162,26 @@ STEP
 run_case 'the generated project carries a real file' fail "$tree" "$stub" 'xcshareddata'
 
 # 4. The committed project carries a scheme that the generated project does
-#    not have. The file was removed from the generated project, so the check
-#    has to fail.
+#    not have. XcodeGen writes the schemes it knows about and leaves the
+#    others out, so a scheme of the committed project that the generator
+#    does not write is a real difference and the check has to fail. The
+#    scheme is added to the index of the throwaway repository, so it is a
+#    file of the committed project and not a file the working tree happens
+#    to carry.
 tree="$workspace/committed-scheme"
 make_tree "$tree"
 mkdir -p "$tree/BugNarrator.xcodeproj/xcshareddata/schemes"
 printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
     >"$tree/BugNarrator.xcodeproj/xcshareddata/schemes/BugNarrator.xcscheme"
-stub="$workspace/stub-generated-empty-directory"
+env -u GIT_DIR -u GIT_WORK_TREE git -C "$tree" add --all
+stub="$workspace/stub-generated-without-scheme"
+write_stub "$stub"
+cat >>"$stub/xcodegen" <<'STEP'
+# XcodeGen writes the schemes it knows about; this one is not among them.
+rm -f BugNarrator.xcodeproj/xcshareddata/schemes/BugNarrator.xcscheme
+# The shared data directory is empty when the project has no shared scheme.
+mkdir -p BugNarrator.xcodeproj/xcshareddata
+STEP
 run_case 'the committed project carries a scheme' fail "$tree" "$stub" 'xcshareddata'
 
 # 5. The generated project changes the content of a file. The check has to
@@ -178,5 +196,45 @@ printf '%s\n' '/* a line the committed project does not have */' \
     >>BugNarrator.xcodeproj/project.pbxproj
 STEP
 run_case 'the generated project changes a file' fail "$tree" "$stub" 'project.pbxproj'
+
+# 6. The working tree carries a file that git does not track. Xcode writes
+#    xcuserdata into the project when it opens it and .gitignore expects
+#    that file to be ignored, so the check copied it out of the working tree
+#    and reported it as a difference: the check failed on an ordinary
+#    checkout, on a clone nobody had changed. A file that is not tracked
+#    counts on neither side.
+tree="$workspace/working-tree-ignored-file"
+make_tree "$tree"
+stub="$workspace/stub-unchanged"
+write_stub "$stub"
+mkdir -p "$tree/BugNarrator.xcodeproj/xcuserdata/fixture.xcuserdatad"
+printf '%s\n' 'the state Xcode wrote' \
+    >"$tree/BugNarrator.xcodeproj/xcuserdata/fixture.xcuserdatad/UserInterfaceState.xcuserstate"
+# The file is ignored rather than merely untracked, so the case is the one
+# the repository's own .gitignore describes.
+printf '%s\n' 'BugNarrator.xcodeproj/xcuserdata/' >"$tree/.git/info/exclude"
+if ! env -u GIT_DIR -u GIT_WORK_TREE git -C "$tree" check-ignore -q \
+    'BugNarrator.xcodeproj/xcuserdata/fixture.xcuserdatad/UserInterfaceState.xcuserstate'; then
+    fail "the fixture file is not ignored; the case would not test what it says it tests"
+fi
+run_case 'the working tree carries an ignored file' pass "$tree" "$stub" ''
+
+# 7. The working tree carries an ignored file and a committed change at the
+#    same time. The ignored file must not count, so the check still has to
+#    fail on the committed change.
+tree="$workspace/ignored-file-and-committed-change"
+make_tree "$tree"
+stub="$workspace/stub-generated-changed-file-ignored-file"
+write_stub "$stub"
+cat >>"$stub/xcodegen" <<'STEP'
+# A changed setting in the project file is a real difference.
+printf '%s\n' '/* a line the committed project does not have */' \
+    >>BugNarrator.xcodeproj/project.pbxproj
+STEP
+mkdir -p "$tree/BugNarrator.xcodeproj/xcuserdata/fixture.xcuserdatad"
+printf '%s\n' 'the state Xcode wrote' \
+    >"$tree/BugNarrator.xcodeproj/xcuserdata/fixture.xcuserdatad/UserInterfaceState.xcuserstate"
+printf '%s\n' 'BugNarrator.xcodeproj/xcuserdata/' >"$tree/.git/info/exclude"
+run_case 'an ignored file next to a committed change' fail "$tree" "$stub" 'project.pbxproj'
 
 printf 'PASS: the Xcode project sync check fails only on a real file difference\n'

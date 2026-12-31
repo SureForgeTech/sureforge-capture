@@ -66,7 +66,24 @@ trap 'rm -rf "$workdir"' EXIT
 # The project is generated from a copy of the tracked files, so the generated
 # project is built from the same files in the same layout as the committed
 # one, and the working tree is not touched.
+if [[ -z "$(git ls-files -- 'BugNarrator.xcodeproj')" ]]; then
+    fail "the committed Xcode project BugNarrator.xcodeproj is missing from the repository"
+fi
 git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$workdir"
+
+# The committed side of the comparison is the copy of the tracked files,
+# taken before the project is generated. A copy of the project in the
+# working tree carried the files git does not track - Xcode writes
+# xcuserdata into the project when it opens it - so the check counted those
+# files as a difference between the committed project and the generated one
+# and failed on an ordinary checkout. The committed side holds the files git
+# tracks and the generated side holds those files plus the ones XcodeGen
+# writes, so a file that is not tracked counts on neither side while a
+# committed change still fails the check.
+committed_project="$workdir/committed/BugNarrator.xcodeproj"
+generated_project="$workdir/generated/BugNarrator.xcodeproj"
+mkdir -p "$workdir/committed" "$workdir/generated"
+cp -R "$workdir/BugNarrator.xcodeproj" "$committed_project"
 
 if ! (cd "$workdir" && xcodegen generate --spec project.yml) >"$workdir/generate.log" 2>&1; then
     cat "$workdir/generate.log" >&2
@@ -80,13 +97,6 @@ fi
 # clone nobody had changed. An empty directory counts on neither side now; a
 # file that was added, a file that was removed and a file whose content
 # changed still fail the check.
-committed_project="$workdir/committed/BugNarrator.xcodeproj"
-generated_project="$workdir/generated/BugNarrator.xcodeproj"
-if [[ ! -d "$ROOT_DIR/BugNarrator.xcodeproj" ]]; then
-    fail "the committed Xcode project BugNarrator.xcodeproj is missing from the working tree"
-fi
-mkdir -p "$workdir/committed" "$workdir/generated"
-cp -R "$ROOT_DIR/BugNarrator.xcodeproj" "$committed_project"
 cp -R "$workdir/BugNarrator.xcodeproj" "$generated_project"
 remove_empty_directories "$committed_project"
 remove_empty_directories "$generated_project"
