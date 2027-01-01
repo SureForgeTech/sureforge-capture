@@ -1058,6 +1058,77 @@ final class TranscriptStoreTests: XCTestCase {
         )
     }
 
+
+    func testAnIndexThatNamesTheSameSessionTwiceKeepsTheNewestRecord() async throws {
+        let root = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = root.appendingPathComponent("sessions.json")
+        let duplicatedID = UUID()
+        let older = TranscriptSession(
+            id: duplicatedID,
+            createdAt: Date(timeIntervalSince1970: 1_000),
+            transcript: "Older transcript.",
+            duration: 1,
+            model: "whisper-1",
+            languageHint: nil,
+            prompt: nil
+        )
+        let newer = TranscriptSession(
+            id: duplicatedID,
+            createdAt: Date(timeIntervalSince1970: 2_000),
+            transcript: "Newer transcript.",
+            duration: 2,
+            model: "whisper-1",
+            languageHint: nil,
+            prompt: nil
+        )
+        let other = makeSampleTranscriptSession(index: 3)
+
+        let sessionsDirectory = root.appendingPathComponent("Sessions", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessionsDirectory, withIntermediateDirectories: true)
+        let duplicatedBodyURL = sessionsDirectory.appendingPathComponent("\(duplicatedID.uuidString).json")
+        let otherBodyURL = sessionsDirectory.appendingPathComponent("\(other.id.uuidString).json")
+        try JSONEncoder().encode(newer).write(to: duplicatedBodyURL)
+        try JSONEncoder().encode(other).write(to: otherBodyURL)
+
+        let index = SessionIndexFixture(
+            version: 2,
+            entries: [
+                SessionLibraryEntry(session: older),
+                SessionLibraryEntry(session: newer),
+                SessionLibraryEntry(session: other)
+            ],
+            sessionIDs: [duplicatedID, duplicatedID, other.id])
+        try JSONEncoder().encode(index).write(to: root.appendingPathComponent("sessions.index.json"))
+
+        let store = TranscriptStore(
+            storageURL: storage,
+            sessionDataProtector: PlaintextSessionDataProtector())
+
+        // The repeated id is kept once, as the newest record of it.
+        XCTAssertEqual(store.libraryEntries.count, 2)
+        XCTAssertEqual(store.libraryEntries.first { $0.id == duplicatedID }?.createdAt, newer.createdAt)
+        XCTAssertEqual(store.session(with: duplicatedID)?.transcript, "Newer transcript.")
+
+        // No session file is lost.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: duplicatedBodyURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: otherBodyURL.path))
+        XCTAssertNotNil(store.session(with: other.id))
+
+        // The duplicate is logged.
+        var logged = false
+        for _ in 0..<50 {
+            let entries = await BugNarratorDiagnostics.store.recentEntries(limit: 200)
+            if entries.contains(where: { $0.event == "session_store_duplicate_session_ids" }) {
+                logged = true
+                break
+            }
+
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(logged)
+    }
 }
 
 /// A saved session whose index and backup index are missing.
@@ -1120,4 +1191,11 @@ private final class UnreadableSessionDirectoryFileManager: FileManager {
         }
         return try super.contentsOfDirectory(atPath: path)
     }
+}
+
+/// The on-disk shape of the session index, so a test can write one the app did not.
+private struct SessionIndexFixture: Encodable {
+    let version: Int
+    let entries: [SessionLibraryEntry]
+    let sessionIDs: [UUID]
 }

@@ -657,8 +657,48 @@ final class TranscriptStore: ObservableObject {
         }
     }
 
+    /// Keeps one record per session id.
+    ///
+    /// A session index that names the same session twice - a merged library, a hand
+    /// edit, or a writer that did not deduplicate - must not stop the app from
+    /// starting, so the newest record of a repeated id wins and the duplicate is
+    /// logged. No session file is removed: only the in-memory list is deduplicated.
+    private func newestPerID<T>(
+        _ records: [T],
+        id: (T) -> UUID,
+        updatedAt: (T) -> Date,
+        createdAt: (T) -> Date
+    ) -> [UUID: T] {
+        var newest: [UUID: T] = [:]
+        var duplicateCount = 0
+
+        for record in records {
+            guard let existing = newest[id(record)] else {
+                newest[id(record)] = record
+                continue
+            }
+
+            duplicateCount += 1
+            let recordIsNewer = updatedAt(record) > updatedAt(existing)
+                || (updatedAt(record) == updatedAt(existing) && createdAt(record) > createdAt(existing))
+            if recordIsNewer {
+                newest[id(record)] = record
+            }
+        }
+
+        if duplicateCount > 0 {
+            logger.warning(
+                "session_store_duplicate_session_ids",
+                "The session history named the same session more than once; the newest record of each was kept.",
+                metadata: ["duplicate_count": "\(duplicateCount)"]
+            )
+        }
+
+        return newest
+    }
+
     private func normalizedSessions(_ sessions: [TranscriptSession]) -> [TranscriptSession] {
-        let uniqueSessions = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) }).values
+        let uniqueSessions = newestPerID(sessions, id: { $0.id }, updatedAt: { $0.updatedAt }, createdAt: { $0.createdAt }).values
         return Array(uniqueSessions)
             .sorted { lhs, rhs in
                 if lhs.createdAt == rhs.createdAt {
@@ -672,7 +712,7 @@ final class TranscriptStore: ObservableObject {
     }
 
     private func normalizedEntries(_ entries: [SessionLibraryEntry]) -> [SessionLibraryEntry] {
-        let uniqueEntries = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) }).values
+        let uniqueEntries = newestPerID(entries, id: { $0.id }, updatedAt: { $0.updatedAt }, createdAt: { $0.createdAt }).values
         return Array(uniqueEntries)
             .sorted { lhs, rhs in
                 if lhs.createdAt == rhs.createdAt {
@@ -689,7 +729,7 @@ final class TranscriptStore: ObservableObject {
         libraryEntries = normalizedEntries(entries)
         let retainedIDs = Set(libraryEntries.map(\.id))
         sessions = normalizedSessions(loadedSessions).filter { retainedIDs.contains($0.id) }
-        sessionLookup = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        sessionLookup = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { _, newest in newest })
     }
 
     private func persistIndex(_ entries: [SessionLibraryEntry]) throws {

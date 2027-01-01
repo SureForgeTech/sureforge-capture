@@ -133,4 +133,38 @@ public sealed class SensitiveDataRedactorTests
         Assert.Contains(RedactionToken, SensitiveDataRedactor.Redact("sk-abcdefgh"), StringComparison.Ordinal);
         Assert.Contains(RedactionToken, SensitiveDataRedactor.Redact("ghp_abcdefghijkl"), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AnAuthorizationHeaderIsRedactedWhateverSchemeItUses()
+    {
+        var redacted = SensitiveDataRedactor.Redact("Authorization: fixture-scheme-value");
+
+        Assert.DoesNotContain("fixture-scheme-value", redacted, StringComparison.Ordinal);
+        Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClassicAccessTokenIsRedactedNextToTheWordThatNamesIt()
+    {
+        var fixture = "0123456789abcdef0123456789abcdef01234567";
+
+        var redacted = SensitiveDataRedactor.Redact($"githubToken={fixture}");
+
+        Assert.DoesNotContain(fixture, redacted, StringComparison.Ordinal);
+        Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACommitHashIsNotRedactedAsIfItWereAToken()
+    {
+        var commit = "0123456789abcdef0123456789abcdef01234567";
+
+        Assert.Equal($"Deployed commit {commit}", SensitiveDataRedactor.Redact($"Deployed commit {commit}"));
+    }
+
+    [Fact]
+    public void OrdinaryWordsStayReadable()
+    {
+        Assert.Equal("risk-adjusted and disk-cache", SensitiveDataRedactor.Redact("risk-adjusted and disk-cache"));
+    }
 }

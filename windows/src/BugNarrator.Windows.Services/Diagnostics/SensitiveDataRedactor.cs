@@ -43,6 +43,12 @@ public static partial class SensitiveDataRedactor
     [GeneratedRegex(@"\bATATT3xFfGF0[A-Za-z0-9_\-=]{20,}\b")]
     private static partial Regex AtlassianApiTokenRegex();
 
+    // A classic access token is 40 hexadecimal characters. A bare 40-character
+    // hexadecimal string is also a commit hash, so the word beside it decides:
+    // only a value that sits next to a word such as "token" is redacted.
+    [GeneratedRegex(@"(?i)([a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)([ \t]*[:=]?[ \t]*[""']?)([0-9a-f]{40})\b")]
+    private static partial Regex ClassicAccessTokenRegex();
+
     // Redacts the local-part of an email address (PII — e.g. the Jira account
     // email used for Basic auth) while keeping the domain for debuggability.
     [GeneratedRegex(@"(?i)\b[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b")]
@@ -64,6 +70,7 @@ public static partial class SensitiveDataRedactor
         redactedValue = GitHubClassicTokenRegex().Replace(redactedValue, RedactionToken);
         redactedValue = GitHubFineGrainedTokenRegex().Replace(redactedValue, RedactionToken);
         redactedValue = AtlassianApiTokenRegex().Replace(redactedValue, RedactionToken);
+        redactedValue = ClassicAccessTokenRegex().Replace(redactedValue, $"$1$2{RedactionToken}");
         redactedValue = EmailRegex().Replace(redactedValue, $"{RedactionToken}@$1");
         return redactedValue;
     }
