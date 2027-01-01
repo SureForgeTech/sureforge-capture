@@ -18,6 +18,8 @@
 
 - [SECURITY] Diagnostics hide more kinds of secrets. The redactor covers every authorization header and the classic access-token form, and it leaves a commit hash and ordinary words alone.
 
+- [SECURITY] A classic access token written under a JSON-quoted key ("apiKey": "...") is redacted on both platforms.
+
 - [SECURITY] The session title is left out of the debug bundle. The Windows debug bundle carried the session title, which the app writes from what was said, so the bundle handed transcript text to support. The bundle now carries counts and labels only, like the macOS one.
 
 - [FIX] The Windows issue extraction reads the numbers of a model reply the same way in every locale. A number the model wrote with a dot was read with the decimal separator of the machine, so the same reply stored different values in different countries.

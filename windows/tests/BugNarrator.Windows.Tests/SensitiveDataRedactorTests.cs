@@ -167,4 +167,15 @@ public sealed class SensitiveDataRedactorTests
     {
         Assert.Equal("risk-adjusted and disk-cache", SensitiveDataRedactor.Redact("risk-adjusted and disk-cache"));
     }
+
+    [Fact]
+    public void AClassicAccessTokenUnderAJsonQuotedKeyIsRedacted()
+    {
+        var fixture = "0123456789abcdef0123456789abcdef01234567";
+
+        var redacted = SensitiveDataRedactor.Redact($"\"apiKey\": \"{fixture}\"");
+
+        Assert.DoesNotContain(fixture, redacted, StringComparison.Ordinal);
+        Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
+    }
 }

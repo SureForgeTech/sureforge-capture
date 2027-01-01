@@ -185,4 +185,13 @@ final class DiagnosticsLoggerTests: XCTestCase {
             "risk-adjusted and disk-cache"
         )
     }
+
+    func testAClassicAccessTokenUnderAJsonQuotedKeyIsRedacted() {
+        let fixture = "0123456789abcdef0123456789abcdef01234567"
+
+        let sanitized = DiagnosticsRedactor.sanitizeFreeformText("\"apiKey\": \"\(fixture)\"")
+
+        XCTAssertFalse(sanitized.contains(fixture))
+        XCTAssertTrue(sanitized.contains("<redacted>"))
+    }
 }

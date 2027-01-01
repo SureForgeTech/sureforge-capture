@@ -31,7 +31,8 @@ enum DiagnosticsRedactor {
         // A classic access token is 40 hexadecimal characters. A bare
         // 40-character hexadecimal string is also a commit hash, so the word
         // beside it decides: only a value next to a word such as "token" goes.
-        makeTokenPattern(#"(?i)(?:[a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)[ \t]*[:=]?[ \t]*["']?[0-9a-f]{40}\b"#)
+        // The key may be quoted, the way JSON writes it: "apiKey": "...".
+        makeTokenPattern(#"(?i)(?:[a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)["']?[ \t]*[:=]?[ \t]*["']?[0-9a-f]{40}\b"#)
     ].compactMap { $0 }
 
     static func sensitiveValues(in metadata: [String: String]) -> [String] {
