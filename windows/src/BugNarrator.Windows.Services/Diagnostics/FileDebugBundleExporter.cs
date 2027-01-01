@@ -54,7 +54,6 @@ public sealed class FileDebugBundleExporter : IDebugBundleExporter
 
         var sessionMetadata = new DebugSessionMetadataDocument(
             SessionId: normalizedSession?.SessionId,
-            Title: normalizedSession?.Title,
             TranscriptionStatus: normalizedSession?.TranscriptionStatus.ToString(),
             CreatedAt: normalizedSession?.CreatedAt,
             RecordingStartedAt: normalizedSession?.RecordingStartedAt,
@@ -169,7 +168,6 @@ public sealed class FileDebugBundleExporter : IDebugBundleExporter
 
     private sealed record DebugSessionMetadataDocument(
         Guid? SessionId,
-        string? Title,
         string? TranscriptionStatus,
         DateTimeOffset? CreatedAt,
         DateTimeOffset? RecordingStartedAt,

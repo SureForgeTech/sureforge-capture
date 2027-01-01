@@ -153,4 +153,36 @@ final class DiagnosticsLoggerTests: XCTestCase {
         await store.clear()
         BugNarratorDiagnostics.setDebugModeEnabled(false)
     }
+
+    func testAnAuthorizationHeaderIsRedactedWhateverSchemeItUses() {
+        let sanitized = DiagnosticsRedactor.sanitizeFreeformText("Authorization: fixture-scheme-value")
+
+        XCTAssertFalse(sanitized.contains("fixture-scheme-value"))
+        XCTAssertTrue(sanitized.contains("<redacted>"))
+    }
+
+    func testAClassicAccessTokenIsRedactedNextToTheWordThatNamesIt() {
+        let fixture = "0123456789abcdef0123456789abcdef01234567"
+
+        let sanitized = DiagnosticsRedactor.sanitizeFreeformText("githubToken=\(fixture)")
+
+        XCTAssertFalse(sanitized.contains(fixture))
+        XCTAssertTrue(sanitized.contains("<redacted>"))
+    }
+
+    func testACommitHashIsNotRedactedAsIfItWereAToken() {
+        let commit = "0123456789abcdef0123456789abcdef01234567"
+
+        XCTAssertEqual(
+            DiagnosticsRedactor.sanitizeFreeformText("Deployed commit \(commit)"),
+            "Deployed commit \(commit)"
+        )
+    }
+
+    func testOrdinaryWordsStayReadable() {
+        XCTAssertEqual(
+            DiagnosticsRedactor.sanitizeFreeformText("risk-adjusted and disk-cache"),
+            "risk-adjusted and disk-cache"
+        )
+    }
 }

@@ -538,4 +538,23 @@ public sealed class BundleExporterTests : IDisposable
             return ValueTask.CompletedTask;
         }
     }
+
+    [Fact]
+    public async Task FileDebugBundleExporter_LeavesTheSessionTitleOutOfTheBundle()
+    {
+        var session = ReviewSessionTestData.CreateCompletedSession(rootDirectory);
+
+        var exporter = new FileDebugBundleExporter(
+            storagePaths,
+            new FakeWindowsAppSettingsStore(),
+            diagnostics);
+        var bundlePath = await exporter.ExportAsync(session);
+
+        foreach (var file in Directory.GetFiles(bundlePath, "*", SearchOption.AllDirectories))
+        {
+            var contents = await File.ReadAllTextAsync(file);
+            Assert.DoesNotContain(session.Title, contents, StringComparison.Ordinal);
+            Assert.DoesNotContain(session.TranscriptText, contents, StringComparison.Ordinal);
+        }
+    }
 }
