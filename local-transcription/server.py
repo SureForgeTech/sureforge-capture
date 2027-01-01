@@ -1135,6 +1135,16 @@ class _Transcription:
     sentences: list = field(default_factory=list)
 
 
+@dataclass
+class _WindowResult:
+    """One transcribed window: where it starts, how long it is, what it said."""
+
+    start: float
+    seconds: float
+    text: str
+    sentences: list = field(default_factory=list)
+
+
 _sentence_terminators = (".", "?", "!")
 
 
@@ -1373,6 +1383,41 @@ _packaged_audio_decoder = (
     if sys.platform == "darwin" and getattr(sys, "frozen", False)
     else None
 )
+# The decoded windows are 16 kHz mono 16-bit PCM, so the data chunk's size is
+# twice the number of samples in it.
+_mlx_window_bytes_per_sample = 2
+# parakeet's mel features hop every 10 ms, so a window shorter than one hop
+# (160 samples at 16 kHz) holds no complete frame and the model cannot analyse
+# it. A recording that ends just past a window boundary leaves exactly such a
+# tail, and the job used to fail on it with a 500 that threw away the text
+# already transcribed.
+_default_minimum_analysis_samples = 160
+
+
+def _minimum_analysis_samples(parakeet) -> int:
+    """The model's shortest analysable window, in samples.
+
+    parakeet-mlx publishes the hop its features use; a model that does not is
+    held to the 10 ms hop the 16 kHz window rate implies."""
+    config = getattr(parakeet, "preprocessor_config", None)
+    try:
+        hop = int(getattr(config, "hop_length", 0) or 0)
+    except (TypeError, ValueError):
+        hop = 0
+    return hop if hop > 0 else _default_minimum_analysis_samples
+
+
+def _window_sample_count(window: str) -> Optional[int]:
+    """The number of samples in a decoded window, or None when it cannot be read.
+
+    A window whose length cannot be read is not treated as a short one: the
+    model decides, and a file that is not there is not a recording that ended
+    early."""
+    try:
+        data_size = _wav_data_size(window)
+    except (OSError, ValueError):
+        return None
+    return data_size // _mlx_window_bytes_per_sample
 
 
 def _decode_audio_window(
@@ -1467,18 +1512,74 @@ def _transcribe_mlx_window(parakeet, window: str, window_seconds: float):
     return parakeet.generate(get_logmel(mx.array(samples), config))[0]
 
 
+def _window_result(result, start: float, seconds: float) -> _WindowResult:
+    """One window's transcription, with its sentence times in the recording's timeline."""
+    text = (getattr(result, "text", "") or "").strip()
+    sentences = [
+        _Sentence(
+            getattr(sentence, "start", 0.0) + start,
+            getattr(sentence, "end", 0.0) + start,
+            getattr(sentence, "text", ""),
+        )
+        for sentence in (getattr(result, "sentences", None) or [])
+    ]
+    return _WindowResult(start, seconds, text, sentences)
+
+
+def _fold_short_tail(
+    parakeet, audio_path: str, results: list, tail_samples: int
+) -> bool:
+    """Fold a tail that is too short to analyse into the previous window.
+
+    The tail is decoded again as the last part of the previous window, and that
+    window is transcribed once more, so the audio at the very end of the
+    recording is neither dropped nor handed to the model on its own. The
+    previous window's result is replaced, not duplicated."""
+    if not results:
+        # The whole recording is shorter than one hop: there is no complete
+        # frame to analyse and no window to fold it into.
+        logger.info(
+            "The recording holds %d samples, less than one analysis hop; there is no audio to transcribe",
+            tail_samples,
+        )
+        return False
+
+    previous = results[-1]
+    # The folded window is asked for one sample more than the tail holds, so
+    # the decoder's own rounding cannot drop the tail's last sample.
+    folded_samples = (
+        int(previous.seconds * _mlx_window_sample_rate) + tail_samples + 1
+    )
+    folded_seconds = folded_samples / float(_mlx_window_sample_rate)
+    folded = _decode_audio_window(audio_path, previous.start, folded_seconds)
+    if folded is None:
+        logger.warning("Could not decode the previous window again; the tail is skipped")
+        return False
+    try:
+        result = _transcribe_mlx_window(parakeet, folded, folded_seconds)
+        results[-1] = _window_result(result, previous.start, folded_seconds)
+    finally:
+        _unlink_quietly(folded)
+        _release_accelerator_cache()
+    logger.info(
+        "Folded the last %d ms of the recording into the previous window",
+        round(tail_samples * 1000 / _mlx_window_sample_rate),
+    )
+    return True
+
+
 def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
     """Decode and transcribe one bounded window at a time, offsetting each window's
     sentence timestamps back into the full recording's timeline.
 
     The MLX cache is released after every window (peak stays at one window's working set)
     and again when leaving, whether the job finished or failed (#1229)."""
-    texts = []
-    sentences = []
+    results = []
     start = 0
     # The default window stays the integer it always was, so the model sees no
     # change with the ceiling off; shrinking under the ceiling makes it a float.
     window_seconds = _chunk_duration_seconds
+    minimum_samples = _minimum_analysis_samples(parakeet)
     try:
         if 0 < _max_memory_bytes < _resident_bytes():
             # The model and its baseline are already over the limit: no window
@@ -1490,18 +1591,17 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
             if window is None:
                 break
             try:
+                samples = _window_sample_count(window)
+                if samples is not None and samples < minimum_samples:
+                    # The recording ends inside the first hop of this window:
+                    # the tail holds no complete frame, so it is folded into
+                    # the previous window instead of being handed to the model,
+                    # which answered a 500 and threw away the text already
+                    # transcribed.
+                    _fold_short_tail(parakeet, audio_path, results, samples)
+                    break
                 result = _transcribe_mlx_window(parakeet, window, window_seconds)
-                text = getattr(result, "text", "") or ""
-                if text.strip():
-                    texts.append(text.strip())
-                for sentence in getattr(result, "sentences", None) or []:
-                    sentences.append(
-                        _Sentence(
-                            getattr(sentence, "start", 0.0) + start,
-                            getattr(sentence, "end", 0.0) + start,
-                            getattr(sentence, "text", ""),
-                        )
-                    )
+                results.append(_window_result(result, start, window_seconds))
             finally:
                 _unlink_quietly(window)
                 _release_accelerator_cache()
@@ -1514,6 +1614,8 @@ def _transcribe_mlx(parakeet, audio_path: str) -> _Transcription:
     finally:
         _release_accelerator_cache()
 
+    texts = [result.text for result in results if result.text]
+    sentences = [sentence for result in results for sentence in result.sentences]
     return _Transcription(" ".join(texts), sentences)
 
 

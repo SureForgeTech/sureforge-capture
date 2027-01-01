@@ -391,6 +391,165 @@ class ServerModelConfigurationTests(unittest.TestCase):
         # The inner finally releases the failed window; the outer finally guarantees it.
         self.assertGreaterEqual(release.call_count, 2)
 
+    def _write_frames(self, rate, frames):
+        """A silent recording of exactly the given number of frames."""
+        path = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        with wave.open(path, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(struct.pack(f"<{frames}h", *([0] * frames)))
+        return path
+
+    def _recording_decoder(self, source, rate):
+        """A stand-in for the audio decoder: it hands out the windows of a
+        recording one bounded slice at a time, the way ffmpeg does."""
+
+        def decode(_audio_path, start, duration=None):
+            with wave.open(source, "rb") as handle:
+                position = int(start * rate)
+                if position >= handle.getnframes():
+                    return None  # past the end of the recording
+                handle.setpos(position)
+                frames = handle.readframes(int((duration or 0) * rate))
+            path = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
+            self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+            with wave.open(path, "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(rate)
+                handle.writeframes(frames)
+            return path
+
+        return decode
+
+    def _model_that_refuses_unanalysable_windows(self, hop_length):
+        """A model that behaves like parakeet on a window it cannot analyse:
+        the packaged decoder's path refuses a window shorter than one hop, and
+        the job used to fail there with a 500 that threw away the text already
+        transcribed."""
+
+        class Sentence:
+            def __init__(self, start, end, text):
+                self.start, self.end, self.text = start, end, text
+
+        class Result:
+            text = "hello."
+            sentences = [Sentence(0.5, 1.0, "hello.")]
+
+        class Model:
+            def __init__(self):
+                self.windows = []
+
+            def transcribe(self, path, **kwargs):
+                samples, _rate = server._read_wav(path)
+                if len(samples) < hop_length:
+                    raise ValueError(
+                        "Audio window has too few samples or the wrong sample rate"
+                    )
+                self.windows.append((path, len(samples)))
+                return Result()
+
+        return Model()
+
+    def test_a_tail_shorter_than_one_hop_keeps_the_text_already_transcribed(self):
+        # A recording that ends just past a window boundary leaves a final
+        # window with less than one hop of audio: the model cannot analyse it,
+        # and the job used to answer a 500 that threw away the text already
+        # transcribed. The tail is folded into the previous window instead.
+        rate = 16000
+        hop_length = 160  # parakeet's 10 ms hop at 16 kHz
+        window_seconds = 1.0
+        tail_frames = 80  # 5 ms: less than one hop
+        recording = self._write_frames(rate, int(window_seconds * rate) + tail_frames)
+        model = self._model_that_refuses_unanalysable_windows(hop_length)
+
+        with (
+            patch.object(server, "_chunk_duration_seconds", window_seconds),
+            patch.object(
+                server,
+                "_decode_audio_window",
+                side_effect=self._recording_decoder(recording, rate),
+            ) as decode,
+            patch.object(server, "_release_accelerator_cache"),
+        ):
+            result = server._transcribe_audio(model, "/tmp/fixture.m4a")
+
+        # The text of the window that was transcribed is kept, and it is not
+        # repeated: the tail is folded into that window, not added to it.
+        self.assertEqual(result.text, "hello.")
+        self.assertEqual(
+            [(s.start, s.end, s.text) for s in result.sentences],
+            [(0.5, 1.0, "hello.")],
+        )
+        # The model was never handed a window it cannot analyse.
+        self.assertTrue(model.windows)
+        self.assertGreaterEqual(min(count for _path, count in model.windows), hop_length)
+        # No audio was dropped: the last window the model analysed reaches
+        # the end of the recording, the tail included.
+        self.assertEqual(
+            model.windows[-1][1], int(window_seconds * rate) + tail_frames
+        )
+        # The tail was folded into the previous window, not transcribed alone:
+        # the last decode starts where the previous window started and reaches
+        # past its end.
+        folded = decode.call_args_list[-1]
+        self.assertEqual(folded.args[0], "/tmp/fixture.m4a")
+        self.assertEqual(folded.args[1], 0.0)
+        self.assertGreater(folded.args[2], window_seconds)
+
+    def test_a_recording_shorter_than_one_hop_is_not_a_failure(self):
+        # The whole recording is shorter than one hop: there is no complete
+        # frame to analyse and no previous window to fold the audio into, so
+        # the job answers with no text instead of failing.
+        rate = 16000
+        hop_length = 160
+        recording = self._write_frames(rate, 80)  # 5 ms
+        model = self._model_that_refuses_unanalysable_windows(hop_length)
+
+        with (
+            patch.object(server, "_chunk_duration_seconds", 1.0),
+            patch.object(
+                server,
+                "_decode_audio_window",
+                side_effect=self._recording_decoder(recording, rate),
+            ),
+            patch.object(server, "_release_accelerator_cache"),
+        ):
+            result = server._transcribe_audio(model, "/tmp/fixture.m4a")
+
+        self.assertEqual(result.text, "")
+        self.assertEqual(result.sentences, [])
+        self.assertEqual(model.windows, [])
+
+    def test_a_tail_longer_than_one_hop_is_still_transcribed_on_its_own(self):
+        # Only a window the model cannot analyse is folded away: a tail that
+        # holds more than one hop is transcribed as its own window, and the
+        # text of both windows is kept.
+        rate = 16000
+        hop_length = 160
+        window_seconds = 1.0
+        recording = self._write_frames(rate, int((window_seconds + 0.1) * rate))
+        model = self._model_that_refuses_unanalysable_windows(hop_length)
+
+        with (
+            patch.object(server, "_chunk_duration_seconds", window_seconds),
+            patch.object(
+                server,
+                "_decode_audio_window",
+                side_effect=self._recording_decoder(recording, rate),
+            ) as decode,
+            patch.object(server, "_release_accelerator_cache"),
+        ):
+            result = server._transcribe_audio(model, "/tmp/fixture.m4a")
+
+        self.assertEqual(result.text, "hello. hello.")
+        self.assertEqual(len(model.windows), 2)
+        # Two windows and the probe past the end: the tail was not folded.
+        self.assertEqual(len(decode.call_args_list), 3)
+        self.assertEqual(decode.call_args_list[-2], call("/tmp/fixture.m4a", 1.0, 1.0))
+
     @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required to decode windows")
     def test_audio_windows_decode_bounded_slices_and_stop_past_the_end(self):
         rate = 8000
