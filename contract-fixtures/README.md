@@ -89,7 +89,14 @@ Fixed values so both platforms can build the same input:
 | `model` | `whisper-1` |
 | `languageHint` | `en` |
 | `prompt` | none |
-| marker | id `11111111-1111-4111-8111-111111111111`, index `1`, elapsed `30`, title `Checkout button clipped`, note `Right edge is cut off at 1280 wide.`, no screenshot |
+| marker 1 (stored first) | id `44444444-4444-4444-8444-444444444444`, index `1`, elapsed `58.5`, title `Payment form submitted`, note `The card field kept its focus.`, no screenshot |
+| marker 2 | id `11111111-1111-4111-8111-111111111111`, index `2`, elapsed `30`, title `Checkout button clipped`, note `Right edge is cut off at 1280 wide.`, no screenshot |
+
+The two markers are stored out of elapsed order on purpose: the first stored
+marker has the later elapsed time, so the fixture fails if a renderer sorts the
+markers by elapsed time instead of writing them in the order they are stored.
+The half second in the first marker pins how a fractional elapsed time is
+rounded - the two platforms have to write the same bytes.
 
 ### Additional values for `summary.golden.md`
 

@@ -115,6 +115,8 @@ public sealed class FileSessionBundleExporter : ISessionBundleExporter
             MissingScreenshots: missingScreenshots,
             Notes: ManifestNotes(missingScreenshots.Count),
             ScreenshotCount: normalizedSession.Screenshots.Count,
+            // macOS writes the session id as uuidString, which is uppercase: a bundle
+            // from either platform has to read the same.
             SessionId: normalizedSession.SessionId.ToString().ToUpperInvariant());
         // Bytes, not text: WriteAllTextAsync goes through Encoding.UTF8, whose BOM makes the file
         // invalid JSON (RFC 8259 §8.1) and unreadable by JsonDocument.Parse. macOS writes no BOM.

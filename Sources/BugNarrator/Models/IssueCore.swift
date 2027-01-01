@@ -156,7 +156,9 @@ struct ExtractedIssue: Identifiable, Codable, Equatable {
             return nil
         }
 
-        return "\(Int((confidence * 100).rounded()))%"
+        // Halves round away from zero, the rule the Windows port renders with, so
+        // the same confidence reads the same on both platforms.
+        return "\(Int((confidence * 100).rounded(.toNearestOrAwayFromZero)))%"
     }
 
     func screenshotAnnotations(for screenshotID: UUID) -> [IssueScreenshotAnnotation] {

@@ -9,6 +9,15 @@ final class ElapsedTimeFormatterTests: XCTestCase {
         XCTAssertEqual(ElapsedTimeFormatter.string(from: 90.4), "01:30")
     }
 
+    func testRoundsAHalfSecondAwayFromZero() {
+        // The exported transcript.md is byte-compared between macOS and Windows,
+        // so a half second has to round the same way on both: halves go away
+        // from zero.
+        XCTAssertEqual(ElapsedTimeFormatter.string(from: 58.5), "00:59")
+        XCTAssertEqual(ElapsedTimeFormatter.string(from: 59.5), "01:00")
+        XCTAssertEqual(ElapsedTimeFormatter.string(from: 30.4), "00:30")
+    }
+
     func testFormatsHourDurationsWithPaddedMinutesAndSeconds() {
         XCTAssertEqual(ElapsedTimeFormatter.string(from: 3_600), "1:00:00")
         XCTAssertEqual(ElapsedTimeFormatter.string(from: 3_661.2), "1:01:01")

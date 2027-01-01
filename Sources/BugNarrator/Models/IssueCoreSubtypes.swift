@@ -99,15 +99,17 @@ struct IssueScreenshotAnnotation: Identifiable, Codable, Equatable {
             return nil
         }
 
-        return "\(Int((confidence * 100).rounded()))%"
+        return "\(Int((confidence * 100).rounded(.toNearestOrAwayFromZero)))%"
     }
 
     var exportDescription: String {
         let normalized = normalizedRect
-        let xPercent = Int((normalized.minX * 100).rounded())
-        let yPercent = Int((normalized.minY * 100).rounded())
-        let widthPercent = Int((normalized.width * 100).rounded())
-        let heightPercent = Int((normalized.height * 100).rounded())
+        // The same tie rule as the confidence label, so the annotation text a
+        // tracker body carries is written the same way on both platforms.
+        let xPercent = Int((normalized.minX * 100).rounded(.toNearestOrAwayFromZero))
+        let yPercent = Int((normalized.minY * 100).rounded(.toNearestOrAwayFromZero))
+        let widthPercent = Int((normalized.width * 100).rounded(.toNearestOrAwayFromZero))
+        let heightPercent = Int((normalized.height * 100).rounded(.toNearestOrAwayFromZero))
 
         var parts = [
             label ?? "UI highlight",

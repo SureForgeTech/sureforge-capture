@@ -7,6 +7,7 @@
 
 ## Markers
 
+- **Payment form submitted** at `00:59` — The card field kept its focus.
 - **Checkout button clipped** at `00:30` — Right edge is cut off at 1280 wide.
 
 ## Raw Transcript

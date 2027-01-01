@@ -47,7 +47,9 @@ public static class SessionTimeFormatter
         {
             return FormatDuration(TimeSpan.Zero);
         }
-        var wholeSeconds = (long)seconds;
+        // Halves round away from zero, the rule the macOS renderer uses, so a
+        // fractional elapsed time is written the same way on both platforms.
+        var wholeSeconds = (long)Math.Round(seconds, MidpointRounding.AwayFromZero);
         var hours = wholeSeconds / 3600;
         var minutes = (wholeSeconds % 3600) / 60;
         var remainder = wholeSeconds % 60;

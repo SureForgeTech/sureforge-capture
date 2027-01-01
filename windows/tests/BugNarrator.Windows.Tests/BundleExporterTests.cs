@@ -414,9 +414,34 @@ public sealed class BundleExporterTests : IDisposable
         Assert.Equal(2, root.GetProperty("screenshotCount").GetInt32());
         Assert.Equal(1, root.GetProperty("copiedScreenshotCount").GetInt32());
         Assert.Equal(["missing-capture.png"], root.GetProperty("missingScreenshots").EnumerateArray().Select(entry => entry.GetString()!).ToArray());
+        // macOS writes the session id as uuidString, which is uppercase, so a bundle
+        // from either platform carries the same id.
         Assert.Equal(session.SessionId.ToString().ToUpperInvariant(), root.GetProperty("sessionID").GetString());
         Assert.True(DateTimeOffset.TryParse(root.GetProperty("generatedAt").GetString(), out _));
         Assert.Equal(2, root.GetProperty("notes").GetArrayLength());
+    }
+
+    /// <summary>
+    /// macOS writes the session id as Foundation's uuidString, which is uppercase, so the
+    /// Windows manifest has to carry the same id. The id here has letters in it on purpose: a
+    /// session id made of digits alone would read the same in either case, so it would not
+    /// notice a manifest that lowercased it.
+    /// </summary>
+    [Fact]
+    public async Task FileSessionBundleExporter_ManifestSessionIdIsTheUppercaseFormMacOsWrites()
+    {
+        var session = ReviewSessionTestData.CreateCompletedSession(rootDirectory) with
+        {
+            SessionId = Guid.Parse("3f2504e0-4f89-41d3-9a0c-0305e82c3301"),
+        };
+
+        var exporter = new FileSessionBundleExporter(storagePaths, diagnostics);
+        var bundlePath = await exporter.ExportAsync(session);
+
+        using var manifest = JsonDocument.Parse(
+            await File.ReadAllBytesAsync(Path.Combine(bundlePath, "manifest.json")));
+
+        Assert.Equal("3F2504E0-4F89-41D3-9A0C-0305E82C3301", manifest.RootElement.GetProperty("sessionID").GetString());
     }
 
     /// <summary>
