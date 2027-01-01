@@ -13,6 +13,11 @@ namespace BugNarrator.Windows.Tests;
 /// </summary>
 public sealed class IssueExtractionResponseParserTests
 {
+    // The highlight rectangle lies inside the image, so the coordinates the model
+    // wrote are the coordinates that are stored. A rectangle that reaches past the
+    // edge is moved back in by the annotation itself, on macOS and on Windows
+    // alike (BugNarrator.Core.Tests.IssueScreenshotAnnotationTests), which would
+    // hide what the parser read.
     private const string FixturePayload = """
     {
       "summary": "Fixture summary.",
@@ -30,7 +35,7 @@ public sealed class IssueExtractionResponseParserTests
               "x": "0.25",
               "y": "0.5",
               "width": "0.125",
-              "height": "0.75",
+              "height": "0.4",
               "label": "Fixture label"
             }
           ]
@@ -72,7 +77,7 @@ public sealed class IssueExtractionResponseParserTests
             Assert.Equal(0.25, annotation.X);
             Assert.Equal(0.5, annotation.Y);
             Assert.Equal(0.125, annotation.Width);
-            Assert.Equal(0.75, annotation.Height);
+            Assert.Equal(0.4, annotation.Height);
         }
         finally
         {

@@ -15,3 +15,5 @@
 - [FIX] The Windows issue extraction reads the numbers of a model reply the same way in every locale. A number the model wrote with a dot was read with the decimal separator of the machine, so the same reply stored different values in different countries.
 
 - [FIX] A session index that names the same session twice no longer stops the app from starting. The newest record of a repeated id is kept, the duplicate is logged, and no session file is removed.
+
+- [INTERNAL] The Windows issue-extraction test reads a highlight rectangle that fits inside the image, so the stored coordinates are the ones the model wrote. The coordinates are checked in three cultures.
