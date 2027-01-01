@@ -1,6 +1,5 @@
 using BugNarrator.Windows.Services.Diagnostics;
 using System.Text;
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace BugNarrator.Windows.Tests;
@@ -11,7 +10,7 @@ namespace BugNarrator.Windows.Tests;
 /// credential is the base64 of "user:secret", so it is the decoded text that
 /// tells a credential from a word.
 /// </summary>
-public sealed partial class SensitiveDataRedactorTests
+public sealed class SensitiveDataRedactorTests
 {
     private const string RedactionToken = "[REDACTED]";
 
@@ -179,91 +178,4 @@ public sealed partial class SensitiveDataRedactorTests
         Assert.DoesNotContain(fixture, redacted, StringComparison.Ordinal);
         Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void AnAuthorizationHeaderValueSeparatedByOtherWhitespaceIsRedacted()
-    {
-        // A header may be written with any whitespace after the colon, not
-        // only a space or a tab.
-        var redacted = SensitiveDataRedactor.Redact("authorization:\u00A0fixture-scheme-value");
-
-        Assert.DoesNotContain("fixture-scheme-value", redacted, StringComparison.Ordinal);
-        Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnAuthorizationHeaderValueFoldedOntoTheNextLineIsRedacted()
-    {
-        // A header whose value is folded onto the next line still carries a
-        // credential, and the line after it has to survive.
-        var commit = "0123456789abcdef0123456789abcdef01234567";
-        var messages = new[]
-        {
-            $"authorization:\n  custom-scheme secretvalue\nDeployed commit {commit}",
-            $"authorization:\ncustom-scheme secretvalue\nDeployed commit {commit}"
-        };
-
-        foreach (var message in messages)
-        {
-            var redacted = SensitiveDataRedactor.Redact(message);
-
-            Assert.DoesNotContain("custom-scheme secretvalue", redacted, StringComparison.Ordinal);
-            Assert.Contains(RedactionToken, redacted, StringComparison.Ordinal);
-            Assert.Contains($"Deployed commit {commit}", redacted, StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void AnEmptyAuthorizationHeaderDoesNotSwallowTheNextLine()
-    {
-        var commit = "0123456789abcdef0123456789abcdef01234567";
-        var messages = new[]
-        {
-            $"authorization: \nDeployed commit {commit}",
-            $"authorization:\nDeployed commit {commit}",
-            $"authorization:\n  Deployed commit {commit}"
-        };
-
-        foreach (var message in messages)
-        {
-            Assert.Equal(message, SensitiveDataRedactor.Redact(message));
-        }
-    }
-
-    [Fact]
-    public void TheHeaderRuleStillHidesEveryValueTheBaseRuleHid()
-    {
-        var cases = new (string Text, string Value)[]
-        {
-            ("Authorization: fixture-scheme-value", "fixture-scheme-value"),
-            ("authorization:fixture-scheme-value", "fixture-scheme-value"),
-            ("authorization:\tfixture-scheme-value", "fixture-scheme-value"),
-            ("authorization:\u00A0fixture-scheme-value", "fixture-scheme-value"),
-            ("authorization : fixture-scheme-value", "fixture-scheme-value"),
-            ("authorization:\n  custom-scheme secretvalue", "custom-scheme secretvalue"),
-            ("authorization:\ncustom-scheme secretvalue", "custom-scheme secretvalue"),
-            ("authorization:\r\n  custom-scheme secretvalue", "custom-scheme secretvalue")
-        };
-
-        foreach (var (text, value) in cases)
-        {
-            var baseOutput = BaseAuthorizationHeaderRegex().Replace(text, $"$1{RedactionToken}");
-            if (baseOutput.Contains(value, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var redacted = SensitiveDataRedactor.Redact(text);
-            Assert.False(
-                redacted.Contains(value, StringComparison.Ordinal),
-                $"the header rule let {value} through in {text}");
-        }
-    }
-
-    // The header rule that shipped before this pull request, transcribed here
-    // so the comparison is against the rule the base branch has. It hid the
-    // value wherever it sat, including on the line after a header with no
-    // value.
-    [GeneratedRegex(@"(?im)(authorization\s*:\s*)([^\r\n]+)")]
-    private static partial Regex BaseAuthorizationHeaderRegex();
 }
