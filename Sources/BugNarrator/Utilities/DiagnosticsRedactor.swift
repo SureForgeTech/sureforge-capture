@@ -24,7 +24,7 @@ enum DiagnosticsRedactor {
         makeTokenPattern(#"github_pat_[A-Za-z0-9_]+"#),
         makeTokenPattern(#"gh[pousr]_[A-Za-z0-9]+"#, options: [.caseInsensitive]),
         makeTokenPattern(#"ATATT3xFfGF0[A-Za-z0-9_\-=]+"#),
-        makeTokenPattern(#"Bearer\s+[A-Za-z0-9._~+/\-]+=*"#, options: [.caseInsensitive])
+        makeTokenPattern(#"Bearer\s+[A-Za-z0-9._~+/\-]+=*"#, options: [.caseInsensitive]),
         // An authorization header carries a credential whatever scheme it uses,
         // so the whole header value is redacted.
         makeTokenPattern(#"(?i)authorization\s*:\s*[^\r\n]+"#),

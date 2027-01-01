@@ -698,7 +698,7 @@ final class TranscriptStore: ObservableObject {
     }
 
     private func normalizedSessions(_ sessions: [TranscriptSession]) -> [TranscriptSession] {
-        let uniqueSessions = newestPerID(sessions, id: \.id, updatedAt: \.updatedAt, createdAt: \.createdAt).values
+        let uniqueSessions = newestPerID(sessions, id: { $0.id }, updatedAt: { $0.updatedAt }, createdAt: { $0.createdAt }).values
         return Array(uniqueSessions)
             .sorted { lhs, rhs in
                 if lhs.createdAt == rhs.createdAt {
@@ -712,7 +712,7 @@ final class TranscriptStore: ObservableObject {
     }
 
     private func normalizedEntries(_ entries: [SessionLibraryEntry]) -> [SessionLibraryEntry] {
-        let uniqueEntries = newestPerID(entries, id: \.id, updatedAt: \.updatedAt, createdAt: \.createdAt).values
+        let uniqueEntries = newestPerID(entries, id: { $0.id }, updatedAt: { $0.updatedAt }, createdAt: { $0.createdAt }).values
         return Array(uniqueEntries)
             .sorted { lhs, rhs in
                 if lhs.createdAt == rhs.createdAt {
