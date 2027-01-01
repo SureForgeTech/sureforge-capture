@@ -11,7 +11,9 @@ public static partial class SensitiveDataRedactor
     // them with a substitution character.
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
-    [GeneratedRegex(@"(?im)(authorization\s*:\s*)([^\r\n]+)")]
+    // The value has to sit on the header's own line. A header with no value
+    // at the end of a line must not swallow the line after it.
+    [GeneratedRegex(@"(?im)(authorization[ \t]*:[ \t]*)([^\s\r\n][^\r\n]*)")]
     private static partial Regex AuthorizationHeaderRegex();
 
     [GeneratedRegex(@"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*")]
@@ -46,7 +48,8 @@ public static partial class SensitiveDataRedactor
     // A classic access token is 40 hexadecimal characters. A bare 40-character
     // hexadecimal string is also a commit hash, so the word beside it decides:
     // only a value that sits next to a word such as "token" is redacted.
-    [GeneratedRegex(@"(?i)([a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)([ \t]*[:=]?[ \t]*[""']?)([0-9a-f]{40})\b")]
+    // The key may be quoted, the way JSON writes it: "apiKey": "...".
+    [GeneratedRegex(@"(?i)([a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)([""']?[ \t]*[:=]?[ \t]*[""']?)([0-9a-f]{40})\b")]
     private static partial Regex ClassicAccessTokenRegex();
 
     // Redacts the local-part of an email address (PII — e.g. the Jira account

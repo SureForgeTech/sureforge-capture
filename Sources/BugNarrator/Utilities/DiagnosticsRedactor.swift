@@ -26,12 +26,15 @@ enum DiagnosticsRedactor {
         makeTokenPattern(#"ATATT3xFfGF0[A-Za-z0-9_\-=]+"#),
         makeTokenPattern(#"Bearer\s+[A-Za-z0-9._~+/\-]+=*"#, options: [.caseInsensitive]),
         // An authorization header carries a credential whatever scheme it uses,
-        // so the whole header value is redacted.
-        makeTokenPattern(#"(?i)authorization\s*:\s*[^\r\n]+"#),
+        // so the whole header value is redacted. The value has to sit on the
+        // header's own line: a header with no value at the end of a line must
+        // not swallow the line after it.
+        makeTokenPattern(#"(?i)authorization[ \t]*:[ \t]*[^\s\r\n][^\r\n]*"#),
         // A classic access token is 40 hexadecimal characters. A bare
         // 40-character hexadecimal string is also a commit hash, so the word
         // beside it decides: only a value next to a word such as "token" goes.
-        makeTokenPattern(#"(?i)(?:[a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)[ \t]*[:=]?[ \t]*["']?[0-9a-f]{40}\b"#)
+        // The key may be quoted, the way JSON writes it: "apiKey": "...".
+        makeTokenPattern(#"(?i)(?:[a-z0-9_]*tokens?\b|\b(?:pat|secret|credential)s?\b|\bapi[\s_-]*keys?\b|\bkeys?\b)["']?[ \t]*[:=]?[ \t]*["']?[0-9a-f]{40}\b"#)
     ].compactMap { $0 }
 
     static func sensitiveValues(in metadata: [String: String]) -> [String] {
