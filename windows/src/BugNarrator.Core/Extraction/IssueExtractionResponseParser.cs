@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using BugNarrator.Core.Models;
 
@@ -364,13 +365,13 @@ public static class IssueExtractionResponseParser
 
         // double.TryParse accepts "NaN" and overflows "1e999" to infinity; TimeSpan.FromSeconds then
         // throws from TimestampLabel when the session library renders (#1196). Non-finite is absent.
-        if (double.TryParse(rawValue, out var seconds))
+        if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
         {
             return FiniteOrNull(seconds);
         }
 
         var parts = rawValue.Split(':', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(part => double.TryParse(part, out var value) ? value : double.NaN)
+            .Select(part => double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : double.NaN)
             .ToArray();
 
         if (parts.Any(part => !double.IsFinite(part)))
@@ -476,7 +477,7 @@ public static class IssueExtractionResponseParser
     private static double? AsFiniteDouble(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.Number when value.TryGetDouble(out var number) => FiniteOrNull(number),
-        JsonValueKind.String when double.TryParse(value.GetString(), out var number) => FiniteOrNull(number),
+        JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) => FiniteOrNull(number),
         _ => null,
     };
 
