@@ -56,7 +56,9 @@ public sealed record ExtractedIssue(
             : DeduplicationHint.Trim();
 
     public string? ConfidenceLabel =>
-        Confidence is null ? null : $"{(int)Math.Round(Confidence.Value * 100)}%";
+        // Halves round away from zero, the rule the macOS renderer uses, so the
+        // same confidence reads the same on both platforms.
+        Confidence is null ? null : $"{(int)Math.Round(Confidence.Value * 100, MidpointRounding.AwayFromZero)}%";
 
     public string? TimestampLabel =>
         TimestampSeconds is null ? null : Workflow.SessionTimeFormatter.FormatElapsedSeconds(TimestampSeconds.Value);

@@ -155,6 +155,21 @@ public sealed class TranscriptContractFixtureTests
             Screenshots: [],
             TimelineMoments:
             [
+                // The markers are stored out of elapsed order on purpose: the first
+                // stored marker has the later elapsed time, so a renderer that sorted
+                // the markers by elapsed time would write this transcript the other
+                // way round. The half second also pins how a fractional elapsed time
+                // is rounded.
+                new SessionTimelineMoment(
+                    MomentId: Guid.Parse("44444444-4444-4444-8444-444444444444"),
+                    Kind: "marker",
+                    CreatedAt: createdAt.AddSeconds(58.5),
+                    ElapsedSeconds: 58.5,
+                    Label: "Payment form submitted",
+                    RelatedScreenshotId: null)
+                {
+                    Note = "The card field kept its focus.",
+                },
                 new SessionTimelineMoment(
                     MomentId: Guid.Parse("11111111-1111-4111-8111-111111111111"),
                     Kind: "marker",

@@ -475,4 +475,65 @@ public sealed class CompletedSessionFormattingTests
             Screenshots: Array.Empty<ScreenshotArtifact>(),
             TimelineMoments: Array.Empty<SessionTimelineMoment>());
     }
+
+
+    [Fact]
+    public void CompletedSessionMarkdownBuilder_WritesTheMarkersInTheOrderTheyAreStored()
+    {
+        // macOS writes the markers in the order they are stored. A renderer that
+        // sorts them by elapsed time writes a different transcript.md for a
+        // session whose stored order is not chronological.
+        var createdAt = new DateTimeOffset(2026, 3, 17, 15, 0, 0, TimeSpan.Zero);
+        var session = CreateReviewSession() with
+        {
+            TimelineMoments =
+            [
+                new SessionTimelineMoment(
+                    MomentId: Guid.Parse("55555555-5555-4555-8555-555555555555"),
+                    Kind: "marker",
+                    CreatedAt: createdAt.AddSeconds(58.5),
+                    ElapsedSeconds: 58.5,
+                    Label: "Payment form submitted",
+                    RelatedScreenshotId: null),
+                new SessionTimelineMoment(
+                    MomentId: Guid.Parse("66666666-6666-4666-8666-666666666666"),
+                    Kind: "marker",
+                    CreatedAt: createdAt.AddSeconds(30),
+                    ElapsedSeconds: 30,
+                    Label: "Checkout button clipped",
+                    RelatedScreenshotId: null),
+            ],
+        };
+
+        var markdown = CompletedSessionMarkdownBuilder.Build(
+            session,
+            SessionTimeFormatter.InvariantTimestampOptions);
+
+        var payment = markdown.IndexOf("**Payment form submitted**", StringComparison.Ordinal);
+        var checkout = markdown.IndexOf("**Checkout button clipped**", StringComparison.Ordinal);
+        Assert.True(payment >= 0, "The first stored marker is missing.");
+        Assert.True(checkout > payment, "The markers were written in elapsed order, not in stored order.");
+    }
+
+    [Fact]
+    public void ExtractedIssue_ConfidenceLabel_RoundsAHalfAwayFromZero()
+    {
+        // The macOS renderer writes 63% for a confidence of 0.625. The label has
+        // to read the same on both platforms.
+        var issue = new ExtractedIssue(
+            IssueId: Guid.Parse("77777777-7777-4777-8777-777777777777"),
+            Title: "Fixture issue",
+            Category: ExtractedIssueCategory.Bug,
+            Summary: "Fixture summary.",
+            EvidenceExcerpt: "Fixture evidence.",
+            TimestampSeconds: 30,
+            RelatedScreenshotIds: [],
+            Confidence: 0.625,
+            RequiresReview: true,
+            IsSelectedForExport: false,
+            SectionTitle: null,
+            Note: null);
+
+        Assert.Equal("63%", issue.ConfidenceLabel);
+    }
 }

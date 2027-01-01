@@ -414,7 +414,9 @@ public sealed class BundleExporterTests : IDisposable
         Assert.Equal(2, root.GetProperty("screenshotCount").GetInt32());
         Assert.Equal(1, root.GetProperty("copiedScreenshotCount").GetInt32());
         Assert.Equal(["missing-capture.png"], root.GetProperty("missingScreenshots").EnumerateArray().Select(entry => entry.GetString()!).ToArray());
-        Assert.Equal(session.SessionId.ToString().ToUpperInvariant(), root.GetProperty("sessionID").GetString());
+        // macOS writes the session id as uuidString, which is lowercase, so a bundle
+        // from either platform carries the same id.
+        Assert.Equal(session.SessionId.ToString(), root.GetProperty("sessionID").GetString());
         Assert.True(DateTimeOffset.TryParse(root.GetProperty("generatedAt").GetString(), out _));
         Assert.Equal(2, root.GetProperty("notes").GetArrayLength());
     }

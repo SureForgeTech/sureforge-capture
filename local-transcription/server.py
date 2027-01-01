@@ -376,6 +376,29 @@ def configure_auth(
     _max_upload_bytes = max_upload_bytes
 
 
+# The hosts that name this machine's loopback interface under another name.
+_LOOPBACK_AUTHORITY_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::"}
+
+
+def proof_authority_for(host: str, port: int) -> str:
+    """The authority the health check's proof is bound to.
+
+    The desktop apps connect to 127.0.0.1 and expect the proof over
+    "127.0.0.1:<port>". A server started with "--host localhost", or with a
+    wildcard address, binds an address the app can reach but signs its proof
+    over a name the app never uses, so the app reports its own server as a
+    foreign listener with nothing pointing at the cause. A loopback alias and
+    a wildcard address are this machine, so the proof is bound to the address
+    the apps connect to. Any other host keeps its own name.
+    """
+    name = host.strip().lower()
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if name in _LOOPBACK_AUTHORITY_HOSTS:
+        return f"127.0.0.1:{port}"
+    return f"{host}:{port}"
+
+
 def _reject_oversized_upload(request: Request) -> None:
     """Refuse an upload whose declared length is already over the limit.
 
@@ -942,8 +965,12 @@ async def transcribe(
         )
 
     # File names are client-controlled; only media bytes influence decoding.
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".audio")
+    tmp = None
     try:
+        # A full disk refuses the temporary file before a byte of the upload is
+        # read. The refusal has to be answered in the envelope the clients read,
+        # not as a bare framework 500.
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".audio")
         # Stream the upload to disk in bounded pieces: a long recording must not be
         # held in memory as one buffer (#1229).
         written = 0
@@ -1035,10 +1062,11 @@ async def transcribe(
         logger.exception("Transcription failed")
         return _transcription_failure_response()
     finally:
-        with contextlib.suppress(OSError):
-            tmp.close()
-        with contextlib.suppress(OSError):
-            os.unlink(tmp.name)
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                tmp.close()
+            with contextlib.suppress(OSError):
+                os.unlink(tmp.name)
 
 
 def _allowed_model_ids() -> set:
@@ -1191,12 +1219,22 @@ def _decode_pcm_frames(frames: bytes, tag: int, channels: int, bits: int):
     else is refused before inference."""
     import numpy as np
 
+    # A recording that stopped mid-sample leaves a data chunk that is not a whole
+    # number of samples. numpy refuses such a buffer with a ValueError that no
+    # handler catches, so the upload answers a bare 500 instead of the refusal
+    # the clients read. The partial sample is refused with the rest of the audio.
+    sample_width = bits // 8
+    if sample_width > 0 and len(frames) % sample_width != 0:
+        raise UnsupportedAudioError(
+            f"truncated WAV data: {len(frames)} bytes is not a whole number of {bits}-bit samples"
+        )
+
     if tag == _WAVE_FORMAT_PCM and bits == 16:
         samples = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
     elif tag == _WAVE_FORMAT_PCM and bits == 8:
         samples = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
     elif tag == _WAVE_FORMAT_PCM and bits == 24:
-        raw = np.frombuffer(frames[: len(frames) - len(frames) % 3], dtype=np.uint8).reshape(-1, 3)
+        raw = np.frombuffer(frames, dtype=np.uint8).reshape(-1, 3)
         as_int = (raw[:, 0].astype(np.int32) | (raw[:, 1].astype(np.int32) << 8) | (raw[:, 2].astype(np.int32) << 16))
         as_int = np.where(as_int >= 1 << 23, as_int - (1 << 24), as_int)
         samples = as_int.astype(np.float32) / float(1 << 23)
@@ -1609,7 +1647,7 @@ def main():
         host = f"[{host}]"
     configure_auth(
         token, max_upload_bytes=max(1, args.max_upload_mb) * 1024 * 1024,
-        authority=f"{host}:{args.port}",
+        authority=proof_authority_for(host, args.port),
     )
 
     signal.signal(signal.SIGTERM, _shutdown_handler)

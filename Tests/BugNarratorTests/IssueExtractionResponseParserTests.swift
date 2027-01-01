@@ -189,4 +189,21 @@ final class IssueExtractionResponseParserNonFiniteTests: XCTestCase {
         XCTAssertNil(issue.screenshotAnnotations.first?.confidence)
         _ = issue.screenshotAnnotations.first?.confidenceLabel
     }
+
+
+    /// The confidence label is a cross-platform contract: the Windows port
+    /// renders the same label for the same confidence, so a tie has to round
+    /// the same way on both platforms.
+    func testTheConfidenceLabelRoundsAHalfAwayFromZero() {
+        let issue = ExtractedIssue(
+            title: "Fixture issue",
+            category: .bug,
+            summary: "Fixture summary.",
+            evidenceExcerpt: "Fixture evidence.",
+            timestamp: 30,
+            confidence: 0.625
+        )
+
+        XCTAssertEqual(issue.confidenceLabel, "63%")
+    }
 }

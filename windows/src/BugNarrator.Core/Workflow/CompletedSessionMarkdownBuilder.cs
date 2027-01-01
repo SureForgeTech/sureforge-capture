@@ -60,7 +60,10 @@ public static class CompletedSessionMarkdownBuilder
             lines.Add("## Markers");
             lines.Add(string.Empty);
 
-            foreach (var moment in session.TimelineMoments.OrderBy(moment => moment.ElapsedSeconds))
+            // The markers are written in the order they are stored, the way macOS
+            // writes them. Sorting them by elapsed time would write a different
+            // transcript.md for a session whose stored order is not chronological.
+            foreach (var moment in session.TimelineMoments)
             {
                 var markerLine = $"- **{moment.Label}** at `{SessionTimeFormatter.FormatElapsedSeconds(moment.ElapsedSeconds)}`";
                 if (!string.IsNullOrWhiteSpace(moment.Note))

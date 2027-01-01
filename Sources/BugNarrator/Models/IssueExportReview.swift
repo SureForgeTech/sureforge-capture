@@ -46,7 +46,7 @@ struct SimilarIssueMatch: Identifiable, Equatable {
     }
 
     var confidenceLabel: String {
-        "\(Int((confidence * 100).rounded()))%"
+        "\(Int((confidence * 100).rounded(.toNearestOrAwayFromZero)))%"
     }
 }
 

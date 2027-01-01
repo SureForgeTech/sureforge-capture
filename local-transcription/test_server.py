@@ -1509,13 +1509,53 @@ class ServerAuthenticationTests(unittest.TestCase):
 
         self.assertEqual(status, 401)
 
-    def _serve(self, token, port, token_file, max_upload_mb=None):
+    def test_a_loopback_alias_or_wildcard_is_bound_to_the_address_the_app_connects_to(self):
+        # The desktop apps connect to 127.0.0.1 and expect the proof over
+        # "127.0.0.1:<port>". A loopback alias or a wildcard address is this
+        # machine, so the proof is bound to the address the apps use.
+        self.assertEqual(server.proof_authority_for("localhost", 8422), "127.0.0.1:8422")
+        self.assertEqual(server.proof_authority_for("LOCALHOST", 8422), "127.0.0.1:8422")
+        self.assertEqual(server.proof_authority_for("0.0.0.0", 8422), "127.0.0.1:8422")
+        self.assertEqual(server.proof_authority_for("::", 8422), "127.0.0.1:8422")
+        # Any other host keeps its own name.
+        self.assertEqual(server.proof_authority_for("192.168.1.10", 8422), "192.168.1.10:8422")
+        self.assertEqual(server.proof_authority_for("[::1]", 8422), "[::1]:8422")
+
+    def test_a_server_started_with_a_loopback_alias_answers_the_apps_proof(self):
+        # A server started with "--host localhost" binds an address the app can
+        # reach. When it signed its proof over the alias, the app reported its
+        # own server as a foreign listener.
+        import http.client
+
+        token = "s3cret-token-value"
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        token_file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "token"
+        self._serve(token, port, token_file, host="localhost")
+
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        try:
+            connection.request("GET", "/health", headers={server.CHALLENGE_HEADER: "the-nonce"})
+            response = connection.getresponse()
+            response.read()
+            proof = response.getheader(server.PROOF_HEADER)
+        finally:
+            connection.close()
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(
+            proof,
+            hmac.new(token.encode(), f"the-nonce\n127.0.0.1:{port}".encode(), hashlib.sha256).hexdigest(),
+        )
+
+    def _serve(self, token, port, token_file, max_upload_mb=None, host="127.0.0.1"):
         # `--lazy` keeps the test server from loading a real model: the tests
         # are about the transport, not about inference.
         extra = "" if max_upload_mb is None else f', "--max-upload-mb", "{max_upload_mb}"'
         script = f"""
 import sys
-sys.argv = ["server", "--host", "127.0.0.1", "--port", "{port}", "--token-file", r"{token_file}", "--lazy"{extra}]
+sys.argv = ["server", "--host", "{host}", "--port", "{port}", "--token-file", r"{token_file}", "--lazy"{extra}]
 import server
 server.main()
 """
@@ -2304,6 +2344,71 @@ class MemoryCeilingBackendTests(unittest.TestCase):
             self.assertFalse(server._warn_if_memory_ceiling_is_inert(0))
         with patch.object(server, "_backend", "mlx"):
             self.assertFalse(server._warn_if_memory_ceiling_is_inert(2048))
+
+
+class ServerMalformedUploadTests(unittest.TestCase):
+    """An upload the server cannot read is refused in the envelope the clients read.
+
+    Both shipped clients read {"error": {"message": ...}}. A refusal that
+    escapes the handler as an unhandled exception answers a bare framework 500
+    with no message, so the app cannot tell the user what happened.
+    """
+
+    def _truncated_wav(self):
+        """A recording that stopped one byte early: the header promises a whole
+        number of samples, the file carries one byte less."""
+        path = tempfile.NamedTemporaryFile(delete=False, suffix=".wav").name
+        self.addCleanup(lambda: Path(path).unlink(missing_ok=True))
+        with wave.open(path, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(8000)
+            handle.writeframes(b"\x00\x00" * 8)
+        data = Path(path).read_bytes()
+        Path(path).write_bytes(data[:-1])
+        return path
+
+    def test_a_truncated_pcm_wav_is_refused_before_inference(self):
+        with self.assertRaises(server.UnsupportedAudioError):
+            server._read_wav(self._truncated_wav())
+
+    def test_the_upload_route_answers_a_truncated_wav_with_the_refusal(self):
+        import io
+
+        from fastapi import UploadFile
+
+        class NeverCalled:
+            def recognize(self, *args, **kwargs):
+                raise AssertionError("inference must not run on undecodable audio")
+
+        upload = UploadFile(io.BytesIO(Path(self._truncated_wav()).read_bytes()), filename="truncated.wav")
+        with patch.object(server, "get_model", return_value=NeverCalled()):
+            response = asyncio.run(server.transcribe(file=upload, model="parakeet-tdt-0.6b-v3"))
+
+        body = json.loads(response.body)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(body["error"]["type"], "invalid_request_error")
+        self.assertIn("PCM WAV", body["error"]["message"])
+
+    def test_a_full_disk_at_temp_file_creation_is_answered_in_the_envelope(self):
+        import io
+
+        from fastapi import UploadFile
+
+        def refuse(*args, **kwargs):
+            raise OSError(28, "No space left on device")
+
+        upload = UploadFile(io.BytesIO(b"\x00" * 16), filename="clip.wav")
+        with patch("tempfile.NamedTemporaryFile", side_effect=refuse), self.assertLogs(
+            server.logger, level="ERROR"
+        ):
+            response = asyncio.run(server.transcribe(file=upload, model="parakeet-tdt-0.6b-v3"))
+
+        body = json.loads(response.body)
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("error", body)
+        self.assertNotIn("detail", body)
+        self.assertEqual(body["error"]["type"], "server_error")
 
 
 if __name__ == "__main__":

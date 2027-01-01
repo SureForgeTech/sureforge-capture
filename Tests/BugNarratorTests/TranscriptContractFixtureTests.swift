@@ -56,9 +56,22 @@ final class TranscriptContractFixtureTests: XCTestCase {
     /// directory so Windows can build the same input without reading Swift.
     private func canonicalSession() -> TranscriptSession {
         let created = Date(timeIntervalSince1970: 1_773_759_600) // 2026-03-17T15:00:00Z
+        // The markers are stored out of elapsed order on purpose: the first stored
+        // marker has the later elapsed time, so a renderer that sorted the markers
+        // by elapsed time would write this transcript the other way round. The
+        // half second also pins how a fractional elapsed time is rounded.
+        let fractionalMarker = SessionMarker(
+            id: UUID(uuidString: "44444444-4444-4444-8444-444444444444")!,
+            index: 1,
+            elapsedTime: 58.5,
+            createdAt: created.addingTimeInterval(58.5),
+            title: "Payment form submitted",
+            note: "The card field kept its focus.",
+            screenshotID: nil
+        )
         let marker = SessionMarker(
             id: UUID(uuidString: "11111111-1111-4111-8111-111111111111")!,
-            index: 1,
+            index: 2,
             elapsedTime: 30,
             createdAt: created.addingTimeInterval(30),
             title: "Checkout button clipped",
@@ -73,7 +86,7 @@ final class TranscriptContractFixtureTests: XCTestCase {
             model: "whisper-1",
             languageHint: "en",
             prompt: nil,
-            markers: [marker]
+            markers: [fractionalMarker, marker]
         )
     }
 
