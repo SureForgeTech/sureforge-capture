@@ -6,8 +6,6 @@
 
 - [FIX] A confidence that lands on a half is now written the same way on both platforms. The Windows issue label rounds like the macOS one, and the macOS labels say which way they round instead of relying on the default.
 
-- [FIX] The session id in a Windows session bundle is written in lowercase, the way macOS writes it, so a bundle from either platform carries the same id.
-
 - [FIX] The local transcription server refuses a WAV whose data ends in the middle of a sample with the error envelope the clients read, instead of answering a bare server error. A disk that is full when the upload's temporary file is created is answered in the same envelope.
 
 - [FIX] The local transcription server started with `--host localhost` or with a wildcard address now signs its health-check proof over the address the desktop apps connect to, so the app accepts its own server instead of reporting it as a foreign listener.

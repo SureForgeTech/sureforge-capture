@@ -109,6 +109,36 @@ final class TranscriptExporterTests: XCTestCase {
         XCTAssertTrue(markdown.contains(session.transcript))
     }
 
+    /// The manifest carries the session id the way macOS writes it, and the Windows manifest
+    /// carries the same one. The id here has letters in it on purpose: an id made of digits
+    /// alone would read the same in either case, so it would not notice a manifest that
+    /// lowercased it.
+    func testWriteBundleWritesTheSessionIdInTheUppercaseFormMacOsUses() throws {
+        let fileManager = FileManager.default
+        let rootDirectoryURL = fileManager.temporaryDirectory
+            .appendingPathComponent("TranscriptExporterSessionIdTests-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: rootDirectoryURL, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: rootDirectoryURL) }
+
+        let session = TranscriptSession(
+            id: UUID(uuidString: "3F2504E0-4F89-41D3-9A0C-0305E82C3301")!,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            transcript: "The export button is missing on the reports page.",
+            duration: 42,
+            model: "whisper-1",
+            languageHint: nil,
+            prompt: nil
+        )
+
+        let exporter = TranscriptExporter(fileManager: fileManager)
+        let bundleURL = try exporter.writeBundle(session: session, to: rootDirectoryURL)
+
+        let manifestData = try Data(contentsOf: bundleURL.appendingPathComponent("manifest.json"))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: manifestData) as? [String: Any])
+
+        XCTAssertEqual(manifest["sessionID"] as? String, "3F2504E0-4F89-41D3-9A0C-0305E82C3301")
+    }
+
     /// Replaces an earlier test that asserted export *threw* on a missing
     /// screenshot. #914 deliberately inverts that: one moved or pruned file must
     /// not make an otherwise complete session unexportable.
