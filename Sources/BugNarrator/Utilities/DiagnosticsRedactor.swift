@@ -26,10 +26,13 @@ enum DiagnosticsRedactor {
         makeTokenPattern(#"ATATT3xFfGF0[A-Za-z0-9_\-=]+"#),
         makeTokenPattern(#"Bearer\s+[A-Za-z0-9._~+/\-]+=*"#, options: [.caseInsensitive]),
         // An authorization header carries a credential whatever scheme it uses,
-        // so the whole header value is redacted. The value has to sit on the
-        // header's own line: a header with no value at the end of a line must
-        // not swallow the line after it.
-        makeTokenPattern(#"(?i)authorization[ \t]*:[ \t]*[^\s\r\n][^\r\n]*"#),
+        // so the whole header value is redacted. Any whitespace may separate
+        // the colon from the value, and the value may be folded onto the line
+        // after the header. A header with no value at the end of a line does
+        // not swallow the line after it: that line is the value only when it
+        // does not hold a commit hash, the one thing this redactor leaves
+        // readable.
+        makeTokenPattern(#"(?i)authorization[^\S\r\n]*:[^\S\r\n]*(?:(?:\r\n|[\r\n])(?!(?=[^\r\n]*(?:\bcommit\b[ \t]*[:=]?[ \t]*[0-9a-f]{40}\b|[0-9a-f]{40}\b[ \t]*\bcommit\b)))[^\S\r\n]*)?[^\s\r\n][^\r\n]*"#),
         // A classic access token is 40 hexadecimal characters. A bare
         // 40-character hexadecimal string is also a commit hash, so the word
         // beside it decides: only a value next to a word such as "token" goes.

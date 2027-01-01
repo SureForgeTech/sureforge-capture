@@ -12,6 +12,8 @@
 
 - [SECURITY] A classic access token written under a JSON-quoted key ("apiKey": "...") is redacted on both platforms, and an authorization header with no value at the end of a line no longer swallows the line after it.
 
+- [SECURITY] An authorization header value is redacted wherever it sits. Any whitespace may separate the colon from the value, and a value folded onto the next line is redacted too, so a debug bundle no longer carries a credential that only the shape of the previous rule hid. A header with no value still leaves the line after it alone when that line holds a commit hash.
+
 - [SECURITY] The session title is left out of the debug bundle. The Windows debug bundle carried the session title, which the app writes from what was said, so the bundle handed transcript text to support. The bundle now carries counts and labels only, like the macOS one.
 
 - [FIX] The Windows issue extraction reads the numbers of a model reply the same way in every locale. A number the model wrote with a dot was read with the decimal separator of the machine, so the same reply stored different values in different countries.

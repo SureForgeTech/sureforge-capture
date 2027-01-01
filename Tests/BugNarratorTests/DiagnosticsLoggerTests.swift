@@ -195,10 +195,76 @@ final class DiagnosticsLoggerTests: XCTestCase {
         XCTAssertTrue(sanitized.contains("<redacted>"))
     }
 
+    func testAnAuthorizationHeaderValueSeparatedByOtherWhitespaceIsRedacted() {
+        // A header may be written with any whitespace after the colon, not
+        // only a space or a tab.
+        let sanitized = DiagnosticsRedactor.sanitizeFreeformText("authorization:\u{00A0}fixture-scheme-value")
+
+        XCTAssertFalse(sanitized.contains("fixture-scheme-value"))
+        XCTAssertTrue(sanitized.contains("<redacted>"))
+    }
+
+    func testAnAuthorizationHeaderValueFoldedOntoTheNextLineIsRedacted() {
+        // A header whose value is folded onto the next line still carries a
+        // credential, and the line after it has to survive.
+        let commit = "0123456789abcdef0123456789abcdef01234567"
+        let texts = [
+            "authorization:\n  custom-scheme secretvalue\nDeployed commit \(commit)",
+            "authorization:\ncustom-scheme secretvalue\nDeployed commit \(commit)"
+        ]
+
+        for text in texts {
+            let sanitized = DiagnosticsRedactor.sanitizeFreeformText(text)
+
+            XCTAssertFalse(sanitized.contains("custom-scheme secretvalue"))
+            XCTAssertTrue(sanitized.contains("<redacted>"))
+            XCTAssertTrue(sanitized.contains("Deployed commit \(commit)"))
+        }
+    }
+
     func testAnEmptyAuthorizationHeaderDoesNotSwallowTheNextLine() {
         let commit = "0123456789abcdef0123456789abcdef01234567"
-        let text = "authorization: \nDeployed commit \(commit)"
+        let texts = [
+            "authorization: \nDeployed commit \(commit)",
+            "authorization:\nDeployed commit \(commit)",
+            "authorization:\n  Deployed commit \(commit)"
+        ]
 
-        XCTAssertEqual(DiagnosticsRedactor.sanitizeFreeformText(text), text)
+        for text in texts {
+            XCTAssertEqual(DiagnosticsRedactor.sanitizeFreeformText(text), text)
+        }
+    }
+
+    func testTheHeaderRuleStillHidesEveryValueTheBaseRuleHid() throws {
+        // The header rule that shipped before this pull request, transcribed
+        // here so the comparison is against the rule the base branch has. It
+        // hid the value wherever it sat, including on the line after a header
+        // with no value.
+        let baseRule = try XCTUnwrap(NSRegularExpression(pattern: #"(?i)authorization\s*:\s*[^\r\n]+"#))
+        let cases: [(text: String, value: String)] = [
+            ("Authorization: fixture-scheme-value", "fixture-scheme-value"),
+            ("authorization:fixture-scheme-value", "fixture-scheme-value"),
+            ("authorization:\tfixture-scheme-value", "fixture-scheme-value"),
+            ("authorization:\u{00A0}fixture-scheme-value", "fixture-scheme-value"),
+            ("authorization : fixture-scheme-value", "fixture-scheme-value"),
+            ("authorization:\n  custom-scheme secretvalue", "custom-scheme secretvalue"),
+            ("authorization:\ncustom-scheme secretvalue", "custom-scheme secretvalue"),
+            ("authorization:\r\n  custom-scheme secretvalue", "custom-scheme secretvalue")
+        ]
+
+        for testCase in cases {
+            let baseOutput = baseRule.stringByReplacingMatches(
+                in: testCase.text,
+                range: NSRange(location: 0, length: testCase.text.utf16.count),
+                withTemplate: "<redacted>"
+            )
+            guard !baseOutput.contains(testCase.value) else { continue }
+
+            let sanitized = DiagnosticsRedactor.sanitizeFreeformText(testCase.text)
+            XCTAssertFalse(
+                sanitized.contains(testCase.value),
+                "the header rule let \(testCase.value) through in \(testCase.text)"
+            )
+        }
     }
 }

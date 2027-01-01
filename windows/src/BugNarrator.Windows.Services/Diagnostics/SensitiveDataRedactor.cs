@@ -11,9 +11,12 @@ public static partial class SensitiveDataRedactor
     // them with a substitution character.
     private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
-    // The value has to sit on the header's own line. A header with no value
-    // at the end of a line must not swallow the line after it.
-    [GeneratedRegex(@"(?im)(authorization[ \t]*:[ \t]*)([^\s\r\n][^\r\n]*)")]
+    // Any whitespace may separate the colon from the value, and the value may
+    // be folded onto the line after the header. A header with no value at the
+    // end of a line does not swallow the line after it: that line is the value
+    // only when it does not hold a commit hash, the one thing this redactor
+    // leaves readable.
+    [GeneratedRegex(@"(?im)(authorization[^\S\r\n]*:[^\S\r\n]*(?:(?:\r\n|[\r\n])(?!(?=[^\r\n]*(?:\bcommit\b[ \t]*[:=]?[ \t]*[0-9a-f]{40}\b|[0-9a-f]{40}\b[ \t]*\bcommit\b)))[^\S\r\n]*)?)([^\s\r\n][^\r\n]*)")]
     private static partial Regex AuthorizationHeaderRegex();
 
     [GeneratedRegex(@"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*")]
