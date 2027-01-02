@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [FIX] The local transcription server no longer fails a recording whose last window is shorter than one analysis hop. A recording that ended just past a window boundary left a final window the model could not analyse, and the job answered a 500 that threw away the text it had already transcribed. That tail is folded into the previous window now, so the recording is transcribed and the audio at its end is kept.
+
 - [FIX] The two platforms now write the same `transcript.md`. A marker time with a half second in it is rounded the same way on both - halves go away from zero - and the markers are written in the order they are stored instead of being sorted by their elapsed time. The shared contract fixture now carries a fractional marker that is stored out of elapsed order, so a renderer that rounds or sorts differently fails the comparison.
 
 - [FIX] A confidence that lands on a half is now written the same way on both platforms. The Windows issue label rounds like the macOS one, and the macOS labels say which way they round instead of relying on the default.
